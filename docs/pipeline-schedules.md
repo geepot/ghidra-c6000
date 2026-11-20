@@ -82,8 +82,11 @@ Full32 predicated register `B.S2` supports the scheduler's terminal decode
 context for both predicate polarities. The predicate and target are captured
 before delay-slot work, including parallel writes to the predicate or B3.
 The decoder's discovery form is unchanged; exact scheduling still refuses
-unresolved register targets other than B3, and `B IRP`/`B NRP`, whose target is IRP
-or NRP (SPRUFE8B pp.155, 157). `pipeline-predicated-return.py`
+unresolved register targets other than B3. `B IRP`/`B NRP`, whose target is the IRP
+or NRP control register (SPRUFE8B pp.155, 157), are returns in an ordinary schedule:
+the register is read when the branch issues, and the GIE or NMIE update stays at
+issue as the language models it. Inside a call or trace contract they are still
+refused. `pipeline-predicated-return.py`
 checks all six predicates, taken/skipped returns, same-packet predicate and
 target writes, store tails and fallthrough behavior in both endian modes
 (SPRUFE8B pp.153-154, section 4.2.6).

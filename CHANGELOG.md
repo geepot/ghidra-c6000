@@ -102,6 +102,9 @@
 
 ### Added
 
+* `B IRP` and `B NRP` are returns in ordinary exact schedules, through the control
+  register read when the branch issues. Interrupt and exception handlers were refused
+  for an unresolved branch target.
 * A jump into another function that is reached with a link of its own function in B3 on one
   path and something else on another is warned (`C6000 Split Link`, issue #151): the callee
   returns to that address on the first path and to the caller on the other, and the jump is
