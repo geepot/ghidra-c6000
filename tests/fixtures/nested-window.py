@@ -93,6 +93,33 @@ JOIN_HALVES = """||[!A2] MVKL    .S2     {n}_on,B3
         NOP             3
 """
 
+def carved(other=""):
+    """f jumps to far, which lies between g and the code f and g share: making g takes [g, its end] from f."""
+    return """{n}:
+        MV      .L2X    A4,B0
+        MV      .L2     B4,B1
+  [ B0] B       .S1     {n}_""" + ("both" if other else "owned") + """
+        NOP             5
+  [ B1] B       .S1     {n}_s
+        NOP             5
+        B       .S2     B3
+        NOP             5
+{n}_g:
+        MV      .L2X    A4,B0
+        ADDK    .S1     5,A4
+""" + other + """        B       .S1     {n}_s
+        NOP             5
+{n}_""" + ("both" if other else "owned") + """:
+        ADDK    .S1     7,A4
+        B       .S2     B3
+        NOP             5
+{n}_s:
+        ADDK    .S1     9,A4
+        B       .S2     B3
+        NOP             5
+"""
+
+
 CASES = [
     # issue #64: a call and a return on complementary predicates, the return in the call's window
     ("callret", True, """{n}:
@@ -2545,6 +2572,10 @@ CASES = [
 """ + RET + """{n}_y:
         ADDK    .S1     100,A4
 """ + RET),
+    # Ghidra makes g and takes from f all that lies between, far too, which g does not hold.
+    ("carve", False, carved()),
+    # g jumps there too: no order decides whose it is
+    ("carvetwo", False, carved(other="  [ B0] B       .S1     {n}_both\n        NOP             5\n")),
 ]
 # Known-bads that native lifting now gets right by latching their branches (issue #73). What
 # their C must contain:
@@ -2623,7 +2654,7 @@ ABSENT = {"lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] f
           **{name: ["return iVar1 + 7;"] for name in ("cpyclob", "cpyclobs", "cpybdec", "cpydeep", "cpyunk", "cpytwo")}}
 # Labels declared as functions too, as a symbol table or a seed list would, and what the C of the
 # function at a label must hold.
-DECLARE = {"lk3gc": ["g"], "lk3g0": ["g"], "armsame": ["g"], "lnkclob": ["g"], "lnkkept": ["g"], "cpylt": ["g"], "cpyltu": ["g"], "c2split": ["test", "exit"], "twocall": ["callee"], "cpyti": ["g"], "cpyclob": ["g"], "cpyclobs": ["g"], "cpybdec": ["g"], "cpydeep": ["g", "g2"], "cpytwo": ["g"]}
+DECLARE = {"carve": ["g"], "carvetwo": ["g"], "lk3gc": ["g"], "lk3g0": ["g"], "armsame": ["g"], "lnkclob": ["g"], "lnkkept": ["g"], "cpylt": ["g"], "cpyltu": ["g"], "c2split": ["test", "exit"], "twocall": ["callee"], "cpyti": ["g"], "cpyclob": ["g"], "cpyclobs": ["g"], "cpybdec": ["g"], "cpydeep": ["g", "g2"], "cpytwo": ["g"]}
 PLAIN_AT = {"c2split": ("test", ["c2split_h(param_1 + 7"]), "cbraw": ("cb", ["param_2 - param_1"]), "cbd": ("cb", ["+ 0x1f", "+ 0xf"])}
 # Cases that are warned or lifted depending on the decompiler, and what their C holds when lifted.
 EITHER = {"entmany": ["0x101", "+ 0xae", "+ 0x50"], "samepred": ["+ 0xf) * 2", "param_2 + 1"]}
@@ -2691,6 +2722,7 @@ def main():
                              c=LIFTED.get(name, []), either=EITHER.get(name), plain=PLAIN.get(name) or (PLAIN_AT[name][1] if name in PLAIN_AT else None), absent=ABSENT.get(name),
                              plain_at=addresses[name + "_" + PLAIN_AT[name][0]] if name in PLAIN_AT else 0,
                              entered=[a for label, a in addresses.items() if label == name + "_enter"],
+                             owned=[a for label, a in addresses.items() if label == name + "_owned"],
                              link=[a for label, a in addresses.items() if label == name + "_link"],
                              unowned=[a for label, a in addresses.items() if label == name + "_unowned"],
                              split=[a for label, a in addresses.items() if label == name + "_split"],

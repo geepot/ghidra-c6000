@@ -141,6 +141,11 @@
 
 ### Fixed
 
+* Code that one function jumps to and no function owns joins that function
+  (`C6000 Unowned Jump Targets`). Making or fixing up a function could leave it out of the
+  body that needs it. Nothing is taken from another function; code that several functions
+  jump to, that is called or named, that saves its link, or that falls into another function
+  stays as it is.
 * `LDW` loads from its address as it is. The alignment mask it had hid a pointer into the
   frame from the decompiler, which dropped the frame stores such a load reads (issue #162).
 * `C6000 Code Pointers` refuses an address that undecoded code runs on into: a word of data

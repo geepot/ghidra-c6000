@@ -130,6 +130,7 @@ CORE = [
     case("circular-addressing", "CircularAddress", "C6000_CIRCULAR_ADDRESS_OK"),
     case("nonalign-circular", "NonalignedCircular", "C6000_NONALIGNED_CIRCULAR_OK"),
     case("analysis-float", "AnalysisFloat", "C6000_ANALYSIS_FLOAT_OK", "json"),
+    case("unowned-jumps", "UnownedJumps", "C6000_UNOWNED_JUMPS_OK", None, analysis=True),
     case("analysis-nonaligned", "AnalysisNonaligned", "C6000_ANALYSIS_NONALIGNED_OK"),
     case("elf-local-label", "ElfLocalLabel", "C6000_ELF_LOCAL_LABEL_OK", None, analysis=True),
     case("elf-asm-label", "ElfAsmLabel", "C6000_ELF_ASM_LABEL_OK", None, analysis=True),
@@ -340,6 +341,8 @@ def main():
                     command += ["-preScript", "C6000PacketWindowFallthroughTest.java", "prepare"]
                 elif fixture == "pipeline-entry-delay":
                     command += ["-preScript", "C6000PipelineEntryDelayTest.java", "prepare", directory / "cases.json"]
+                elif fixture == "unowned-jumps":
+                    command += ["-preScript", "C6000UnownedJumpsTest.java", "prepare"]
                 elif fixture == "nested-window":
                     command += ["-preScript", "C6000NestedWindowTest.java", "prepare", directory / "cases.json"]
                 elif fixture == "bnop-call":

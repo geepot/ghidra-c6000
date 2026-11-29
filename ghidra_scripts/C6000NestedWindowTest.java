@@ -20,7 +20,7 @@ public class C6000NestedWindowTest extends GhidraScript {
 		long entry, h, end;
 		long[] warn;
 		String[] c;
-		long[] functions, labels, declare, entered, link, unowned, split;
+		long[] functions, labels, declare, entered, link, unowned, owned, split;
 		@com.google.gson.annotations.SerializedName("plain_at") long plainAt;
 		String[] either, plain, absent;
 	}
@@ -114,6 +114,13 @@ public class C6000NestedWindowTest extends GhidraScript {
 					noted |= bookmark.getCategory().equals("C6000 Unowned Code");
 				if (!noted || getFunctionContaining(toAddr(at)) != null)
 					throw new AssertionError(item.name + ": " + toAddr(at) + " noted as unowned code: " + noted + ", in " + getFunctionContaining(toAddr(at)));
+			}
+			// Code only this function jumps to is its own (C6000 Unowned Jump Targets).
+			if (item.owned != null) for (long at : item.owned) {
+				if (!getFunctionAt(toAddr(item.entry)).equals(getFunctionContaining(toAddr(at))))
+					throw new AssertionError(item.name + ": " + toAddr(at) + " is in " + getFunctionContaining(toAddr(at)));
+				if (currentProgram.getBookmarkManager().getBookmark(toAddr(at), "Info", "C6000 Unowned Code") != null)
+					throw new AssertionError(item.name + ": " + toAddr(at) + " is owned and still noted as unowned code");
 			}
 			// A callback taken by address is a function (C6000 Code Pointers); a plain label is not.
 			if (item.functions != null) for (long at : item.functions)

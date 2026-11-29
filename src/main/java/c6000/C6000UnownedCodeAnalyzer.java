@@ -42,8 +42,8 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 		super("C6000 Unowned Code", "Notes decoded code that belongs to no function",
 			AnalyzerType.FUNCTION_ANALYZER);
 		setDefaultEnablement(true);
-		// After C6000 Code Pointers has made the functions something names.
-		setPriority(AnalysisPriority.DATA_TYPE_PROPOGATION.after().after());
+		// After C6000 Code Pointers and C6000 Unowned Jump Targets have made and grown functions.
+		setPriority(AnalysisPriority.DATA_TYPE_PROPOGATION.after().after().after());
 	}
 
 	@Override
