@@ -93,6 +93,30 @@ JOIN_HALVES = """||[!A2] MVKL    .S2     {n}_on,B3
         NOP             3
 """
 
+def behindreturn(ret="        BNOP    .S2     B3,0\n", split="", stop=RET.replace("*++B15[2]", "*++B15[4]"), first="        ADDK    .S1     1,A4\n", call=".S1     {n}_g", jump="  [ A0] B       .S1     {n}_p\n        NOP             5\n"):
+    """A piece only f jumps to, behind the return of code no function owns, which calls through ADDKPC."""
+    return """{n}:
+        STW     .D2T2   B3,*B15--[4]
+||      MV      .L1     A4,A0
+||      MV      .L2     B4,B0
+""" + jump + stop + """{n}_lead:
+        B       .S1     {n}_h
+        ADDKPC  .S2     {n}_ret,B3,4
+{n}_ret:
+        STW     .D2T1   A4,*+B15[1]
+        MV      .L1     A4,A2
+""" + ret + """        LDW     .D2T1   *++B15[4],A12
+        NOP             4
+{n}_p:
+""" + first + split + """        B       """ + call + """
+        NOP             5
+{n}_g:
+        B       .S2     B3
+        ADD     .L1     A4,1,A4
+        NOP             4
+"""
+
+
 CASES = [
     # issue #64: a call and a return on complementary predicates, the return in the call's window
     ("callret", True, """{n}:
@@ -2768,6 +2792,105 @@ CASES = [
 """ + RET + """{n}_y:
         ADDK    .S1     100,A4
 """ + RET),
+    # p is behind a return that always goes: only f's jump comes to it, with the caller's link in B3.
+    # The link of the call before the return is not B3's on any way there (SPRUFE8B 4.2.6).
+    ("splitdead", False, behindreturn()),
+    # the same where the code before the return is reached: other code holds its address
+    ("splitpast", False, behindreturn()),
+    # the branch is the first instruction p has
+    ("splitfirst", False, behindreturn(first="", call=".S1     {n}_g\n||      ADDK    .S2     1,B4", jump="  [ A0] BNOP    .S1     {n}_p,5\n")),
+    # the jump before p sets a link in its slots, for its own target: it does not come to p
+    ("splitslot", False, """{n}:
+        MV      .L1     A4,A0
+  [ A0] B       .S1     {n}_p
+        NOP             5
+        STW     .D2T2   B3,*B15--[2]
+        B       .S1     {n}_z
+        MVKL    .S2     {n}_q,B3
+        MVKH    .S2     {n}_q,B3
+        NOP             3
+{n}_p:
+        ADDK    .S1     1,A4
+        B       .S1     {n}_g
+        NOP             5
+{n}_z:
+        ADDK    .S1     2,A4
+        B       .S1     {n}_h
+        NOP             5
+{n}_q:
+        ADDK    .S1     3,A4
+""" + RET + """{n}_g:
+        B       .S2     B3
+        ADD     .L1     A4,1,A4
+        NOP             4
+"""),
+    # known-bad: only one jump comes to p, behind a return, but that jump is reached with B3 holding back
+    # on one way and the caller's link on the other
+    ("splitvia", False, """{n}:
+        MV      .L1     A4,A0
+||      MV      .L2     B6,B0
+  [ A0] B       .S1     {n}_skip
+        NOP             5
+        MVKL    .S2     {n}_back,B3
+        MVKH    .S2     {n}_back,B3
+        NOP
+{n}_skip:
+        ADDK    .S1     3,A4
+  [ B0] B       .S1     {n}_p
+        NOP             5
+{n}_back:
+        ADDK    .S1     5,A4
+        BNOP    .S2     B3,5
+{n}_p:
+        ADDK    .S1     1,A4
+{n}_split:
+        B       .S1     {n}_g
+        NOP             5
+{n}_g:
+        B       .S2     B3
+        ADD     .L1     A4,1,A4
+        NOP             4
+"""),
+    # known-bad: as splitvia, with two more pieces behind a return in between: what is found for an
+    # entering jump is kept, though nothing falls into the piece it jumps from
+    ("splitdeep", False, """{n}:
+        MV      .L1     A4,A0
+||      MV      .L2     B6,B0
+        MV      .L1X    B4,A1
+  [ A0] B       .S1     {n}_skip
+        NOP             5
+        MVKL    .S2     {n}_back,B3
+        MVKH    .S2     {n}_back,B3
+        NOP
+{n}_skip:
+        ADDK    .S1     3,A4
+  [ B0] B       .S1     {n}_p0
+        NOP             5
+{n}_back:
+        ADDK    .S1     5,A4
+        BNOP    .S2     B3,5
+{n}_p0:
+        ADDK    .S1     1,A4
+  [ A1] B       .S1     {n}_p1
+        NOP             5
+        BNOP    .S2     B3,5
+{n}_p1:
+        ADDK    .S1     1,A4
+  [ A1] B       .S1     {n}_p2
+        NOP             5
+        BNOP    .S2     B3,5
+{n}_p2:
+        ADDK    .S1     1,A4
+{n}_split:
+        B       .S1     {n}_g
+        NOP             5
+{n}_g:
+        B       .S2     B3
+        ADD     .L1     A4,1,A4
+        NOP             4
+"""),
+    # known-bad: f runs on into the call, and the return behind it is predicated, so that way into p is real
+    ("splitlive", False, behindreturn(ret="  [ A2] BNOP    .S2     B3,0\n", split="{n}_split:\n", stop="")),
 ]
 # Known-bads that native lifting now gets right by latching their branches (issue #73). What
 # their C must contain:
@@ -2846,7 +2969,10 @@ ABSENT = {"lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] f
           **{name: ["return iVar1 + 7;"] for name in ("cpyclob", "cpyclobs", "cpybdec", "cpydeep", "cpyunk", "cpytwo")}}
 # Labels declared as functions too, as a symbol table or a seed list would, and what the C of the
 # function at a label must hold.
-DECLARE = {"cbljmp0": ["cb"], "cbcret": ["k"], "cbcret0": ["cb", "k"], "jtn": ["f2"], "lk3gc": ["g"], "lk3g0": ["g"], "armsame": ["g"], "lnkclob": ["g"], "lnkkept": ["g"], "cpylt": ["g"], "cpyltu": ["g"], "c2split": ["test", "exit"], "twocall": ["callee"], "cpyti": ["g"], "cpyclob": ["g"], "cpyclobs": ["g"], "cpybdec": ["g"], "cpydeep": ["g", "g2"], "cpytwo": ["g"]}
+# Labels that code holds the address of before the first check.
+NAMED = {"splitpast": ["lead", "ret"], "splitfirst": ["lead", "ret"]}
+DECODE = {"splitpast": ["lead"], "splitfirst": ["lead"], "splitdead": ["lead"], "splitlive": ["lead"]}
+DECLARE = {"cbljmp0": ["cb"], "cbcret": ["k"], "cbcret0": ["cb", "k"], "jtn": ["f2"], "splitslot": ["g"], "splitvia": ["g"], "splitdeep": ["g"], "splitpast": ["g"], "splitfirst": ["g"], "splitdead": ["g"], "splitlive": ["g"], "lk3gc": ["g"], "lk3g0": ["g"], "armsame": ["g"], "lnkclob": ["g"], "lnkkept": ["g"], "cpylt": ["g"], "cpyltu": ["g"], "c2split": ["test", "exit"], "twocall": ["callee"], "cpyti": ["g"], "cpyclob": ["g"], "cpyclobs": ["g"], "cpybdec": ["g"], "cpydeep": ["g", "g2"], "cpytwo": ["g"]}
 PLAIN_AT = {"cbljmp0": ("cb", ["param_2 + 7"]), "cbcret0": ("cb", ["+ 0x10"]), "cbljmp": ("cb", ["param_2 + 7"]), "cbcret": ("cb", ["+ 0x10"]), "c2split": ("test", ["c2split_h(param_1 + 7"]), "cbraw": ("cb", ["param_2 - param_1"]), "cbd": ("cb", ["+ 0x1f", "+ 0xf"])}
 # Cases that are warned or lifted depending on the decompiler, and what their C holds when lifted.
 EITHER = {"entmany": ["0x101", "+ 0xae", "+ 0x50"], "samepred": ["+ 0xf) * 2", "param_2 + 1"]}
@@ -2917,6 +3043,8 @@ def main():
                              link=[a for label, a in addresses.items() if label == name + "_link"],
                              unowned=[a for label, a in addresses.items() if label == name + "_unowned"],
                              split=[a for label, a in addresses.items() if label == name + "_split"],
+                             named=[addresses[name + "_" + label] for label in NAMED.get(name, ["ret"] if name in DECODE else [])],
+                             decode=[addresses[name + "_" + label] for label in DECODE.get(name, [])],
                              declare=[addresses[name + "_" + label] for label in DECLARE.get(name, [])],
                              functions=[a for label, a in addresses.items() if re.fullmatch(name + "_cb\\d*", label)],
                              labels=[a for label, a in addresses.items() if re.fullmatch(name + "_notcb\\d*", label)]))

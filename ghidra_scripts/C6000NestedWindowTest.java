@@ -20,7 +20,7 @@ public class C6000NestedWindowTest extends GhidraScript {
 		long entry, h, end;
 		long[] warn;
 		String[] c;
-		long[] functions, labels, declare, entered, link, unowned, split;
+		long[] functions, labels, declare, decode, named, entered, link, unowned, split;
 		@com.google.gson.annotations.SerializedName("plain_at") long plainAt;
 		String[] either, plain, absent;
 	}
@@ -39,6 +39,12 @@ public class C6000NestedWindowTest extends GhidraScript {
 					disassemble(toAddr(at));
 					createFunction(toAddr(at), at == item.entry ? item.name : item.name + "_h");
 				}
+				// An address that code holds, named before the first check as a later pass finds it.
+				if (item.named != null) for (long at : item.named)
+					currentProgram.getReferenceManager().addMemoryReference(toAddr(at).subtract(4), toAddr(at),
+						ghidra.program.model.symbol.RefType.DATA, ghidra.program.model.symbol.SourceType.ANALYSIS, 0);
+				// Code that is decoded and in no function.
+				if (item.decode != null) for (long at : item.decode) disassemble(toAddr(at));
 				// More entries a symbol table or a seed list would give.
 				if (item.declare != null) for (long at : item.declare) {
 					disassemble(toAddr(at));

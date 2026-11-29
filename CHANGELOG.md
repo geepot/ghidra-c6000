@@ -196,6 +196,9 @@
   Created while the `B` was still a jump, Ghidra took it for one (a lone jump to a
   function); once C6000 Delayed Calls proves the call, the function is made a real one
   again, with its own body and signature.
+* `C6000 Split Link` no longer takes code behind a return or jump that always goes as a way
+  into what follows it: a link set before the return was reported for a branch that only
+  another jump reaches.
 * `LDW` loads from its address as it is. The alignment mask it had hid a pointer into the
   frame from the decompiler, which dropped the frame stores such a load reads (issue #162).
 * `C6000 Code Pointers` makes a function of code named by a pointer right behind a tail call
