@@ -33,6 +33,7 @@ public class C6000PipelineCallsTest extends GhidraScript {
     }
     if(row.has("refused"))throw new AssertionError("Accepted "+name);accepted++;
    }catch(IllegalArgumentException error){if(!row.has("refused")||!error.getMessage().contains(row.get("refused").getAsString()))throw new AssertionError(name+" unexpected refusal "+error);row.addProperty("error",error.toString());records.add(row);refused++;println("EXPECTED_REFUSAL "+name+" "+error.getMessage());continue;}
+   if(row.has("states"))equal(row.get("states").getAsInt(),schedule.states(),name+" states");
    if(!oldBody.equals(function.getBody().toString())||!oldHash.equals(hash(c,c+0x400)))throw new AssertionError("Source/owner changed");
    var state=new BytesPcodeExecutorState(currentProgram.getLanguage(),PcodeStateCallbacks.NONE);for(var register:currentProgram.getLanguage().getRegisters())if(!register.isProcessorContext()&&register.getMinimumByteSize()==4)state.setVar(register,arithmetic.fromConst(0,4));
    for(var x:Map.of("B3",0x9000L,"B15",0x8100L,"A4",0x8200L,"A6",0x12345678L,"B7",0x55L).entrySet())state.setVar(currentProgram.getRegister(x.getKey()),arithmetic.fromConst(x.getValue(),4));state.setVar(toAddr(0x8000),0x400,false,new byte[0x400]);

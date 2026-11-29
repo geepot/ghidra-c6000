@@ -508,10 +508,11 @@ public final class C6000PipelineCompiler {
         entryNames=Set.copyOf(previousE1Writes);
     }
     private final Set<String> entryNames;
-    /** The first attempt also splits paths on predicated constant writes that change a predicate
-     * register's truth. That costs states; a schedule over the state cap is compiled again
-     * without it. */
-    private boolean refine=true;
+    /** Whether paths are also split on predicated constant writes that change a predicate
+     * register's truth. That costs states and p-code, so a function is compiled without it first
+     * and with it only when it was refused after passing such a write (compile). */
+    private boolean refine;
+    private boolean splittable;
     /** The state cap, taken when a compiler is made. */
     public static int maxStates=4096;
     private final int stateCap=maxStates;
@@ -1025,8 +1026,10 @@ public final class C6000PipelineCompiler {
         if(traceContract!=null||closedCall!=null||callerTail!=null||storeTailContract!=null)throw fail("trace compiler is not an ordinary function schedule");
         try{return compileInternal();}
         catch(IllegalArgumentException e){
-            if(!refine||e.getMessage()==null||!e.getMessage().contains("distinct pipeline states"))throw e;
-            var retry=new C6000PipelineCompiler(program,function,entryNames);retry.refine=false;retry.monitor=monitor;
+            // The states a refusal comes from were reached through its ancestors, so a split that
+            // could undo it has been passed by now. More states don't undo a cap.
+            if(!splittable||states.size()>=stateCap||b.code.size()>=opCap)throw e;
+            var retry=new C6000PipelineCompiler(program,function,entryNames);retry.refine=true;retry.monitor=monitor;
             try{return retry.compileInternal();}catch(IllegalArgumentException again){throw e;}
         }
     }
@@ -1350,12 +1353,13 @@ public final class C6000PipelineCompiler {
         // A predicated constant into a predicate register ([B0] MVK 0,A0) ties the two: split on
         // the issue-time predicate, so the path where it ran knows the value and the other keeps
         // the old one. Without it [B0] B x and [A0] B y look as if both could be taken (SPRUFE8B 3.6).
-        if(refine)for(var i:pack){
+        for(var i:pack){
             if(i.predicate()==null||predicateTruth(i,source.facts())>=0||!knownPredicateWrite(i,source.facts()))continue;
             int index=predicateIndex(i.predicate().getAddress().getOffset());var e=issued.get(i.instruction().getAddress().getOffset());
             if(index<0||e==null||e.predicate()==null)continue;
             var ran=source.facts().constrain(index,i.inverted()?0:1);var skipped=source.facts().constrain(index,i.inverted()?1:0);
             if(ran==null||skipped==null)continue;
+            if(!refine){splittable=true;break;}
             String no="write_not_taken_"+b.labelCounter++;b.jump(PcodeOp.CBRANCH,no,invert(e.predicate()));
             emitTransfer(withFacts(source,ran),returnFlow,pack,pc,idle,flights,branches,hazards,loop,issueBranch,captured,issued,false,finishedCurrentBuffer);
             b.label(no);emitTransfer(withFacts(source,skipped),returnFlow,pack,pc,idle,flights,branches,hazards,loop,issueBranch,captured,issued,false,finishedCurrentBuffer);
