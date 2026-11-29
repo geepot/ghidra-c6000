@@ -2201,6 +2201,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			java.util.Collections.reverse(facts);
 			// Each earlier call: the cycle it lands, and the address its callee returns to.
 			List<long[]> returns = new ArrayList<>();
+			// What an entering jump finds on its own way is kept as it is.
+			boolean own = entryDepth == ENTRY_DEPTH;
 			int dead = Integer.MAX_VALUE;
 			long cut = Long.MAX_VALUE;
 			Address cutTo = null;
@@ -2219,8 +2221,13 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					// Reached only with another transfer in flight: nothing from there is known until that has
 					// landed, or not, before the branch issues (SPRUFE8B 4.2.6; issue #137).
 					long[] linkBefore = regs.get(program.getRegister("B3"));
-					if (meetEntries(insn, regs, trace, dead <= issue[i]) > issue[branchIndex] - issue[i]) trace.forget();
-					noteSplitLink(branch, linkBefore, regs);
+					// Behind the window of a jump or return that always goes nothing falls in: no label before
+					// this one is on the way to the branch (SPRUFE8B 4.2.6). What the jumps that enter here
+					// find on their own way still is.
+					boolean over = dead <= issue[i];
+					if (over && own) splitLink = null;
+					if (meetEntries(insn, regs, trace, over) > issue[branchIndex] - issue[i]) trace.forget();
+					if (!over || !own) noteSplitLink(branch, linkBefore, regs);
 					dead = Integer.MAX_VALUE;
 				}
 				Boolean runs = executes(execution, i, facts);
@@ -2277,8 +2284,10 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			// A branch reached only by a jump with another transfer in flight does not arrive alone.
 			if (entered[branchIndex]) {
 				long[] linkBefore = regs.get(program.getRegister("B3"));
-				long flying = meetEntries(branch, regs, trace, dead <= issue[branchIndex]);
-				noteSplitLink(branch, linkBefore, regs);
+				boolean over = dead <= issue[branchIndex];
+				if (over && own) splitLink = null;
+				long flying = meetEntries(branch, regs, trace, over);
+				if (!over || !own) noteSplitLink(branch, linkBefore, regs);
 				if (flying > 0 && !targetOnly && !valuesOnly) return null;
 			}
 			Register source = branch.getRegister(0);

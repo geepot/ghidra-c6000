@@ -141,6 +141,9 @@
 
 ### Fixed
 
+* `C6000 Split Link` no longer takes code behind a return or jump that always goes as a way
+  into what follows it: a link set before the return was reported for a branch that only
+  another jump reaches.
 * `LDW` loads from its address as it is. The alignment mask it had hid a pointer into the
   frame from the decompiler, which dropped the frame stores such a load reads (issue #162).
 * `C6000 Code Pointers` refuses an address that undecoded code runs on into: a word of data
