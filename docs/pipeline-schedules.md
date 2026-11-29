@@ -359,7 +359,11 @@ links, special control-register side effects, and unproved dynamic control-flow 
 whole-ISA pipeline-completeness claim is made. Raw instruction decode remains available
 for unsupported functions. Other function ownership and defined data are never absorbed
 into a schedule. Schedules beyond 4096 states or one million p-code operations are
-refused; increasing the decompiler timeout is not a workaround.
+refused; increasing the decompiler timeout is not a workaround. Both caps are settings,
+`C6000PipelineCompiler.maxStates` and `maxPcodeOps`, taken when a compiler is made.
+Decompile time follows schedule size only loosely and grows fast (on one cl6x image,
+54,000 operations took 3 s, 88,000 took 335 s), so a caller with a decompile timeout may
+lower the operation cap.
 
 `pipeline-contracts.py` / `C6000PipelineContractTest.java` reproduce the issue #16
 parallel-input, MPYSP-result and updating-load hazards in each endian mode, then

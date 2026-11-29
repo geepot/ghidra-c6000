@@ -121,6 +121,9 @@ def main():
  # lowered state cap it compiles again without the split.
  plain('unrefined_retry',[mvk(0,0,2)|4<<29,mvk(1,8),mvk(2,7),ret(),4<<13],{'A8':1,'A7':2,'PC':0x9000},{'A1':1})
  rows[-1]['state_cap']=12  # 17 states with the split
+ # The operation cap is a setting: a plain return over a lowered cap is refused.
+ plain('op_cap',[mvk(1,8),ret(),4<<13],{'A8':1,'PC':0x9000})
+ rows[-1]['op_cap']=5;rows[-1]['refused']='scheduled p-code exceeds 5 operations'
  assert len(rows)*0x800<=len(image)
  Path(sys.argv[1]).write_bytes(image);Path(sys.argv[2]).write_text(json.dumps(rows,indent=2)+'\n')
 if __name__=='__main__':main()

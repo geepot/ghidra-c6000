@@ -515,6 +515,12 @@ public final class C6000PipelineCompiler {
     /** The state cap, taken when a compiler is made. */
     public static int maxStates=4096;
     private final int stateCap=maxStates;
+    /** The p-code operation cap, taken when a compiler is made; by default the builder's one
+     * million. Decompile time follows schedule size only loosely and grows fast: on one cl6x
+     * image, schedules of 54,000 operations decompiled in 3 s, of 88,000 in 335 s and of 92,000
+     * in 415 s. A caller with a decompile timeout may lower it. */
+    public static int maxPcodeOps=1000000;
+    private final int opCap=maxPcodeOps;
 
     private static final Set<String> COUNTER_OPS=Set.of("c6000_tscl_read","c6000_tsch_read","c6000_tsc_start");
     private boolean counterOp(PcodeOp op){
@@ -1818,7 +1824,7 @@ public final class C6000PipelineCompiler {
         Map<Integer,String> patches=new HashMap<>();
         int labelCounter;
         void op(int opcode,Varnode out,Varnode... inputs){
-            if (code.size() >= 1000000) throw fail("scheduled p-code exceeds one million operations");
+            if (code.size() >= opCap) throw fail("scheduled p-code exceeds "+opCap+" operations");
             code.add(new PcodeOp(entry,code.size(),opcode,inputs,out));
         }
         void label(String label){
