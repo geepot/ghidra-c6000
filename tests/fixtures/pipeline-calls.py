@@ -19,7 +19,7 @@ def branch(pc,target,side=1):return 0x10|((target-(pc&~31))>>2&0x1fffff)<<7|(sid
 def bnop(src=3,cross=False):return 0x800362|src<<18|5<<13|int(cross)<<12
 
 def main():
- endian='>' if len(sys.argv)>3 else '<';image=bytearray(0x20000);rows=[]
+ endian='>' if len(sys.argv)>3 else '<';image=bytearray(0x20800);rows=[]
  def add(name,mode='callp',side=2,variant='',error=None):
   c=0x1000+len(rows)*0x800;f=c+0x200;g=c+0x300;words=[];helper=[];sites=[];expected={'A0':0x9000,'PC':0x9000,'B15':0x8100,'A9':0,'B9':0}
   if mode=='ordinary':
@@ -117,10 +117,15 @@ def main():
   words=[mvk(0,0,2)|a1p,ret(a1p),branch(c+8,c+32)|1<<29,3<<13,0,mvk(7,9),bnop(3)]
   plain(name,words,{'A9':0 if a1 else 2 if b0 else 7,'B0':0 if a1 else b0,'PC':0x9000},{'A1':a1,'B0':b0},at={32:[mvk(2,9),bnop(3)]})
  for a1,b0 in [(1,1),(0,1),(0,0)]:predicate_write(f'predicate_write_a{a1}_b{b0}',a1,b0)
- # [A1] MVK 0,B0 that nothing reads: the split only doubles the states after it. Over a
- # lowered state cap it compiles again without the split.
- plain('unrefined_retry',[mvk(0,0,2)|4<<29,mvk(1,8),mvk(2,7),ret(),4<<13],{'A8':1,'A7':2,'PC':0x9000},{'A1':1})
- rows[-1]['state_cap']=12  # 17 states with the split
+ # [A1] MVK 0,B0 that nothing reads: the split would only double the states after it, so the
+ # function is compiled without it. 'states' is what it takes unsplit; split it takes 17.
+ plain('no_split_needed',[mvk(0,0,2)|4<<29,mvk(1,8),mvk(2,7),ret(),4<<13],{'A8':1,'A7':2,'PC':0x9000},{'A1':1})
+ rows[-1]['states']=9
+ # The split is what compiles predicate_write; over a lowered state cap it's refused as it was
+ # without the split.
+ c=0x1000+len(rows)*0x800;a1p=4<<29
+ plain('split_over_cap',[mvk(0,0,2)|a1p,ret(a1p),branch(c+8,c+32)|1<<29,3<<13,0,mvk(7,9),bnop(3)],{},{'A1':1,'B0':1},at={32:[mvk(2,9),bnop(3)]})
+ rows[-1]['state_cap']=30;rows[-1]['refused']='return leaves architectural pipeline effects pending'
  # The operation cap is a setting: a plain return over a lowered cap is refused.
  plain('op_cap',[mvk(1,8),ret(),4<<13],{'A8':1,'PC':0x9000})
  rows[-1]['op_cap']=5;rows[-1]['refused']='scheduled p-code exceeds 5 operations'

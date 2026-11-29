@@ -151,8 +151,9 @@
   `[A1] B B3` followed by `[B0] B y` looked as if both could be taken, and the return
   looked as if it could land with another branch pending. A write of the truth the
   register already has is left to the existing rule, which keeps the truth with a fresh
-  token. The fork costs states, so a schedule over the state cap is compiled once more
-  without it before it is refused. `C6000PipelineCompiler.maxStates` holds the cap (4096).
+  token. The fork costs states and operations, so a function is compiled without it first
+  and with it only when that was refused; a function that compiled before keeps its
+  schedule. `C6000PipelineCompiler.maxStates` holds the state cap (4096).
 
 * `LDW` loads from its address as it is. The alignment mask it had hid a pointer into the
   frame from the decompiler, which dropped the frame stores such a load reads (issue #162).
