@@ -1026,9 +1026,9 @@ public final class C6000PipelineCompiler {
         if(traceContract!=null||closedCall!=null||callerTail!=null||storeTailContract!=null)throw fail("trace compiler is not an ordinary function schedule");
         try{return compileInternal();}
         catch(IllegalArgumentException e){
-            // The states a refusal comes from were reached through its ancestors, so a split that
-            // could undo it has been passed by now. More states don't undo a cap.
-            if(!splittable||states.size()>=stateCap||b.code.size()>=opCap)throw e;
+            // Up to the first write that could be split, both compile alike, so a refusal before it
+            // stands. At a cap the split may help too: it saves the states behind a branch it rules out.
+            if(!splittable)throw e;
             var retry=new C6000PipelineCompiler(program,function,entryNames);retry.refine=true;retry.monitor=monitor;
             try{return retry.compileInternal();}catch(IllegalArgumentException again){throw e;}
         }

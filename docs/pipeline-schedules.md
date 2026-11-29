@@ -420,7 +420,8 @@ the facts on it, so a complementary writer is still proved exclusive (SPRUFE8B 3
 A predicated constant write that changes a predicate register's truth (`[A1] MVK 0,B0`)
 forks on its own predicate, so the path where it ran knows the value and the other keeps
 the old one. The fork costs states and operations, so a function is compiled without it
-first, and with it only when that was refused after passing such a write. Counter branches retain their actual raw taken condition
+first, and with it only when that was refused after passing such a write; store tails and
+traces are compiled without it. Counter branches retain their actual raw taken condition
 and do not infer predicate truth from a failed sign test. This pruning never permits a
 resource collision or flushes a pending effect early.
 

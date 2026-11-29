@@ -19,7 +19,7 @@ def branch(pc,target,side=1):return 0x10|((target-(pc&~31))>>2&0x1fffff)<<7|(sid
 def bnop(src=3,cross=False):return 0x800362|src<<18|5<<13|int(cross)<<12
 
 def main():
- endian='>' if len(sys.argv)>3 else '<';image=bytearray(0x20800);rows=[]
+ endian='>' if len(sys.argv)>3 else '<';image=bytearray(0x21000);rows=[]
  def add(name,mode='callp',side=2,variant='',error=None):
   c=0x1000+len(rows)*0x800;f=c+0x200;g=c+0x300;words=[];helper=[];sites=[];expected={'A0':0x9000,'PC':0x9000,'B15':0x8100,'A9':0,'B9':0}
   if mode=='ordinary':
@@ -126,6 +126,12 @@ def main():
  c=0x1000+len(rows)*0x800;a1p=4<<29
  plain('split_over_cap',[mvk(0,0,2)|a1p,ret(a1p),branch(c+8,c+32)|1<<29,3<<13,0,mvk(7,9),bnop(3)],{},{'A1':1,'B0':1},at={32:[mvk(2,9),bnop(3)]})
  rows[-1]['state_cap']=30;rows[-1]['refused']='return leaves architectural pipeline effects pending'
+ # Where the split makes a branch impossible it saves the states behind it: on p's path B0 is 0, so
+ # the long q isn't reached from there. Over a state cap without the split, under it with it.
+ c=0x1000+len(rows)*0x800
+ plain('split_under_cap',[mvk(0,0,2)|a1p,branch(c,c+0x40)|a1p,4<<13,mvk(7,9),bnop(3)],{'A9':3,'B0':0,'PC':0x9000},{'A1':1,'B0':1},
+  at={0x40:[branch(c+0x40,c+0x80)|1<<29,4<<13,mvk(3,9),bnop(3)],0x80:[mvk(2,9)]*80+[bnop(3)]})
+ rows[-1]['state_cap']=100
  # The operation cap is a setting: a plain return over a lowered cap is refused.
  plain('op_cap',[mvk(1,8),ret(),4<<13],{'A8':1,'PC':0x9000})
  rows[-1]['op_cap']=5;rows[-1]['refused']='scheduled p-code exceeds 5 operations'
