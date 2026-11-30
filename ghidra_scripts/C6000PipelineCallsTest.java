@@ -29,11 +29,12 @@ public class C6000PipelineCallsTest extends GhidraScript {
     if(closed){var plans=new ArrayList<C6000PipelineCompiler.ClosedCallPlan>();for(var x:row.getAsJsonArray("sites")){var site=x.getAsJsonObject();plans.add(new C6000PipelineCompiler.ClosedCallPlan(currentProgram.getLanguageID().getIdAsString(),window(c,end),window(n(site,"callee"),n(site,"callee_end")),c,null,n(site,"call"),n(site,"link"),n(site,"continuation"),n(site,"callee_return"),n(row,"caller_return"),new C6000PipelineCompiler.TraceEntry(true,Set.of()),"Synthetic sequential leaf calls, separate owners and explicit drained entry"));}
      var result=C6000PipelineCompiler.compileClosedCallsTrace(currentProgram,function,plans);schedule=result.schedule();boundaries=result.boundaries();proofs=result.proofs();
     }else{int cap=C6000PipelineCompiler.maxStates,ops=C6000PipelineCompiler.maxPcodeOps;if(row.has("state_cap"))C6000PipelineCompiler.maxStates=row.get("state_cap").getAsInt();if(row.has("op_cap"))C6000PipelineCompiler.maxPcodeOps=row.get("op_cap").getAsInt();
-     try{schedule=new C6000PipelineCompiler(currentProgram,function).compile();}finally{C6000PipelineCompiler.maxStates=cap;C6000PipelineCompiler.maxPcodeOps=ops;}
+     try{var writes=new HashSet<String>();if(row.has("entry_writes"))for(var w:row.getAsJsonArray("entry_writes"))writes.add(w.getAsString());
+     schedule=new C6000PipelineCompiler(currentProgram,function,writes).compile();}finally{C6000PipelineCompiler.maxStates=cap;C6000PipelineCompiler.maxPcodeOps=ops;}
     }
     if(row.has("refused"))throw new AssertionError("Accepted "+name);accepted++;
    }catch(IllegalArgumentException error){if(!row.has("refused")||!error.getMessage().contains(row.get("refused").getAsString()))throw new AssertionError(name+" unexpected refusal "+error);row.addProperty("error",error.toString());records.add(row);refused++;println("EXPECTED_REFUSAL "+name+" "+error.getMessage());continue;}
-   if(row.has("states"))equal(row.get("states").getAsInt(),schedule.states(),name+" states");
+   if(row.has("states")&&row.get("states").getAsInt()!=schedule.states())throw new AssertionError(name+" states: expected "+row.get("states").getAsInt()+", got "+schedule.states());
    if(!oldBody.equals(function.getBody().toString())||!oldHash.equals(hash(c,c+0x400)))throw new AssertionError("Source/owner changed");
    var state=new BytesPcodeExecutorState(currentProgram.getLanguage(),PcodeStateCallbacks.NONE);for(var register:currentProgram.getLanguage().getRegisters())if(!register.isProcessorContext()&&register.getMinimumByteSize()==4)state.setVar(register,arithmetic.fromConst(0,4));
    for(var x:Map.of("B3",0x9000L,"B15",0x8100L,"A4",0x8200L,"A6",0x12345678L,"B7",0x55L).entrySet())state.setVar(currentProgram.getRegister(x.getKey()),arithmetic.fromConst(x.getValue(),4));state.setVar(toAddr(0x8000),0x400,false,new byte[0x400]);
