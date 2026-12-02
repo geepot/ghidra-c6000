@@ -197,7 +197,20 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 		for (Reference ref : program.getReferenceManager().getReferencesTo(at))
 			if (ref.getReferenceType().isJump() && functions.getFunctionContaining(ref.getFromAddress()) != null) return false;
 		Instruction prior = listing.getInstructionBefore(at);
-		if (prior == null || !at.equals(prior.getFallThrough()) || functions.getFunctionContaining(prior.getMinAddress()) == null) return true;
+		if (prior == null || !at.equals(prior.getFallThrough())) return true;
+		if (functions.getFunctionContaining(prior.getMinAddress()) == null) {
+			// Decoded code no function owns yet: back to where that code starts, it must not run on
+			// into here, as a callback found later does into its own middle (issue #164).
+			java.util.LinkedList<Instruction> path = new java.util.LinkedList<>(java.util.List.of(here));
+			// ponytail: a bound on the look back; past it the code is taken for padding, as before.
+			for (Instruction back = prior; path.size() < 256; back = listing.getInstructionBefore(back.getMinAddress())) {
+				if (back == null || !back.getMaxAddress().next().equals(path.getFirst().getMinAddress()) ||
+					functions.getFunctionContaining(back.getMinAddress()) != null)
+					return !new C6000CallAnalyzer.Walker(program).runsOn(path);
+				path.addFirst(back);
+			}
+			return true;
+		}
 		// The last delay slot of a jump or return that always goes: its fall-through is where the
 		// listing goes on, not where the program does (SPRUFE8B 4.2.6).
 		Instruction owner = C6000DelaySlots.unitOwner(program, prior);

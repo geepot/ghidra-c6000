@@ -2022,6 +2022,212 @@ CASES = [
         .word   0xfffffffe, 0xfffffffe, 0xfffffffe, 0xfffffffe
         .word   0xfffffffe, 0xfffffffe, 0xfffffffe, 0xfffffffe
 """),
+    # issue #164 (k declared, as a symbol table would): a callback behind another function's return is no code of that function, and its
+    # nests are lifted once it is a function, not before.
+    ("cbljmp", False, """{n}:
+        MVKL    .S1     {n}_cb,A4
+        MVKH    .S1     {n}_cb,A4
+        B       .S2     B3
+        NOP             5
+{n}_cb:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .L1     A4,A1
+        MV      .L1X    B4,A4
+  [!A1] B       .S1     {n}_x
+        MVKL    .S2     {n}_ret,B3
+        MVKH    .S2     {n}_ret,B3
+  [ A1] B       .S1     {n}_h
+        NOP             5
+{n}_ret:
+        ADDK    .S1     16,A4
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+{n}_x:
+        ADD     .L1     A4,1,A4
+        ADD     .L1     A4,2,A4
+        ADD     .L1     A4,4,A4
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+"""),
+    ("cbljmp0", False, """{n}:
+        MVKL    .S1     {n}_cb,A4
+        MVKH    .S1     {n}_cb,A4
+        B       .S2     B3
+        NOP             5
+{n}_cb:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .L1     A4,A1
+        MV      .L1X    B4,A4
+  [!A1] B       .S1     {n}_x
+        MVKL    .S2     {n}_ret,B3
+        MVKH    .S2     {n}_ret,B3
+  [ A1] B       .S1     {n}_h
+        NOP             5
+{n}_ret:
+        ADDK    .S1     16,A4
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+{n}_x:
+        ADD     .L1     A4,1,A4
+        ADD     .L1     A4,2,A4
+        ADD     .L1     A4,4,A4
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+"""),
+    ("cbcret", False, """{n}:
+        MVKL    .S1     {n}_cb,A4
+        MVKH    .S1     {n}_cb,A4
+        B       .S2     B3
+        NOP             5
+{n}_cb:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .S2     B4,B0
+        MVKL    .S2     {n}_ret,B3
+        MVKH    .S2     {n}_ret,B3
+        AND     .L1     A4,1,A1
+  [!B0] ZERO    .L1     A1
+  [ B0] B       .S1     {n}_y
+  [!B0] B       .S1     {n}_k
+  [ A1] B       .S1     {n}_z
+        NOP
+        NOP
+        NOP
+        NOP
+{n}_ret:
+        ADDK    .S1     16,A4
+        AND     .L1     A4,4,A1
+  [ A1] B       .S1     {n}_z
+        NOP             3
+{n}_y:
+        ADDK    .S1     100,A4
+        NOP
+        ADD     .L1     A4,1,A4
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+{n}_z:
+        ADDK    .S1     49,A4
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+{n}_k:
+        B       .S1     {n}_k2
+||      AND     .L1     A4,8,A1
+        ADD     .L1     A4,A4,A4
+        NOP             3
+  [ A1] B       .S2     B3
+{n}_k2:
+  [!A1] B       .S2     B3
+        NOP             5
+"""),
+    ("cbcret0", False, """{n}:
+        MVKL    .S1     {n}_cb,A4
+        MVKH    .S1     {n}_cb,A4
+        B       .S2     B3
+        NOP             5
+{n}_cb:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .S2     B4,B0
+        MVKL    .S2     {n}_ret,B3
+        MVKH    .S2     {n}_ret,B3
+        AND     .L1     A4,1,A1
+  [!B0] ZERO    .L1     A1
+  [ B0] B       .S1     {n}_y
+  [!B0] B       .S1     {n}_k
+  [ A1] B       .S1     {n}_z
+        NOP
+        NOP
+        NOP
+        NOP
+{n}_ret:
+        ADDK    .S1     16,A4
+        AND     .L1     A4,4,A1
+  [ A1] B       .S1     {n}_z
+        NOP             3
+{n}_y:
+        ADDK    .S1     100,A4
+        NOP
+        ADD     .L1     A4,1,A4
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+{n}_z:
+        ADDK    .S1     49,A4
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+{n}_k:
+        B       .S1     {n}_k2
+||      AND     .L1     A4,8,A1
+        ADD     .L1     A4,A4,A4
+        NOP             3
+  [ A1] B       .S2     B3
+{n}_k2:
+  [!A1] B       .S2     B3
+        NOP             5
+"""),
+    # issue #163: a switch's branch has landed when the function behind it starts, and is not part
+    # of that function's nest.
+    ("jtn", False, """{n}:
+        MVKL    .S2     {n}_tab,B5
+        MVKH    .S2     {n}_tab,B5
+        CMPLTU  .L2     2,B4,B0
+  [ B0] B       .S1     {n}_def
+  [!B0] LDW     .D2T2   *+B5[B4],B4
+        NOP             4
+        B       .S2     B4
+        NOP             5
+{n}_f2:
+        B       .S1     {n}_x
+||      ADD     .L1     A4,1,A4
+        MV      .L1X    B4,A1
+        NOP
+  [ A1] B       .S1     {n}_y
+        NOP             2
+{n}_x:
+        ADD     .L1     A4,2,A4
+        ADD     .L1     A4,4,A4
+        ADD     .L1     A4,8,A4
+        B       .S2     B3
+        NOP             5
+{n}_y:
+        ADDK    .S1     0x40,A4
+        B       .S2     B3
+        NOP             5
+{n}_c0:
+        ADDK    .S1     0x30,A4
+        B       .S2     B3
+        NOP             5
+{n}_c1:
+        ADDK    .S1     0x10,A4
+        B       .S2     B3
+        NOP             5
+{n}_c2:
+        ADDK    .S1     0x20,A4
+        B       .S2     B3
+        NOP             5
+{n}_def:
+        ADDK    .S1     9,A4
+        B       .S2     B3
+        NOP             5
+{n}_tab:
+        .word   {n}_c0
+        .word   {n}_c1
+        .word   {n}_c2
+        .word   {n}_def
+"""),
     ("plain", False, """{n}:
         STW     .D2T2   B3,*B15--[2]
         B       .S1     {n}_h
@@ -2615,7 +2821,7 @@ LIFTED = {
     "callarml0": ["param_2 + 3;", "return param_2 + 100;"],
 }
 # What the C of a case that latches nothing must hold, and must not.
-PLAIN = {"alb": ["= param_1;", "= param_3;"], "ldlat": ["param_3 + 1"], "ld54m": ["== 5"], "lnkpathc": ["lnkpathc_h(", "*param_3 = "], "kpre0": ["kpre0_h(", "+ 0x10"], "kwp0": ["kwp0_h(", "+ 0x10"], "cpyret": ["return param_1 + 1;"], "cpycall": ["return iVar1 + 7;"], "cpyfar": ["return iVar1 + 7;"], "cpyti": ["return param_2 + 1;"],
+PLAIN = {"jtn": ["switch("], "alb": ["= param_1;", "= param_3;"], "ldlat": ["param_3 + 1"], "ld54m": ["== 5"], "lnkpathc": ["lnkpathc_h(", "*param_3 = "], "kpre0": ["kpre0_h(", "+ 0x10"], "kwp0": ["kwp0_h(", "+ 0x10"], "cpyret": ["return param_1 + 1;"], "cpycall": ["return iVar1 + 7;"], "cpyfar": ["return iVar1 + 7;"], "cpyti": ["return param_2 + 1;"],
          "swtwo": ["switch(", "0x28"], "farlink": ["farlink_h(param_1 + 0x2d)", "+ 1;"], "twocall": ["(0,*param_1)", "(0,param_1[1])"],
          **{name: ["(*param_3)(param_2)", "+ 9"] for name in ("mjoin", "mjoinp", "mjoinu")},
          "mjoind": ["mjoind_h(param_2)", "+ 9"], "mjoinm": ["(*param_3)(param_2 + 1)", "+ 9"]}
@@ -2623,8 +2829,8 @@ ABSENT = {"lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] f
           **{name: ["return iVar1 + 7;"] for name in ("cpyclob", "cpyclobs", "cpybdec", "cpydeep", "cpyunk", "cpytwo")}}
 # Labels declared as functions too, as a symbol table or a seed list would, and what the C of the
 # function at a label must hold.
-DECLARE = {"lk3gc": ["g"], "lk3g0": ["g"], "armsame": ["g"], "lnkclob": ["g"], "lnkkept": ["g"], "cpylt": ["g"], "cpyltu": ["g"], "c2split": ["test", "exit"], "twocall": ["callee"], "cpyti": ["g"], "cpyclob": ["g"], "cpyclobs": ["g"], "cpybdec": ["g"], "cpydeep": ["g", "g2"], "cpytwo": ["g"]}
-PLAIN_AT = {"c2split": ("test", ["c2split_h(param_1 + 7"]), "cbraw": ("cb", ["param_2 - param_1"]), "cbd": ("cb", ["+ 0x1f", "+ 0xf"])}
+DECLARE = {"cbljmp0": ["cb"], "cbcret": ["k"], "cbcret0": ["cb", "k"], "jtn": ["f2"], "lk3gc": ["g"], "lk3g0": ["g"], "armsame": ["g"], "lnkclob": ["g"], "lnkkept": ["g"], "cpylt": ["g"], "cpyltu": ["g"], "c2split": ["test", "exit"], "twocall": ["callee"], "cpyti": ["g"], "cpyclob": ["g"], "cpyclobs": ["g"], "cpybdec": ["g"], "cpydeep": ["g", "g2"], "cpytwo": ["g"]}
+PLAIN_AT = {"cbljmp0": ("cb", ["param_2 + 7"]), "cbcret0": ("cb", ["+ 0x10"]), "cbljmp": ("cb", ["param_2 + 7"]), "cbcret": ("cb", ["+ 0x10"]), "c2split": ("test", ["c2split_h(param_1 + 7"]), "cbraw": ("cb", ["param_2 - param_1"]), "cbd": ("cb", ["+ 0x1f", "+ 0xf"])}
 # Cases that are warned or lifted depending on the decompiler, and what their C holds when lifted.
 EITHER = {"entmany": ["0x101", "+ 0xae", "+ 0x50"], "samepred": ["+ 0xf) * 2", "param_2 + 1"]}
 LINK = re.compile(r"(MVK[LH]\s+\.S[12]\s+|\.word\s+|\*\+B14[(\[])([a-z]\w+)")

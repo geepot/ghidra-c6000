@@ -113,6 +113,16 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 	 * delay slot then is not entered from outside, and what follows it stays out of the body though
 	 * the function, and the decompiler, run it (issue #156).
 	 */
+	/** {@code insn} is the last delay slot of a native window whose branch has no fall-through. */
+	private static boolean leftBehind(ghidra.program.model.listing.Listing listing, Instruction insn) {
+		if (!insn.isInDelaySlot()) return false;
+		Instruction after = listing.getInstructionAt(insn.getFallThrough());
+		if (after != null && after.isInDelaySlot()) return false;
+		Instruction branch = insn;
+		while (branch != null && branch.isInDelaySlot()) branch = listing.getInstructionBefore(branch.getMinAddress());
+		return branch != null && !branch.getFlowType().hasFallthrough();
+	}
+
 	static ghidra.program.model.address.AddressSetView reach(Program program, Function function) {
 		var functions = program.getFunctionManager();
 		var listing = program.getListing();
@@ -123,7 +133,9 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		for (int budget = 4096; !work.isEmpty() && budget > 0;) {
 			Instruction insn = work.pop();
 			List<Address> next = new ArrayList<>();
-			if (insn.getFallThrough() != null) next.add(insn.getFallThrough());
+			// The listing gives a window's last delay slot a fall-through whatever its branch does:
+			// behind a branch that always goes, nothing runs on (issue #164).
+			if (insn.getFallThrough() != null && !leftBehind(listing, insn)) next.add(insn.getFallThrough());
 			for (Reference ref : insn.getReferencesFrom())
 				if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isCall()) next.add(ref.getToAddress());
 			for (Address at : next) {

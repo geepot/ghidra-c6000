@@ -341,10 +341,18 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				// already been left, and says nothing.
 				if (from == base || decode(at.getNewAddress(from - 4)) != null) return false;
 				path.add(here);
-				for (int k = reachable(path, -1, path.size() - 1); k < path.size() - 1; k++)
-					if (!idle(path.get(k)) && !baseName(path.get(k)).equals("CPKT")) return true;
-				return false;
+				return runsOn(path);
 			}
+			return false;
+		}
+
+		/**
+		 * The straight-line {@code path} runs on into its last instruction: something before it other
+		 * than padding is not behind the window of a jump or return that always goes.
+		 */
+		boolean runsOn(List<Instruction> path) {
+			for (int k = reachable(path, -1, path.size() - 1); k < path.size() - 1; k++)
+				if (!idle(path.get(k)) && !baseName(path.get(k)).equals("CPKT")) return true;
 			return false;
 		}
 
@@ -502,7 +510,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				int[] issue = issueCycles(path);
 				Instruction earliest = null;
 				for (int j = 0; j < at && earliest == null; j++) {
-					if (transfer(path.get(j)) && issue[j] + 1 + DELAY_CYCLES >= issue[at]) earliest = path.get(j);
+					// In flight through its delay slots; in the cycle after them it has landed (issue #163).
+					if (transfer(path.get(j)) && issue[j] + DELAY_CYCLES >= issue[at]) earliest = path.get(j);
 				}
 				if (earliest == null) return start;
 				start = earliest;

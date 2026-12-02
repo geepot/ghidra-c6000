@@ -141,6 +141,15 @@
 
 ### Fixed
 
+* A branch has landed in the cycle after its delay slots, and is no longer taken into a nest
+  that starts there: a switch's `B B4` was latched with the next function's nest, and the
+  decompiler died on its jump-table override (issue #163).
+* `C6000 Nested Branch Lifting` and the nested-window warnings no longer follow the listing's
+  fall-through out of the last delay slot of a branch that always goes: a callback behind a
+  function's return was lifted as that function's code, before it had an owner (issue #164).
+* `C6000 Code Pointers` refuses a target that decoded code no function owns yet runs on into:
+  a constant that happened to equal an address in the middle of a callback split it.
+
 * `LDW` loads from its address as it is. The alignment mask it had hid a pointer into the
   frame from the decompiler, which dropped the frame stores such a load reads (issue #162).
 * `C6000 Code Pointers` refuses an address that undecoded code runs on into: a word of data
