@@ -2131,7 +2131,30 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			// body before the address the link names.
 			Function mine = program.getFunctionManager().getFunctionContaining(branch.getMinAddress());
 			Function owner = program.getFunctionManager().getFunctionContaining(to);
-			if (mine != null && (owner == null || owner.equals(mine)) && program.getMemory().contains(to)) splitLink = to;
+			if (mine == null || owner != null && !owner.equals(mine) || !program.getMemory().contains(to)) return;
+			// Where the branch goes gives B3 a new value before anything can leave through it: the
+			// link it was entered with, whichever, is never used (an epilogue that reloads B3).
+			Address[] flows = C6000PacketStagingAnalyzer.hardware(branch).getDefaultFlows();
+			if (branch.getRegister(0) == null && flows.length == 1 && dropsEntryLink(flows[0])) return;
+			splitLink = to;
+		}
+
+		/** The straight-line code at {@code target} writes B3, without reading it, and the write has landed before its first transfer issues. */
+		private boolean dropsEntryLink(Address target) {
+			Register b3 = program.getRegister("B3");
+			List<Instruction> path = new ArrayList<>();
+			for (Instruction insn = decode(target); insn != null && path.size() < 2 * MAX_WINDOW; insn = next(insn)) {
+				path.add(insn);
+				if (transfer(insn)) break;
+			}
+			if (path.isEmpty() || !transfer(path.get(path.size() - 1))) return false;
+			int[] cycles = issueCycles(path);
+			for (int k = 0; k < path.size() - 1; k++) {
+				if (!definesLink(path.get(k), b3)) continue;
+				int delay = loadDestination(path.get(k)) != null ? 4 : 0;
+				if (cycles[path.size() - 1] - cycles[k] > delay) return true;
+			}
+			return false;
 		}
 
 		private Set<Address> hidden = Set.of();

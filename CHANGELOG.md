@@ -187,6 +187,16 @@
 
 ### Fixed
 
+* Function bodies take in the code the function runs on into. A body is fitted when it is
+  made, to the delay windows its code has then, and code behind a latched nest or a call's
+  return point stayed outside it. `C6000 Unowned Code`, after `C6000 Code Pointers`, now gives
+  each function that code: what its fall-throughs and displacement jumps reach, not a far jump
+  through a register and not code another function also jumps to.
+* `C6000 Unowned Code` no longer says a function falls into the code behind the last delay
+  slot of its return or of a jump that always goes.
+* No `C6000 Split Link` warning where the jump's target gives B3 a new value before anything
+  can leave through it.
+
 * A jump into another function that is reached with a link of its own function in B3 on one
   way and the caller's on another is lifted where the other way is a jump that lands on it
   alone and its window is idle: that jump becomes a tail call of the function itself, and the

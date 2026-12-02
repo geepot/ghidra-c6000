@@ -39,7 +39,7 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 	public static final String CATEGORY = "C6000 Unowned Code";
 
 	public C6000UnownedCodeAnalyzer() {
-		super("C6000 Unowned Code", "Notes decoded code that belongs to no function",
+		super("C6000 Unowned Code", "Gives functions the code they run on into, and notes decoded code that belongs to no function",
 			AnalyzerType.FUNCTION_ANALYZER);
 		setDefaultEnablement(true);
 		// After C6000 Code Pointers has made the functions something names.
@@ -57,6 +57,22 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 		var bookmarks = program.getBookmarkManager();
 		var functions = program.getFunctionManager();
 		bookmarks.removeBookmarks(BookmarkType.INFO, CATEGORY, monitor);
+		// A body is fitted to the windows its code had when it was made: give each function the
+		// code it runs on into (C6000NestedLiftAnalyzer.reach), so that listings, references and the
+		// analyses that walk bodies see what the decompiler follows anyway. Here, after C6000 Code
+		// Pointers: code a pointer names is a function of its own, whatever falls into it.
+		for (ghidra.program.model.listing.Function function : functions.getFunctions(true)) {
+			monitor.checkCancelled();
+			if (function.isThunk() || function.isExternal()) continue;
+			var reached = C6000NestedLiftAnalyzer.reach(program, function);
+			if (reached.equals(function.getBody())) continue;
+			try {
+				function.setBody(reached);
+			}
+			catch (ghidra.program.database.function.OverlappingFunctionException e) {
+				// Another function took some of it meanwhile: leave the body as it is.
+			}
+		}
 		Address start = null;
 		Function into = null;
 		Instruction last = null;

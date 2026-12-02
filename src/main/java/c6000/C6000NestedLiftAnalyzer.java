@@ -174,14 +174,31 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			// The listing gives a window's last delay slot a fall-through whatever its branch does:
 			// behind a branch that always goes, nothing runs on (issue #164).
 			if (insn.getFallThrough() != null && !leftBehind(listing, insn)) next.add(insn.getFallThrough());
+			List<Address> jumps = new ArrayList<>();
 			for (Reference ref : insn.getReferencesFrom())
-				if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isCall()) next.add(ref.getToAddress());
+				if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isCall()) jumps.add(ref.getToAddress());
+			// A branch through a register with one known target is a far jump: to a function, as a
+			// trampoline's is, not to more of this one. A switch's has several.
+			boolean far = jumps.size() == 1 && insn.getFlowType().isComputed();
+			if (!far) for (Address at : jumps) {
+				// Code another function also jumps to is a function both tail-call, not part of either.
+				boolean shared = false;
+				for (Reference ref : program.getReferenceManager().getReferencesTo(at)) {
+					Function from = ref.getReferenceType().isFlow() ? functions.getFunctionContaining(ref.getFromAddress()) : null;
+					shared |= from != null && !from.equals(function);
+				}
+				if (!shared) next.add(at);
+			}
 			for (Address at : next) {
 				Instruction to = listing.getInstructionAt(at);
-				if (to == null || set.contains(at) || functions.getFunctionContaining(at) != null) continue;
-				set.add(to.getMinAddress(), to.getMaxAddress());
-				work.add(to);
-				budget--;
+				// With its delay slots, which the listing reaches from no flow.
+				while (to != null && !set.contains(to.getMinAddress()) && functions.getFunctionContaining(to.getMinAddress()) == null) {
+					set.add(to.getMinAddress(), to.getMaxAddress());
+					work.add(to);
+					budget--;
+					Instruction slot = listing.getInstructionAfter(to.getMaxAddress());
+					to = slot != null && slot.isInDelaySlot() && slot.getMinAddress().equals(to.getMaxAddress().next()) ? slot : null;
+				}
 			}
 		}
 		return set;
