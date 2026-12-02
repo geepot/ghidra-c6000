@@ -57,6 +57,37 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 		var bookmarks = program.getBookmarkManager();
 		var functions = program.getFunctionManager();
 		bookmarks.removeBookmarks(BookmarkType.INFO, CATEGORY, monitor);
+		// Code no function owns that two functions jump to, or that a branch through a register
+		// with one known target goes to (a trampoline's far jump), is a function they tail-call:
+		// it is what the bodies below do not take in.
+		var analysis = ghidra.app.plugin.core.analysis.AutoAnalysisManager.getAnalysisManager(program);
+		int made = 0;
+		for (Instruction insn : program.getListing().getInstructions(true)) {
+			monitor.checkCancelled();
+			Address at = insn.getMinAddress();
+			if (insn.isInDelaySlot() || functions.getFunctionContaining(at) != null) continue;
+			java.util.Set<ghidra.program.model.listing.Function> from = new java.util.HashSet<>();
+			boolean far = false;
+			for (var ref : program.getReferenceManager().getReferencesTo(at)) {
+				if (!ref.getReferenceType().isJump()) continue;
+				Instruction jump = program.getListing().getInstructionAt(ref.getFromAddress());
+				var owner = functions.getFunctionContaining(ref.getFromAddress());
+				if (jump == null || owner == null) continue;
+				from.add(owner);
+				far |= jump.getFlowType().isComputed() && jump.getFlows().length == 1;
+			}
+			if (from.size() < 2 && !far) continue;
+			// Not inside an execute packet.
+			Instruction before = program.getListing().getInstructionBefore(at);
+			try {
+				if (before != null && before.getMaxAddress().next().equals(at) && C6000ExecutionPackets.parallelWithNext(program, before)) continue;
+			}
+			catch (ghidra.program.model.mem.MemoryAccessException e) {
+				continue;
+			}
+			if (analysis != null) { analysis.createFunction(at, false); made++; }
+		}
+		if (made > 0) Msg.info(this, getName() + "> " + made + " function(s) that others jump to");
 		// A body is fitted to the windows its code had when it was made: give each function the
 		// code it runs on into (C6000NestedLiftAnalyzer.reach), so that listings, references and the
 		// analyses that walk bodies see what the decompiler follows anyway. Here, after C6000 Code
