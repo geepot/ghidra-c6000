@@ -2912,11 +2912,17 @@ macro c6000_sem_cmpgtu40(a, b, d) {
 # ---------------------------------------------------------------------------
 
 # SEM: LDW
-# LDW requires a word-aligned address (SPRUFE8B). The address is loaded from as it is: a
-# mask here hides a pointer into the frame from the decompiler, which then drops the stores
-# the load reads (issue #162).
-macro c6000_sem_ldw(a, d) {
-  d = *[ram]:4 a;
+# LDW requires a word-aligned address (SPRUFE8B), and is lifted loading from the address as it
+# is: masked, the address hides a pointer into the frame from the decompiler, which then drops
+# the stores the load reads (issue #162). Where a constant that is no word address can reach
+# the load (cl6x's _args_main tests __c_args__ against -1 and loads through it on the other
+# arm), the decompiler would fold it to a four-byte varnode past the end of the address space
+# and give up on the function. C6000 Packet Staging marks those loads (c_ldw_align), and they
+# drop the low bits by subtraction, which the decompiler still follows as a pointer.
+macro c6000_sem_ldw(a, d, lowmask) {
+  local low:4 = a & lowmask;
+  local aligned:4 = a - low;
+  d = *[ram]:4 aligned;
 }
 # SEM: LDDW
 macro c6000_sem_lddw(a, d) { d = *[ram]:8 a; }

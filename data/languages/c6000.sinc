@@ -133,6 +133,7 @@ define context contextreg
   c_staged    = (24,24) noflow # wrap this instruction: defer its write and/or commit after it
   c_defer     = (25,25) noflow # hold this instruction's write to c_defer_reg
   c_defer_reg = (26,31) noflow # 0-31 A0-A31, 32-63 B0-B31
+  c_ldw_align = (32,32) noflow # this LDW drops the two low bits of its address (see c6000_sem_ldw)
   c_cm1       = (48,48) noflow # commit the held write to c_cm1_reg here
   c_cm1_reg   = (49,54) noflow
   c_cm2       = (55,55) noflow

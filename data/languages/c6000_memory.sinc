@@ -391,6 +391,10 @@ MemRegH: "*++" ^ BaseReg ^ "[" ^ OffReg ^ "]" is mode=0xd & offr & BaseReg & Off
 MemRegH: "*" ^ BaseReg ^ "--[" ^ OffReg ^ "]" is mode=0xe & offr & BaseReg & OffReg & base_idx & i7 & CircM { local delta:4 = OffReg; delta = delta << 1; delta = 0 - delta; local a:4 = (BaseReg & ~CircM) | ((BaseReg + delta) & CircM); export a; }
 MemRegH: "*" ^ BaseReg ^ "++[" ^ OffReg ^ "]" is mode=0xf & offr & BaseReg & OffReg & base_idx & i7 & CircM { local delta:4 = OffReg; delta = delta << 1; local a:4 = (BaseReg & ~CircM) | ((BaseReg + delta) & CircM); export a; }
 
+# The address bits an LDW drops: none, or the low two where c_ldw_align is set.
+LdwLow: is c_ldw_align=0 { export 0:4; }
+LdwLow: is c_ldw_align=1 { export 3:4; }
+
 MemRegW: "*-" ^ BaseReg ^ "[" ^ UCst5 ^ "]" is mode=0x0 & ucst5 & BaseReg & UCst5 & base_idx & i7 & CircM { local delta:4 = UCst5; delta = delta << 2; delta = 0 - delta; local a:4 = (BaseReg & ~CircM) | ((BaseReg + delta) & CircM); export a; }
 MemRegW: "*+" ^ BaseReg ^ "[" ^ UCst5 ^ "]" is mode=0x1 & ucst5 & BaseReg & UCst5 & base_idx & i7 & CircM { local delta:4 = UCst5; delta = delta << 2; local a:4 = (BaseReg & ~CircM) | ((BaseReg + delta) & CircM); export a; }
 MemRegW: "*-" ^ BaseReg ^ "[" ^ OffReg ^ "]" is mode=0x4 & offr & BaseReg & OffReg & base_idx & i7 & CircM { local delta:4 = OffReg; delta = delta << 2; delta = 0 - delta; local a:4 = (BaseReg & ~CircM) | ((BaseReg + delta) & CircM); export a; }

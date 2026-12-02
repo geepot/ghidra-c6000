@@ -187,6 +187,18 @@
 
 ### Fixed
 
+* `LDW` through a register its function also gives a constant that is no word address (cl6x's
+  `_args_main` tests `__c_args__` against -1) made the decompiler give up on the function
+  ("Trying to construct memory range beyond end of address space"), since `LDW` stopped masking
+  its address (issue #162). `C6000 Packet Staging` marks those loads (`c_ldw_align`), and only
+  they drop the low address bits, by subtraction, which the decompiler still follows as a
+  pointer. Every other `LDW` loads from its address as it is.
+* A latched landing is unconditional where nothing comes in between its branch and it, also in
+  a stretch that code outside it reaches elsewhere: a return that always lands no longer falls
+  through, in the listing, into the code behind it.
+* Code no function owns that two functions jump to, or a far jump through a register goes to,
+  is made a function.
+
 * Function bodies take in the code the function runs on into. A body is fitted when it is
   made, to the delay windows its code has then, and code behind a latched nest or a call's
   return point stayed outside it. `C6000 Unowned Code`, after `C6000 Code Pointers`, now gives

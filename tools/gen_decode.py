@@ -874,6 +874,12 @@ def main():
                         n += emit(w, disp.replace("Src2Pair", "Src2PairDpsp"), odd,
                                   sem.replace("Src2Pair", "Src2PairDpsp"))
         w("")
+    # LDW aligns its address only where C6000 Packet Staging found that a constant which is no
+    # word address can reach it (c_ldw_align): LdwLow is the mask of the bits it drops.
+    for k, line in enumerate(lines):
+        if "c6000_sem_ldw(" in line:
+            head, body = line.split(" { ", 1)
+            lines[k] = head + " & LdwLow { " + body.replace(", Dst);", ", Dst, LdwLow);")
     open(OUT, "w").write("\n".join(lines))
 
     # declare one placeholder userop per unimplemented mnemonic
