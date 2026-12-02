@@ -378,6 +378,20 @@
   if a branch latched beside it no longer runs as the hardware does. The `C6000 Released
   Delay Window` note says whether the branch was latched, or why not; one that is not still
   lifts its slots after the transfer.
+* `C6000 Nested Branch Lifting` latches a nest one of whose landings no run makes. A jump
+  and, a cycle later, a call on the same predicate: taken, the jump lands first and the call
+  lands in its target code; not taken, neither runs, so nothing lands the call behind its
+  own window. The plan put the call's return jump (kind 4) on that dead landing too, the row
+  then held three landings, and the nest was refused and warned though its C was wrong
+  without a warning anyway (no call). A return jump now goes only where a run lands the call,
+  and a sure return goes on at the next instruction when its latch is not set, so code that
+  comes in late runs on as the hardware does in p-code emulation (c6000.sinc `Land`); the
+  decompiler ignores a return's target, so its C still ends there. Where a plan with every
+  landing still does not run what the hardware runs, a second one leaves out a call's landing
+  that only code an earlier branch went to would take; the stretch then gets a `C6000 Late
+  Entry` note, as it does where an idle landing splits a multicycle NOP: code that comes in
+  between its branches and that nothing names would lose its call. In such a plan only a
+  return is taken to land on every run.
 
 * `LDW` loads from its address as it is. The alignment mask it had hid a pointer into the
   frame from the decompiler, which dropped the frame stores such a load reads (issue #162).

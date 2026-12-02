@@ -957,6 +957,11 @@ continued. `relloop` (known-good) issues a call before a counted loop that lands
 row the loop's own call lands in, with five windows entered: on Ghidra 12.2 one is released
 and latched beside the loop's latches, and the C must make the first call inside the loop's
 first pass, behind the loop head's packet, and keep the loop's own call. Both endians.
+continued. `zra` and `ztail` (known-bad on development, which warns and calls nothing) issue
+a jump and, a cycle later, a call on the same predicate: the jump lands at an `ADDKPC` that
+writes the call's link, the call lands behind it, and the call's own landing is one no run
+makes. Each must be latched, unwarned, with the call in its C (`c ? 2a + 64 : a` for `zra`).
+Both endians.
 
 `nested-window` now also has lifted cases: `callret`, `tri` and `bnop4` are no longer
 warned, because their branches are latched (issue #73), and the check requires a latched

@@ -3464,6 +3464,49 @@ CASES = [
         NOP
 {n}_r4:
         ADDK    .S1     51,A4
+"""),
+    # A jump and, a cycle later, a call on the same predicate: the jump lands first, at an ADDKPC that
+    # writes the call's link, and the call lands behind it. Where the predicate is false, neither is
+    # taken and the code behind the jump runs: no run lands the call behind its own window, so that
+    # landing is dead and must not hold a return jump. A branch lands behind its fifth slot, and only
+    # where its predicate held (SPRUFE8B 3.6, 4.2.6); ADDKPC writes the link (SPRUFE8B 3.12 ADDKPC).
+    ("zra", True, """{n}:
+        MV      .L1     A6,A0
+||      MV      .L2     B4,B0
+        MV      .D1X    B3,A7
+  [ A0] B       .S1     {n}_fw
+{n}_in:
+  [ A0] B       .S1     {n}_h
+        NOP             5
+        B       .S2     B3
+        NOP             5
+{n}_fw:
+        ADDKPC  .S2     {n}_nx,B3,0
+        ADDK    .S1     32,A4
+{n}_nx:
+        ADDK    .S1     64,A4
+        B       .S2X    A7
+        NOP             5
+"""),
+    ("ztail", True, """{n}:
+        MV      .L1     A6,A0
+        MV      .D1X    B3,A7
+  [ A0] B       .S1     {n}_fw
+        NOP
+{n}_in:
+  [ A0] B       .S1     {n}_h
+        NOP             2
+        NOP             3
+        ADDK    .S1     16,A4
+        B       .S2     B3
+        NOP             5
+{n}_fw:
+        ADDK    .S1     5,A4
+        ADDKPC  .S2     {n}_nx,B3,1
+        NOP             3
+        ADDK    .S1     32,A4
+{n}_nx:
+        ADDK    .S1     64,A4
         B       .S2X    A7
         NOP             5
 """),
@@ -3478,6 +3521,8 @@ CASES = [
 LIFTED = {
     # the call issued before the loop lands in its first pass, behind the loop head's packet (a + 2c + 26)
     "relloop": ["param_1 + param_3 + 0x1a"],
+    # c ? 2a + 64 : a (zra), c ? 2(a + 5) + 64 : a + 16 (ztail): the call lands behind the jump's ADDKPC
+    "zra": ["zra_h(", "+ 0x40;"], "ztail": ["ztail_h(", "+ 0x40;", "return param_1 + 0x10;"],
     "surert": ["+ 0x71", "+ 1"], 
     "callret": ["callret_h(param_2 + 1)"],
     "ldhdr": ["ldhdr_h(param_2 + 1)"], "winhdr": ["winhdr_h(param_2 + 1)"], "eptail": ["eptail_h(param_2 + 1)", "param_2 + 1"], "eptailr": ["eptailr_h(param_2 + 1)", "return 7;"], "slotrow": ["return 6;", "return 5;", "return 2;"], "hdrent": ["hdrent_h(param_2 + 1)"], "hdrstale": ["hdrstale_h(param_2 + 1)"],
@@ -3545,7 +3590,7 @@ PLAIN = {"nestown": ["+ 0x20", "+ 0x17"], "hdrsure": ["+ 0x25", "+ 0x1c"], "swmv
          "swtwo": ["switch(", "0x28"], "farlink": ["farlink_h(param_1 + 0x2d)", "+ 1;"], "twocall": ["(0,*param_1)", "(0,param_1[1])"],
          **{name: ["(*param_3)(param_2)", "+ 9"] for name in ("mjoin", "mjoinp", "mjoinu")},
          "mjoind": ["mjoind_h(param_2)", "+ 9"], "mjoinm": ["(*param_3)(param_2 + 1)", "+ 9"]}
-ABSENT = {"relloop": ["relloop_h(param_1 + param_3)"], "eptail": ["0x55", "param_5"], "eptailr": ["0x55", "void eptailr("], "hdrent": ["0x77"], "hdrstale": ["0x77"], "surert": ["0x3"], "lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] for name in ("lguard", "lguard0", "lafter")}, "lnewfn": ["lnewfn_h("], "cpyretp": ["return param_1 + 1;"], "a3arg": ["a3arg_h(7"], "mjoinf": ["+ 9"], "mjoinx": ["+ 9"], "mjoinj": ["+ 9"],
+ABSENT = {"zra": ["+ 0x60"], "ztail": ["+ 0x65"], "relloop": ["relloop_h(param_1 + param_3)"], "eptail": ["0x55", "param_5"], "eptailr": ["0x55", "void eptailr("], "hdrent": ["0x77"], "hdrstale": ["0x77"], "surert": ["0x3"], "lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] for name in ("lguard", "lguard0", "lafter")}, "lnewfn": ["lnewfn_h("], "cpyretp": ["return param_1 + 1;"], "a3arg": ["a3arg_h(7"], "mjoinf": ["+ 9"], "mjoinx": ["+ 9"], "mjoinj": ["+ 9"],
           **{name: ["return iVar1 + 7;"] for name in ("cpyclob", "cpyclobs", "cpybdec", "cpydeep", "cpyunk", "cpytwo")}}
 # Labels declared as functions too, as a symbol table or a seed list would, and what the C of the
 # function at a label must hold.
