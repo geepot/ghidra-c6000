@@ -80,7 +80,8 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 			// Not inside an execute packet.
 			Instruction before = program.getListing().getInstructionBefore(at);
 			try {
-				if (before != null && before.getMaxAddress().next().equals(at) && C6000ExecutionPackets.parallelWithNext(program, before)) continue;
+				if (before != null && before.getMaxAddress().next().equals(at) && !C6000CallAnalyzer.baseName(before).startsWith("CPKT") &&
+					C6000ExecutionPackets.parallelWithNext(program, before)) continue;
 			}
 			catch (ghidra.program.model.mem.MemoryAccessException e) {
 				continue;

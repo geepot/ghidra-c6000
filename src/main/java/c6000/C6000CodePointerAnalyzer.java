@@ -184,7 +184,9 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 		// A function does not start inside an execute packet, and nothing reads its code as data.
 		Instruction before = listing.getInstructionBefore(at);
 		try {
-			if (before != null && before.getMaxAddress().next().equals(at) && C6000ExecutionPackets.parallelWithNext(program, before)) return false;
+			// (A fetch-packet header before it is no member of a packet, whatever its low bit is.)
+			if (before != null && before.getMaxAddress().next().equals(at) && !C6000CallAnalyzer.baseName(before).startsWith("CPKT") &&
+				C6000ExecutionPackets.parallelWithNext(program, before)) return false;
 		}
 		catch (ghidra.program.model.mem.MemoryAccessException e) {
 			return false;

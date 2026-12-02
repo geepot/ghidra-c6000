@@ -392,7 +392,7 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 			Instruction insn = hardware(listed);
 			String name = C6000CallAnalyzer.baseName(insn);
 			name = name.contains(".") ? name.substring(0, name.indexOf('.')) : name;
-			if (name.equals("LDW")) loads.add(listed);
+			if (C6000CallAnalyzer.baseName(insn).startsWith("LDW.")) loads.add(listed);
 			Register dst = insn.getNumOperands() == 2 ? insn.getRegister(1) : null;
 			ghidra.program.model.scalar.Scalar value = insn.getNumOperands() == 2 ? insn.getScalar(0) : null;
 			if (dst == null || value == null) continue;
@@ -440,6 +440,8 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 			monitor.checkCancelled();
 			Map<Register, BigInteger> change = new HashMap<>();
 			for (String name : FIELDS) {
+				// A bit that means this on an LDW only (it is c_branch_terminal on a branch).
+				if (name.equals("c_ldw_align") && !C6000CallAnalyzer.baseName(hardware(ins)).startsWith("LDW.")) continue;
 				Register field = program.getRegister(name);
 				BigInteger now = ins.getValue(field, false);
 				int want = wanted.getOrDefault(ins.getAddress(), Map.of()).getOrDefault(name, 0);

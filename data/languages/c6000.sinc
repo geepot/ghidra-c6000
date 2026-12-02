@@ -125,6 +125,8 @@ define context contextreg
   c_prot = (7,7)   noflow  # header PROT: protected loads (pipeline timing only)
   c_isheader = (8,8) noflow # eighth word of a compact fetch packet
   c_branch_terminal = (9,9) noflow # selected register branches after code discovery
+  # The same bit on an LDW, which is no branch (no bit of this register is free in big endian):
+  c_ldw_align = (9,9) noflow # this LDW drops the two low bits of its address (see c6000_sem_ldw)
   c_pfollow = (10,13) noflow # instructions parallel after this compact branch
   c_flow_delay = (15,22) noflow # proven delay window in bytes, set by the late return pass
   c_schedule_entry = (23,23) noflow
@@ -133,7 +135,6 @@ define context contextreg
   c_staged    = (24,24) noflow # wrap this instruction: defer its write and/or commit after it
   c_defer     = (25,25) noflow # hold this instruction's write to c_defer_reg
   c_defer_reg = (26,31) noflow # 0-31 A0-A31, 32-63 B0-B31
-  c_ldw_align = (32,32) noflow # this LDW drops the two low bits of its address (see c6000_sem_ldw)
   c_cm1       = (48,48) noflow # commit the held write to c_cm1_reg here
   c_cm1_reg   = (49,54) noflow
   c_cm2       = (55,55) noflow
