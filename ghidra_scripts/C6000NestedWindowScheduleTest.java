@@ -33,15 +33,19 @@ public class C6000NestedWindowScheduleTest extends GhidraScript {
 			return;
 		}
 		Function retjump = getFunctionAt(toAddr(0x1000L));
-		// The shape: B tail1's window holds the return, so natively it has none and its slots stay unowned.
+		// The shape: B tail1's window holds the return, so natively it has none. Its slots are the
+		// function's own code or no function's.
 		Instruction jump = getInstructionAt(toAddr(0x1004L));
-		if (jump == null || jump.getDelaySlotDepth() != 0 || retjump.getBody().contains(toAddr(0x1010L)) ||
-			getFunctionContaining(toAddr(0x1010L)) != null) {
+		Function slots = getFunctionContaining(toAddr(0x1010L));
+		if (jump == null || jump.getDelaySlotDepth() != 0 || (slots != null && !slots.equals(retjump))) {
 			throw new AssertionError("fixture shape changed: B tail1 " + jump + " depth " +
 				(jump == null ? -1 : jump.getDelaySlotDepth()) + ", body " + retjump.getBody());
 		}
 		// Known-bad: covered code whose predecessor the body does not own (tail1 cut out of the body).
-		AddressSet body = new AddressSet(retjump.getBody());
+		// Checked with the window's slots, and the two instructions behind the return that never
+		// run, out of the body: as a body fitted to the native windows has them.
+		AddressSet body = new AddressSet(retjump.getBody()).subtract(new AddressSet(toAddr(0x1008L), toAddr(0x101bL)));
+		retjump.setBody(body);
 		retjump.setBody(body.subtract(new AddressSet(toAddr(0x101cL), toAddr(0x103fL))));
 		refuses(() -> review(retjump), "complete function ownership");
 		retjump.setBody(body);

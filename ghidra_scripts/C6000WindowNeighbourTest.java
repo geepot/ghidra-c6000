@@ -24,12 +24,18 @@ public class C6000WindowNeighbourTest extends GhidraScript {
 	@Override
 	protected void run() throws Exception {
 		Function absorber = getFunctionAt(toAddr(0x112cL)), neighbour = getFunctionAt(toAddr(0x1120L));
-		// The shape: the absorber's B tail2 slots are unowned and share neighbour's fetch packet.
-		if (absorber == null || neighbour == null || getFunctionContaining(toAddr(0x1134L)) != null ||
+		// The shape: the absorber's B tail2 slots share neighbour's fetch packet, and are the
+		// absorber's own code or no function's.
+		Function slots = getFunctionContaining(toAddr(0x1134L));
+		if (absorber == null || neighbour == null || (slots != null && !slots.equals(absorber)) ||
 			!absorber.getBody().contains(toAddr(0x1148L)) || neighbour.getBody().contains(toAddr(0x1134L))) {
 			throw new AssertionError("fixture shape changed: " + absorber + " " +
 				(absorber == null ? "" : absorber.getBody()) + ", " + neighbour);
 		}
+		// Checked with the slots, and the two instructions behind the return that never run, out
+		// of the body: as a body fitted to the native windows has them.
+		absorber.setBody(new ghidra.program.model.address.AddressSet(absorber.getBody()).subtract(
+			new ghidra.program.model.address.AddressSet(toAddr(0x1134L), toAddr(0x1147L))));
 		// Known-bad: a jump from another function into the slots makes them a shared tail.
 		var jump = currentProgram.getReferenceManager().addMemoryReference(toAddr(0x1124L), toAddr(0x1134L),
 			RefType.CONDITIONAL_JUMP, SourceType.USER_DEFINED, 0);

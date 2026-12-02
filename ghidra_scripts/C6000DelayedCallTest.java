@@ -164,7 +164,8 @@ public class C6000DelayedCallTest extends GhidraScript {
 				(viaFall == null ? "" : " flow=" + viaFall.getFlowType()));
 		}
 		Instruction unpredicated = getInstructionAt(toAddr(0x1818L));
-		if (unpredicated == null || unpredicated.getFlowType().isCall()) {
+		// A tail call (Ghidra's shared-return override on a jump into another function) does not come back either.
+		if (unpredicated == null || (unpredicated.getFlowType().isCall() && unpredicated.getFlowType().hasFallthrough())) {
 			throw new AssertionError("not a call at 0x1818: " + unpredicated +
 				(unpredicated == null ? "" : " flow=" + unpredicated.getFlowType()));
 		}
