@@ -78,7 +78,10 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 					count = 0;
 					bytes = 0;
 					// Who falls into it, if anyone.
-					into = follows && last.getFlowType().hasFallthrough() ? functions.getFunctionContaining(last.getMinAddress()) : null;
+					// Not out of the last delay slot of a branch that always goes: the listing gives
+					// that slot a fall-through, the program does not (SPRUFE8B 4.2.6).
+					into = follows && last.getFallThrough() != null && !C6000NestedLiftAnalyzer.leftBehind(program.getListing(), last) ?
+						functions.getFunctionContaining(last.getMinAddress()) : null;
 				}
 				// Padding and fetch-packet headers before the first real instruction are not counted.
 				String name = C6000CallAnalyzer.baseName(insn);

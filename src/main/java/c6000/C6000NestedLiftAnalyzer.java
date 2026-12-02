@@ -152,7 +152,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 	 * the function, and the decompiler, run it (issue #156).
 	 */
 	/** {@code insn} is the last delay slot of a native window whose branch has no fall-through. */
-	private static boolean leftBehind(ghidra.program.model.listing.Listing listing, Instruction insn) {
+	static boolean leftBehind(ghidra.program.model.listing.Listing listing, Instruction insn) {
 		if (!insn.isInDelaySlot()) return false;
 		Instruction after = listing.getInstructionAt(insn.getFallThrough());
 		if (after != null && after.isInDelaySlot()) return false;
