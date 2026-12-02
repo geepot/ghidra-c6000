@@ -3075,6 +3075,51 @@ CASES = [
 """),
     # known-bad: f runs on into the call, and the return behind it is predicated, so that way into p is real
     ("splitlive", False, behindreturn(ret="  [ A2] BNOP    .S2     B3,0\n", split="{n}_split:\n", stop="")),
+    # A jump and, a cycle later, a call on the same predicate: the jump lands first, at an ADDKPC that
+    # writes the call's link, and the call lands behind it. Where the predicate is false, neither is
+    # taken and the code behind the jump runs: no run lands the call behind its own window, so that
+    # landing is dead and must not hold a return jump. A branch lands behind its fifth slot, and only
+    # where its predicate held (SPRUFE8B 3.6, 4.2.6); ADDKPC writes the link (SPRUFE8B 3.12 ADDKPC).
+    ("zra", True, """{n}:
+        MV      .L1     A6,A0
+||      MV      .L2     B4,B0
+        MV      .D1X    B3,A7
+  [ A0] B       .S1     {n}_fw
+{n}_in:
+  [ A0] B       .S1     {n}_h
+        NOP             5
+        B       .S2     B3
+        NOP             5
+{n}_fw:
+        ADDKPC  .S2     {n}_nx,B3,0
+        ADDK    .S1     32,A4
+{n}_nx:
+        ADDK    .S1     64,A4
+        B       .S2X    A7
+        NOP             5
+"""),
+    ("ztail", True, """{n}:
+        MV      .L1     A6,A0
+        MV      .D1X    B3,A7
+  [ A0] B       .S1     {n}_fw
+        NOP
+{n}_in:
+  [ A0] B       .S1     {n}_h
+        NOP             2
+        NOP             3
+        ADDK    .S1     16,A4
+        B       .S2     B3
+        NOP             5
+{n}_fw:
+        ADDK    .S1     5,A4
+        ADDKPC  .S2     {n}_nx,B3,1
+        NOP             3
+        ADDK    .S1     32,A4
+{n}_nx:
+        ADDK    .S1     64,A4
+        B       .S2X    A7
+        NOP             5
+"""),
 ]
 # Known-bads that native lifting now gets right by latching their branches (issue #73). What
 # their C must contain:
@@ -3083,7 +3128,10 @@ CASES = [
 #   bnop4    x ? x + 1 : 1
 #   indep    a ? (b ? 0x21 : 0x1011) : (b ? 0x201 : 0x1101): with both jumps taken, the second
 #            lands in the first's target
-LIFTED = {"surert": ["+ 0x71", "+ 1"], 
+LIFTED = {
+    # c ? 2a + 64 : a (zra), c ? 2(a + 5) + 64 : a + 16 (ztail): the call lands behind the jump's ADDKPC
+    "zra": ["zra_h(", "+ 0x40;"], "ztail": ["ztail_h(", "+ 0x40;", "return param_1 + 0x10;"],
+    "surert": ["+ 0x71", "+ 1"], 
     "callret": ["callret_h(param_2 + 1)"],
     # both taken: the second jump lands behind the fourth instruction of the first's target
     "indep": ["0x11", "0x21", "0x101", "0x201", "+ 0x1000"],
@@ -3149,7 +3197,7 @@ PLAIN = {"swmv": ["switch(", "+ 0x30", "+ 0x10", "+ 0x20"], "swcase": ["switch("
          "swtwo": ["switch(", "0x28"], "farlink": ["farlink_h(param_1 + 0x2d)", "+ 1;"], "twocall": ["(0,*param_1)", "(0,param_1[1])"],
          **{name: ["(*param_3)(param_2)", "+ 9"] for name in ("mjoin", "mjoinp", "mjoinu")},
          "mjoind": ["mjoind_h(param_2)", "+ 9"], "mjoinm": ["(*param_3)(param_2 + 1)", "+ 9"]}
-ABSENT = {"surert": ["0x3"], "lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] for name in ("lguard", "lguard0", "lafter")}, "lnewfn": ["lnewfn_h("], "cpyretp": ["return param_1 + 1;"], "a3arg": ["a3arg_h(7"], "mjoinf": ["+ 9"], "mjoinx": ["+ 9"], "mjoinj": ["+ 9"],
+ABSENT = {"zra": ["+ 0x60"], "ztail": ["+ 0x65"], "surert": ["0x3"], "lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] for name in ("lguard", "lguard0", "lafter")}, "lnewfn": ["lnewfn_h("], "cpyretp": ["return param_1 + 1;"], "a3arg": ["a3arg_h(7"], "mjoinf": ["+ 9"], "mjoinx": ["+ 9"], "mjoinj": ["+ 9"],
           **{name: ["return iVar1 + 7;"] for name in ("cpyclob", "cpyclobs", "cpybdec", "cpydeep", "cpyunk", "cpytwo")}}
 # Labels declared as functions too, as a symbol table or a seed list would, and what the C of the
 # function at a label must hold.

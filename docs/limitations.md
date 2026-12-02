@@ -166,7 +166,17 @@ loops), a landing behind an instruction in another branch's native delay slot, a
 lands with another branch still in flight, `CALLP`, `BDEC` or `BPOS`; those keep the
 `C6000 Nested Delay Windows` warning, which says why latching does not fix them. A landing
 at a latched register target in another branch's target code is left as an unresolved
-indirect jump.
+indirect jump. A landing no run makes stays, for code that comes in late; where the plan
+with every landing does not run what the hardware runs, a call's landing that only code
+entered late would take is left out, and the stretch gets a `C6000 Late Entry` note.
+The note's plan was compared with the hardware from every way in the analysis knows: the
+stretch's first instruction, each label a jump from elsewhere reaches, and each function entry
+in it. Code that comes in at another address in the stretch, one nothing names (an unresolved
+computed jump, a caller the analysis has not seen), may lose the left-out call in its C. If you
+know of such a way in, declare a function there before analysis, as a symbol table or a seed
+list does: the stretch is then compared from there too, and where the plan does not hold for
+it the nest is warned instead of latched (`nested-window` case `fnmid`). A function made there
+after analysis is not compared: the stretch stays latched as it was.
 
 Native delay recovery remains conservative for nested transfers and BDEC/BPOS.
 Native lifting cannot place a

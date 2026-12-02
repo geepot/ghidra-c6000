@@ -91,8 +91,14 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 						walker.nativeMismatch(branch) == null) continue;
 					var plan = walker.liftPlan(branch);
 					if (plan == null || walker.liftMismatch(plan, branch) != null) continue;
+					boolean narrowed = walker.narrowed;
 					try {
 						if (lift(program, walker, plan, branch)) {
+							// Code that nothing names, coming in behind one of these branches, may lose its call.
+							if (narrowed) program.getBookmarkManager().setBookmark(branch.getMinAddress(), ghidra.program.model.listing.BookmarkType.INFO,
+								LATE, "latched without the landings no way in here takes: code that comes in between the branches from " +
+									plan.first().getMinAddress() + " to " + plan.last() + ", and that nothing names, would lose its call; " +
+									"a function declared there before analysis is compared, and warned if the plan does not hold for it");
 							lifted++;
 							again = true;
 							break;
@@ -107,6 +113,9 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		if (lifted > 0) Msg.info(this, getName() + "> latched " + lifted + " stretch(es)");
 		return true;
 	}
+
+	/** The category of the note on a stretch latched without every landing. */
+	static final String LATE = "C6000 Late Entry";
 
 	/**
 	 * A jump into another function that is reached with a link of this function in B3 on one way and

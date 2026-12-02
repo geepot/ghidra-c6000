@@ -634,7 +634,7 @@ Land1: is c_land1=1 & c_land1_ind=0 & c_land1_sure=1 & Land1T & LandTgt1 { Land1
 Land1: is c_land1=1 & c_land1_ind=1 & c_land1_sure=1 & Land1T & Land1Pc { Land1T = 0; goto [Land1Pc]; }
 Land1: is c_land1=2 & c_land1_ind=0 & c_land1_sure=1 & Land1T & LandTgt1 { Land1T = 0; C6000_LANDED = 1; call LandTgt1; }
 Land1: is c_land1=2 & c_land1_ind=1 & c_land1_sure=1 & Land1T & Land1Pc { Land1T = 0; C6000_LANDED = 1; call [Land1Pc]; }
-Land1: is c_land1=3 & c_land1_sure=1 & Land1T & Land1Pc { Land1T = 0; return [Land1Pc]; }
+Land1: is c_land1=3 & c_land1_sure=1 & Land1T & Land1Pc { local n:4 = zext(Land1T != 0); Land1T = 0; local to:4 = inst_next; to = to + n * (Land1Pc - to); return [to]; }
 Land2: is c_land2=0 { }
 Land2: is c_land2=1 & c_land2_ind=0 & c_land2_sure=0 & Land2T & LandTgt2 { local t:4 = Land2T; Land2T = 0; if (t != 0) goto LandTgt2; }
 Land2: is c_land2=1 & c_land2_ind=1 & c_land2_sure=0 & Land2T & Land2Pc { local t:4 = Land2T; Land2T = 0; if (t == 0) goto <stay>; goto [Land2Pc]; <stay> Land2T = 0; }
@@ -645,13 +645,15 @@ Land2: is c_land2=1 & c_land2_ind=0 & c_land2_sure=1 & Land2T & LandTgt2 { Land2
 Land2: is c_land2=1 & c_land2_ind=1 & c_land2_sure=1 & Land2T & Land2Pc { Land2T = 0; goto [Land2Pc]; }
 Land2: is c_land2=2 & c_land2_ind=0 & c_land2_sure=1 & Land2T & LandTgt2 { Land2T = 0; C6000_LANDED = 1; call LandTgt2; }
 Land2: is c_land2=2 & c_land2_ind=1 & c_land2_sure=1 & Land2T & Land2Pc { Land2T = 0; C6000_LANDED = 1; call [Land2Pc]; }
-Land2: is c_land2=3 & c_land2_ind=1 & c_land2_sure=1 & Land2T & Land2Pc { Land2T = 0; return [Land2Pc]; }
+Land2: is c_land2=3 & c_land2_ind=1 & c_land2_sure=1 & Land2T & Land2Pc { local n:4 = zext(Land2T != 0); Land2T = 0; local to:4 = inst_next; to = to + n * (Land2Pc - to); return [to]; }
 # A call that does not return to the next instruction: the callee comes back where B3 points, which
 # may be earlier code or past instructions the call skips. The second landing, written as a return
 # to a displacement (c_land2=3, c_land2_ind=0), jumps there when the call beside it was taken.
 Land2: is c_land2=3 & c_land2_ind=0 & LandTgt2 { local r:4 = C6000_LANDED; C6000_LANDED = 0; if (r != 0) goto LandTgt2; }
 # c_landN_sure: the latch is set on every path that reaches the instruction, so the landing has no
 # fall-through and flow analysis stops where the hardware leaves.
+# A sure return goes on at the next instruction if its latch is not set: code nothing names may come in late.
+# That holds in p-code emulation; the decompiler ignores a RETURN's target, so the C still ends there.
 
 @include "c6000_flow_delay.sinc"
 @include "c6000_semantics.sinc"
