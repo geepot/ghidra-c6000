@@ -196,6 +196,10 @@
 
 ### Fixed
 
+* A function made at a switch's case, because a word of the jump table named it before the
+  switch was recovered, is given back to the function whose switch jumps to it. Only a function
+  nothing calls and no person or symbol table named.
+
 * `LDW` through a register its function also gives a constant that is no word address (cl6x's
   `_args_main` tests `__c_args__` against -1) made the decompiler give up on the function
   ("Trying to construct memory range beyond end of address space"), since `LDW` stopped masking

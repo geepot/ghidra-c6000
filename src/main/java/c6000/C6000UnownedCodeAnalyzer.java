@@ -15,6 +15,9 @@
  */
 package c6000;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import ghidra.app.services.AbstractAnalyzer;
 import ghidra.app.services.AnalysisPriority;
 import ghidra.app.services.AnalyzerType;
@@ -51,12 +54,50 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 		return C6000PacketContext.isC6000(program);
 	}
 
+	private static final java.util.Map<Program, java.util.Set<Address>> GIVEN_BACK =
+		java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+	@Override
+	public void analysisEnded(Program program) {
+		GIVEN_BACK.remove(program);
+	}
+
 	@Override
 	public boolean added(Program program, AddressSetView set, TaskMonitor monitor, MessageLog log)
 			throws CancelledException {
 		var bookmarks = program.getBookmarkManager();
 		var functions = program.getFunctionManager();
 		bookmarks.removeBookmarks(BookmarkType.INFO, CATEGORY, monitor);
+		// A function made at a switch's case: a word of the jump table named it before the switch
+		// was recovered (C6000 Code Pointers reads words of data). Nothing calls it, and a branch
+		// through a register with several targets, in another function, jumps to it: it is that
+		// function's code, which the bodies below take back.
+		int cases = 0;
+		List<ghidra.program.model.listing.Function> made0 = new ArrayList<>();
+		for (ghidra.program.model.listing.Function function : functions.getFunctions(true)) made0.add(function);
+		for (ghidra.program.model.listing.Function function : made0) {
+			monitor.checkCancelled();
+			// (Not one a person or a symbol table named. Ghidra's own switch labels are ANALYSIS.)
+			var source = function.getSymbol().getSource();
+			if (function.isThunk() || source == ghidra.program.model.symbol.SourceType.USER_DEFINED ||
+				source == ghidra.program.model.symbol.SourceType.IMPORTED ||
+				program.getSymbolTable().isExternalEntryPoint(function.getEntryPoint())) continue;
+			boolean called = false, switched = false;
+			for (var ref : program.getReferenceManager().getReferencesTo(function.getEntryPoint())) {
+				called |= ref.getReferenceType().isCall();
+				Instruction jump = ref.getReferenceType().isJump() ? program.getListing().getInstructionAt(ref.getFromAddress()) : null;
+				var owner = jump == null ? null : functions.getFunctionContaining(jump.getMinAddress());
+				switched |= owner != null && !owner.equals(function) && jump.getFlowType().isComputed() && jump.getFlows().length > 1;
+			}
+			if (called || !switched) continue;
+			// Once: where it comes back, another analyzer insists (Ghidra's Shared Return Calls makes
+			// a function of a jump target that lies past another function), and the two would take
+			// turns for ever.
+			if (!GIVEN_BACK.computeIfAbsent(program, p -> new java.util.HashSet<>()).add(function.getEntryPoint())) continue;
+			functions.removeFunction(function.getEntryPoint());
+			cases++;
+		}
+		if (cases > 0) Msg.info(this, getName() + "> " + cases + " function(s) at a switch's cases given back");
 		// Code no function owns that two functions jump to, or that a branch through a register
 		// with one known target goes to (a trampoline's far jump), is a function they tail-call:
 		// it is what the bodies below do not take in.

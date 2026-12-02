@@ -2355,6 +2355,40 @@ CASES = [
         B       .S2     B3
         NOP             5
 """),
+    # A switch with its cases right behind it. The words of its table name the cases, and a case
+    # is no function (in jtn another function lies between, and Ghidra's Shared Return Calls
+    # makes one of the first case for that).
+    ("swcase", False, """{n}:
+        MVKL    .S2     {n}_tab,B5
+        MVKH    .S2     {n}_tab,B5
+        CMPLTU  .L2     2,B4,B0
+  [ B0] B       .S1     {n}_def
+  [!B0] LDW     .D2T2   *+B5[B4],B4
+        NOP             4
+        B       .S2     B4
+        NOP             5
+{n}_notcb:
+        ADDK    .S1     0x30,A4
+        B       .S2     B3
+        NOP             5
+{n}_notcb1:
+        ADDK    .S1     0x10,A4
+        B       .S2     B3
+        NOP             5
+{n}_notcb2:
+        ADDK    .S1     0x20,A4
+        B       .S2     B3
+        NOP             5
+{n}_def:
+        ADDK    .S1     9,A4
+        B       .S2     B3
+        NOP             5
+{n}_tab:
+        .word   {n}_notcb
+        .word   {n}_notcb1
+        .word   {n}_notcb2
+        .word   {n}_def
+"""),
     ("plain", False, """{n}:
         STW     .D2T2   B3,*B15--[2]
         B       .S1     {n}_h
@@ -3047,7 +3081,7 @@ LIFTED = {"surert": ["+ 0x71", "+ 1"],
     "callarml0": ["param_2 + 3;", "return param_2 + 100;"],
 }
 # What the C of a case that latches nothing must hold, and must not.
-PLAIN = {"ldtop": ["return"], "lnkpath": ["if (param_2 == 0)", "lnkpath_h(", "*param_3 = ", "do {"], "jtn": ["switch("], "alb": ["= param_1;", "= param_3;"], "ldlat": ["param_3 + 1"], "ld54m": ["== 5"], "lnkpathc": ["lnkpathc_h(", "*param_3 = "], "kpre0": ["kpre0_h(", "+ 0x10"], "kwp0": ["kwp0_h(", "+ 0x10"], "cpyret": ["return param_1 + 1;"], "cpycall": ["return iVar1 + 7;"], "cpyfar": ["return iVar1 + 7;"], "cpyti": ["return param_2 + 1;"],
+PLAIN = {"swcase": ["switch("], "ldtop": ["return"], "lnkpath": ["if (param_2 == 0)", "lnkpath_h(", "*param_3 = ", "do {"], "jtn": ["switch("], "alb": ["= param_1;", "= param_3;"], "ldlat": ["param_3 + 1"], "ld54m": ["== 5"], "lnkpathc": ["lnkpathc_h(", "*param_3 = "], "kpre0": ["kpre0_h(", "+ 0x10"], "kwp0": ["kwp0_h(", "+ 0x10"], "cpyret": ["return param_1 + 1;"], "cpycall": ["return iVar1 + 7;"], "cpyfar": ["return iVar1 + 7;"], "cpyti": ["return param_2 + 1;"],
          "swtwo": ["switch(", "0x28"], "farlink": ["farlink_h(param_1 + 0x2d)", "+ 1;"], "twocall": ["(0,*param_1)", "(0,param_1[1])"],
          **{name: ["(*param_3)(param_2)", "+ 9"] for name in ("mjoin", "mjoinp", "mjoinu")},
          "mjoind": ["mjoind_h(param_2)", "+ 9"], "mjoinm": ["(*param_3)(param_2 + 1)", "+ 9"]}
