@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -104,6 +105,21 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 				}
 			}
 		}
+		int held = 0;
+		// The released windows, once for the pass. One that ends before its entered NOPs keeps every effect.
+		List<Address> releases = new ArrayList<>();
+		var marks = program.getBookmarkManager().getBookmarksIterator(ghidra.program.model.listing.BookmarkType.ANALYSIS);
+		while (marks.hasNext()) {
+			var mark = marks.next();
+			if (C6000DelaySlots.RELEASED.equals(mark.getCategory()) && !mark.getComment().startsWith("Native delay window ended"))
+				releases.add(mark.getAddress());
+		}
+		if (!releases.isEmpty()) for (Function function : program.getFunctionManager().getFunctions(set, true)) {
+			monitor.checkCancelled();
+			if (C6000ProgramActions.hasActiveReview(program, function)) continue;
+			held += released(program, walker, function, reach(program, function), releases, monitor, log);
+		}
+		if (held > 0) Msg.info(this, getName() + "> latched " + held + " released window(s)");
 		if (lifted > 0) Msg.info(this, getName() + "> latched " + lifted + " stretch(es)");
 		return true;
 	}
@@ -143,6 +159,55 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		}
 		if (done > 0) ghidra.app.cmd.function.CreateFunctionCmd.fixupFunctionBody(program, function, monitor);
 		return done;
+	}
+
+	/**
+	 * A branch whose native window was released for the decompiler (issue #52) transfers before its
+	 * slots, though they run first (SPRUFE8B 3.12 B (Table 3-19), 4.2.6): a call gets none of the
+	 * arguments set there. Latched, it lands behind them, and nothing overlaps. Tried last, so the
+	 * nests come first. {@code releases}: the released windows' branches in the program.
+	 */
+	private int released(Program program, C6000CallAnalyzer.Walker walker, Function function, AddressSetView set, List<Address> releases,
+			TaskMonitor monitor, MessageLog log) throws CancelledException {
+		int count = 0;
+		List<Address> sites = new ArrayList<>();
+		for (Address at : releases) {
+			// Code no function owns goes with the function before it, as where its window was released.
+			var before = program.getFunctionManager().getFunctionContaining(at) != null ? null : program.getFunctionManager().getFunctions(at, false);
+			if (set.contains(at) || before != null && before.hasNext() && before.next().equals(function)) sites.add(at);
+		}
+		var bookmarks = program.getBookmarkManager();
+		for (Address site : sites) {
+			monitor.checkCancelled();
+			Instruction branch = program.getListing().getInstructionAt(site);
+			if (branch == null) continue;
+			var mark = bookmarks.getBookmark(site, ghidra.program.model.listing.BookmarkType.ANALYSIS, C6000DelaySlots.RELEASED);
+			String now = mark == null ? null : mark.getComment(), suffix;
+			if (C6000PacketStagingAnalyzer.inert(branch)) {
+				// A nest latched it; one this latched before keeps its note.
+				suffix = now != null && now.contains("; latched: ") ? null : "; latched with the nest it is in";
+			}
+			else if (branch.isInDelaySlot()) suffix = "; not latched: it is in another branch's delay slot";
+			else {
+				var plan = walker.liftPlan(branch);
+				String why = plan == null ? walker.liftRefusal : walker.liftMismatch(plan, branch);
+				if (why == null) try {
+					if (lift(program, walker, plan, branch, true)) why = "";
+					else why = dropped(program, site);
+				}
+				catch (Exception e) {
+					why = e.getMessage() != null ? e.getMessage() : e.toString();
+					log.appendMsg(getName(), "left " + site + " as it was: " + why);
+				}
+				if (why != null && why.isEmpty()) count++;
+				suffix = why != null && why.isEmpty() ? "; latched: it lands behind its slots, which run first" : "; not latched: " + why;
+			}
+			// The release note says what became of the window.
+			if (now != null && suffix != null)
+				bookmarks.setBookmark(site, ghidra.program.model.listing.BookmarkType.ANALYSIS, C6000DelaySlots.RELEASED,
+					now.replaceFirst("; (not )?latched.*$", "") + suffix);
+		}
+		return count;
 	}
 
 	/**
@@ -273,6 +338,12 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 
 	private static boolean lift(Program program, C6000CallAnalyzer.Walker walker, final C6000CallAnalyzer.Walker.Lifting planned,
 			Instruction outer) throws Exception {
+		return lift(program, walker, planned, outer, false);
+	}
+
+	/** {@code beside}: the stretch is latched beside others that hold; every landing there but its own stays, and they must go on holding. */
+	private static boolean lift(Program program, C6000CallAnalyzer.Walker walker, final C6000CallAnalyzer.Walker.Lifting planned,
+			Instruction outer, boolean beside) throws Exception {
 		Map<Address, String> reasons = DROPPED.get(program);
 		if (reasons != null) reasons.remove(outer.getMinAddress());
 		C6000CallAnalyzer.Walker.Lifting plan = planned;
@@ -285,7 +356,8 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		for (Instruction insn : program.getListing().getInstructions(new ghidra.program.model.address.AddressSet(start, plan.last()), true))
 			for (var held : walker.landingsAt(insn.getMinAddress()))
 				if (planned.latches().stream().noneMatch(l -> l.land().getMinAddress().equals(insn.getMinAddress()) &&
-						(l.kind() == held.kind() && java.util.Objects.equals(l.target(), held.target())))) {
+						(l.kind() == held.kind() && java.util.Objects.equals(l.target(), held.target())) &&
+						(!beside || own(program, l, held)))) {
 					foreign.computeIfAbsent(insn.getMinAddress(), k -> new ArrayList<>()).add(held);
 					theirs.add(held.slot());
 				}
@@ -377,6 +449,31 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			for (Reference ref : latch.branch().getReferencesFrom())
 				if (ref.getReferenceType().isOverride() && ref.getSource() == ghidra.program.model.symbol.SourceType.USER_DEFINED)
 					return drop(program, outer, "the branch at " + latch.branch().getMinAddress() + " has a user's flow override");
+		// The branches latched beside it that run as the hardware does: those around the stretch, and
+		// those whose landings are where it writes, its remote landings among them.
+		Set<Address> holding = new LinkedHashSet<>();
+		if (beside) {
+			Instruction at = program.getListing().getInstructionAt(planned.first().getMinAddress());
+			for (int n = 0; n < 4 * C6000CallAnalyzer.MAX_WINDOW && at != null; n++) {
+				Instruction prior = program.getListing().getInstructionBefore(at.getMinAddress());
+				if (prior == null) break;
+				at = prior;
+			}
+			List<Instruction> near = new ArrayList<>();
+			for (int n = 0; n < 12 * C6000CallAnalyzer.MAX_WINDOW && at != null; n++, at = program.getListing().getInstructionAfter(at.getMaxAddress()))
+				near.add(at);
+			for (Address site : fields.keySet()) {
+				Instruction land = program.getListing().getInstructionAt(site);
+				if (land == null) continue;
+				for (var held : walker.landingsAt(site)) {
+					Instruction branch = walker.latchedBranch(land, held.slot());
+					if (branch != null) near.add(branch);
+				}
+			}
+			for (Instruction insn : near)
+				if (!holding.contains(insn.getMinAddress()) && C6000PacketStagingAnalyzer.inert(insn) && walker.nativeMismatch(insn) == null)
+					holding.add(insn.getMinAddress());
+		}
 		Set<Address> before = new HashSet<>();
 		for (Address at : fields.keySet()) {
 			Instruction now = program.getListing().getInstructionAt(at);
@@ -412,7 +509,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 				Instruction target = latch.target() == null ? null : program.getListing().getInstructionContaining(latch.target());
 				enters |= target != null && (target.isInDelaySlot() || !target.getMinAddress().equals(latch.target()));
 			}
-			boolean runs = kept(program, walker, plan, outer);
+			boolean runs = kept(program, walker, plan, outer, holding);
 			boolean over = runs && enters && owner != null && C6000DelaySlots.pastOverlapLimit(program, owner, ghidra.util.task.TaskMonitor.DUMMY);
 			failed = !runs ? keptWhy :
 				"it adds an entry into a native delay window, past what the decompiler takes in one function (issue #99)";
@@ -470,8 +567,15 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		return drop(program, outer, failed);
 	}
 
-	/** Moves the latched branches' flows to where they land; false when the listing does not then run what the hardware runs. */
-	private static boolean kept(Program program, C6000CallAnalyzer.Walker walker, C6000CallAnalyzer.Walker.Lifting plan, Instruction outer) {
+	/**
+	 * Moves the latched branches' flows to where they land; false when the listing does not then run
+	 * what the hardware runs. That is checked from the outer branch, and, when a released window is
+	 * latched, from each branch latched beside it ({@code beside}) that ran as the hardware does
+	 * before: one check, {@link C6000CallAnalyzer.Walker#nativeMismatch}, for all of them. A nest's
+	 * lifting passes none and rechecks its own outer branch only.
+	 */
+	private static boolean kept(Program program, C6000CallAnalyzer.Walker walker, C6000CallAnalyzer.Walker.Lifting plan, Instruction outer,
+			Set<Address> beside) {
 		Set<Address> done = new HashSet<>();
 		for (var latch : plan.latches()) {
 			Instruction branch = program.getListing().getInstructionAt(latch.branch().getMinAddress());
@@ -496,6 +600,12 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		Instruction now = program.getListing().getInstructionAt(outer.getMinAddress());
 		keptWhy = now == null ? "its outer branch no longer decodes" : walker.nativeMismatch(now);
 		if (keptWhy != null) keptWhy = "the listing it gave does not run as the hardware does: " + keptWhy;
+		for (Address at : beside) {
+			if (keptWhy != null) break;
+			Instruction held = program.getListing().getInstructionAt(at);
+			String why = held == null ? "it no longer decodes" : walker.nativeMismatch(held);
+			if (why != null) keptWhy = "the branch at " + at + ", latched beside it, then does not run as the hardware does: " + why;
+		}
 		return keptWhy == null;
 	}
 
@@ -508,6 +618,12 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		for (PcodeOp op : branch.getPcode())
 			if (latch != null && op.getOutput() != null && op.getOutput().isRegister() && op.getOutput().getAddress().equals(latch.getAddress())) return true;
 		return false;
+	}
+
+	/** The landing is there for the latch's own branch. */
+	private static boolean own(Program program, C6000CallAnalyzer.Walker.Latch latch, C6000CallAnalyzer.Walker.Landing held) {
+		Instruction branch = program.getListing().getInstructionAt(latch.branch().getMinAddress());
+		return branch != null && C6000PacketStagingAnalyzer.inert(branch) && C6000PacketStagingAnalyzer.field(branch, "c_latch_t") == held.slot();
 	}
 
 	private static void put(Program program, Map<Register, BigInteger> fields, String name, int value) {

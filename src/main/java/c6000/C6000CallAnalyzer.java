@@ -1220,7 +1220,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		 * null when none does. A landing in the code another branch went to has its branch elsewhere.
 		 * ponytail: such a landing's branch stays unknown; follow the taken branch back when one needs it.
 		 */
-		private Instruction latchedBranch(Instruction land, int slot) {
+		Instruction latchedBranch(Instruction land, int slot) {
 			Instruction branch = null, at = land;
 			List<Instruction> path = new ArrayList<>();
 			// The branch issued at most five cycles before; one with no delay cycles left lands behind itself.

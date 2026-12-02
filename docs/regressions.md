@@ -763,10 +763,14 @@ branch at 1050 (entered at 1058) and the unentered `rplain` call at 1084 keep th
 five-slot windows; `rentry` must decompile with `sink(6)` and `dentry` with the 15 of its
 `a == 0, b != 0` path. `dmany` (10b8) holds five entered windows: Ghidra 12.2 counts each
 overlap as bad data and abandons a function after four, so the `C6000 Entered Delay
-Windows` analyzer must release exactly one of them (bookmarked, depth 0, target kept) and
-`dmany` must then decompile. On earlier Ghidra versions, which only warn, nothing is
-released. A second release pass must change nothing, and delay-window recovery must not
-lay a released window again.
+Windows` analyzer must release exactly one of them (bookmarked, depth 0) and `dmany` must
+then decompile. On earlier Ghidra versions, which only warn, nothing is released. The
+released branch must then be latched (it falls through, the instruction behind its fifth
+slot is a jump, and its note says it was latched), and `dmany` must decompile to its
+hardware result, `a ? a + 70 : 75`, with no test of `c`: each `[A2] B` lands just behind
+its slots, and a branch that transferred before them dropped their ADDs from one path.
+A second release pass must change nothing, and delay-window recovery must not lay a
+released window again.
 
 `entered-idle-tail.py IMAGE [be]` and `C6000EnteredIdleTailTest.java` (with `prepare` as a
 pre-script) check `cl6x` 8.3.15 words of a function, `idle(a, b, c)`, with five windows
@@ -949,7 +953,10 @@ taken, the `BNOP`'s delay cycle does nothing, so the hardware and the lifted lis
 the same instructions on every path and the C, `x == 0 ? 1 : x`, is exact), a jump and a
 return in one execute packet (`samepkt`), and issue #50's continued jump with its
 preempting return (`preempt`), which matches the lifted listing once the jump is
-continued. Both endians.
+continued. `relloop` (known-good) issues a call before a counted loop that lands in the
+row the loop's own call lands in, with five windows entered: on Ghidra 12.2 one is released
+and latched beside the loop's latches, and the C must make the first call inside the loop's
+first pass, behind the loop head's packet, and keep the loop's own call. Both endians.
 
 `nested-window` now also has lifted cases: `callret`, `tri` and `bnop4` are no longer
 warned, because their branches are latched (issue #73), and the check requires a latched

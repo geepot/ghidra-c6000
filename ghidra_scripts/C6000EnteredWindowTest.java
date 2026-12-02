@@ -11,6 +11,7 @@ import ghidra.app.script.GhidraScript;
 import ghidra.app.util.importer.MessageLog;
 import ghidra.program.model.listing.BookmarkType;
 import ghidra.program.model.listing.Instruction;
+import ghidra.program.model.symbol.RefType;
 import ghidra.program.model.symbol.Reference;
 
 public class C6000EnteredWindowTest extends GhidraScript {
@@ -46,8 +47,12 @@ public class C6000EnteredWindowTest extends GhidraScript {
 			if (isReleased(at)) {
 				released++;
 				Instruction b = getInstructionAt(toAddr(at));
-				if (b == null || b.getDelaySlotDepth() != 0 || !jumpsTo(b, at + 0x18)) {
-					throw new AssertionError("released window at " + toAddr(at) + ": " + describe(b));
+				// Released, it is latched: it lands behind its fifth slot, as a jump to what follows, and
+				// its slots run first; its note says so.
+				Instruction land = getInstructionAt(toAddr(at + 0x14));
+				if (b == null || b.getDelaySlotDepth() != 0 || b.getFlowType() != RefType.FALL_THROUGH || land == null ||
+					!land.getFlowType().isJump() || !releaseNote(at).endsWith("; latched: it lands behind its slots, which run first")) {
+					throw new AssertionError("released window at " + toAddr(at) + ": " + describe(b) + " note " + releaseNote(at));
 				}
 			}
 			else windowed(at);
@@ -55,7 +60,12 @@ public class C6000EnteredWindowTest extends GhidraScript {
 		if (released != (counted ? 1 : 0)) {
 			throw new AssertionError("released " + released + " of dmany's windows; decompiler counts overlaps: " + counted);
 		}
-		expect(0x10b8L, "");
+		// dmany is a ? a + 70 : 75: each [A2] B lands right behind its slots, so c (A6, param_3) changes
+		// nothing. A released window that transferred before its slots dropped their ADDs from the c != 0
+		// path (SPRUFE8B 3.12 B (Table 3-19), 4.2.6).
+		expect(0x10b8L, "+ 0x46");
+		expect(0x10b8L, "0x4b");
+		lacks(0x10b8L, "param_3");
 		// Stable: nothing more to release, and recovery does not lay a released window again.
 		if (C6000DelaySlots.relieveOverlaps(currentProgram, currentProgram.getMemory(), monitor) != 0) {
 			throw new AssertionError("second release pass changed a window");
@@ -65,7 +75,7 @@ public class C6000EnteredWindowTest extends GhidraScript {
 			Instruction b = getInstructionAt(toAddr(at));
 			if (isReleased(at) && b.getDelaySlotDepth() != 0) throw new AssertionError("re-laid " + describe(b));
 		}
-		println("C6000_ENTERED_WINDOW_OK checks=" + (12 + released) + " counted=" + counted);
+		println("C6000_ENTERED_WINDOW_OK checks=" + (14 + released) + " counted=" + counted);
 	}
 
 	/** Ghidra 12.2 added the bad-data limit that overlaps count toward (GP-6945). */
@@ -77,6 +87,11 @@ public class C6000EnteredWindowTest extends GhidraScript {
 		catch (NoSuchMethodException e) {
 			return false;
 		}
+	}
+
+	private String releaseNote(long at) {
+		var mark = currentProgram.getBookmarkManager().getBookmark(toAddr(at), BookmarkType.ANALYSIS, C6000DelaySlots.RELEASED);
+		return mark == null ? "" : mark.getComment();
 	}
 
 	private boolean isReleased(long at) {
@@ -94,6 +109,15 @@ public class C6000EnteredWindowTest extends GhidraScript {
 
 	/** The function decompiles and its C contains text. */
 	private void expect(long entry, String text) throws Exception {
+		if (!decompile(entry).contains(text)) throw new AssertionError(toAddr(entry) + " lacks " + text + ":\n" + decompile(entry));
+	}
+
+	/** The function decompiles and its C does not contain text. */
+	private void lacks(long entry, String text) throws Exception {
+		if (decompile(entry).contains(text)) throw new AssertionError(toAddr(entry) + " has " + text + ":\n" + decompile(entry));
+	}
+
+	private String decompile(long entry) throws Exception {
 		DecompInterface decompiler = new DecompInterface();
 		decompiler.setOptions(new DecompileOptions());
 		decompiler.openProgram(currentProgram);
@@ -102,19 +126,11 @@ public class C6000EnteredWindowTest extends GhidraScript {
 			if (result == null || !result.decompileCompleted()) {
 				throw new AssertionError("decompile " + toAddr(entry) + ": " + (result == null ? null : result.getErrorMessage()));
 			}
-			String c = result.getDecompiledFunction().getC();
-			if (!c.contains(text)) throw new AssertionError(toAddr(entry) + " lacks " + text + ":\n" + c);
+			return result.getDecompiledFunction().getC();
 		}
 		finally {
 			decompiler.dispose();
 		}
-	}
-
-	private boolean jumpsTo(Instruction b, long target) {
-		for (Reference r : b.getReferencesFrom()) {
-			if (r.getReferenceType().isJump() && r.getToAddress().equals(toAddr(target))) return true;
-		}
-		return false;
 	}
 
 	private static String describe(Instruction i) {
