@@ -134,6 +134,10 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 			long first = (range.getMinAddress().getOffset() + 3) & ~3L;
 			for (long at = first; at + 3 <= range.getMaxAddress().getOffset(); at += 4) {
 				monitor.checkCancelled();
+				// Packed bytes (an auto-init load image, C6000 Auto-Init Tables) hold no addresses to read.
+				ghidra.program.model.listing.Data defined = program.getListing().getDefinedDataContaining(range.getMinAddress().getNewAddress(at));
+				if (defined != null && defined.getDataType() instanceof ghidra.program.model.data.Array array &&
+					array.getDataType() instanceof ghidra.program.model.data.ByteDataType) continue;
 				Address target;
 				try {
 					target = range.getMinAddress().getNewAddress(memory.getInt(range.getMinAddress().getNewAddress(at)) & 0xffffffffL);

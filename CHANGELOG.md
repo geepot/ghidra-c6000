@@ -110,6 +110,15 @@
 
 ### Added
 
+* `C6000 Auto-Init Tables`: the TI EABI auto-initialisation tables of a raw image are found,
+  checked and applied. `__TI_Handler_Table_Base`, `__TI_CINIT_Base` and `__TI_CINIT_Limit` are
+  labelled, each handler is named for its format (`__TI_decompress_rle24`, `__TI_decompress_lzss`,
+  `__TI_decompress_none`, `__TI_zero_init`) and made a function, each load image becomes a byte
+  array, and the variables get their start-up values: run-length, LZSS, plain copy and zero fill.
+  `C6000 Code Pointers` then reads the addresses among them. On a cl6x-compiled test image the
+  seven `HOST*` functions of the run-time library's device table, which only its packed
+  `.fardata` names, are found. See docs/limitations.md for what is taken and what is left.
+
 * `B IRP` and `B NRP` are returns in ordinary exact schedules, through the control
   register read when the branch issues. Interrupt and exception handlers were refused
   for an unresolved branch target.

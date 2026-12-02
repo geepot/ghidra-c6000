@@ -128,9 +128,19 @@ and write their result words in several pipeline stages, which the issue cycle a
 decide.
 
 `C6000 Code Pointers` follows an address built by `MVK`/`MVKH` and a word of data that holds
-one, to the start of code no function owns and nothing falls into. A function reached only
-through a table in compressed initialisation data, or named nowhere in the image, is not
-found; `C6000 Unowned Code` notes decoded code that belongs to no function.
+one, to the start of code no function owns and nothing falls into. A function named nowhere
+in the image is not found; `C6000 Unowned Code` notes decoded code that belongs to no function.
+
+`C6000 Auto-Init Tables` applies the TI EABI copy tables of a raw image (`__TI_cinit_table`
+and `__TI_handler_table`: run-length, LZSS, plain copy and zero fill), so that variables hold
+their start-up values and the addresses among them can be read. Nothing in a raw image names
+the tables, so they are taken only where everything fits: every record decodes under one
+format per handler index and ends where the next load image or a table begins, the handlers
+are code, and the variables lie on word boundaries outside the tables' own section. Tables
+that fail any of that are left alone, with no note; the older COFF `.cinit` record format and
+`.binit` copy tables are not read. Variables are written into new memory where the image has
+none at their run address, and over zeros; memory that already holds other bytes is left as
+it is.
 
 Native lifting latches branches issued in each other's delay windows where that is what
 the hardware runs on every path (`C6000 Nested Branch Lifting`): each such branch records
