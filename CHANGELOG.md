@@ -311,6 +311,18 @@
   and with it only when that was refused; a function that compiled before keeps its
   schedule. `C6000PipelineCompiler.maxStates` holds the state cap (4096).
 
+* `C6000 Nested Branch Lifting` latches nests beside a `CALLP`. A `CALLP` has no latched
+  form, and its execute packet idles for its whole window: the callee comes back behind the
+  packet by the calling convention (SPRAB89B 3.1.1), and nothing of the `CALLP` is in flight
+  there (SPRUFE8B 3.12 CALLP: an implied NOP 5 in E2-E6). A stretch now ends before a
+  `CALLP`, a nest that starts directly behind one is not taken back into its window, and
+  the check that compares a plan with the hardware runs a `CALLP` natively, writing its link
+  in E1. Before, every nest near a `CALLP` was refused and
+  warned, and its C was wrong. A plan cut at a `CALLP` takes only a return to land on every
+  run; where two returns land on one instruction and every way there issues one of them,
+  that instruction has no fall-through. Before, the decompiler took in the code behind it,
+  another function's or a stub's, and lost the value returned.
+
 * `C6000 Nested Branch Lifting` latches a nest one of whose landings no run makes. A jump
   and, a cycle later, a call on the same predicate: taken, the jump lands first and the call
   lands in its target code; not taken, neither runs, so nothing lands the call behind its

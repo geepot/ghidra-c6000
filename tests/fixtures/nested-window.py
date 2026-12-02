@@ -3120,6 +3120,174 @@ CASES = [
         B       .S2X    A7
         NOP             5
 """),
+    # CALLP: it writes its link in E1, and its packet idles for the whole window (an implied NOP 5 in
+    # E2-E6; SPRUFE8B 3.12 CALLP); the callee comes back behind it by the calling convention
+    # (SPRAB89B 3.1.1). A nest behind it (aft3c), a loop that leaves through it (comp), and two
+    # returns landing behind a function's last row with another function next (tworet).
+    ("aft3c", True, """{n}:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .L1     A6,A0
+        CALLP   .S2     {n}_k,B3
+||      ADDK    .S1     3,A4
+  [ A0] BNOP    .S1     {n}_fw,2
+{n}_in:
+  [ A0] B       .S1     {n}_h
+        NOP             2
+        NOP
+        NOP             3
+        ADDK    .S1     16,A4
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+{n}_fw:
+        ADDKPC  .S2     {n}_ret,B3,2
+{n}_ret:
+        ADDK    .S1     32,A4
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+{n}_k:
+        B       .S2     B3
+        ADD     .L1     A4,1,A4
+        NOP             4
+"""),
+    ("comp", True, """{n}:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .L1     A6,A0
+||      MV      .L2X    A6,B0
+        B       .S1     {n}_h
+        NOP             2
+{n}_lp:
+        ADDKPC  .S2     {n}_ret,B3,2
+{n}_ret:
+        SUB     .L1     A0,1,A0
+        NOP
+  [ A0] BNOP    .S1     {n}_lp,2
+{n}_in:
+  [ A0] B       .S1     {n}_h
+        NOP             2
+        NOP
+{n}_out:
+        CALLP   .S2     {n}_k,B3
+||      ADD     .L1     A4,2,A4
+        ADDK    .S1     16,A4
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+{n}_k:
+        B       .S2     B3
+        ADD     .L1     A4,1,A4
+        NOP             4
+"""),
+    # comp with B3 reloaded before the CALLP: the load lands (E5, SPRUFE8B 4.2.5) after the CALLP
+    # writes its link (E1), so k returns to comp's caller and nothing behind the CALLP runs; the link
+    # is not the CALLP's, and the nest stays warned.
+    ("compld", True, """{n}:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .L1     A6,A0
+||      MV      .L2X    A6,B0
+        B       .S1     {n}_h
+        NOP             2
+{n}_lp:
+        ADDKPC  .S2     {n}_ret,B3,2
+{n}_ret:
+        SUB     .L1     A0,1,A0
+        NOP
+  [ A0] BNOP    .S1     {n}_lp,2
+{n}_in:
+  [ A0] B       .S1     {n}_h
+        NOP             2
+        LDW     .D2T2   *++B15[2],B3
+{n}_out:
+        CALLP   .S2     {n}_k,B3
+||      ADD     .L1     A4,2,A4
+        ADDK    .S1     16,A4
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+{n}_k:
+        B       .S2     B3
+        ADD     .L1     A4,1,A4
+        NOP             4
+"""),
+    ("tworet", True, """{n}:
+        MV      .L1     A6,A0
+||      MV      .L2     B3,B13
+||      STW     .D2T2   B13,*B15--[2]
+        NOP
+        MV      .L1     A4,A3
+  [!A0] B       .S1     {n}_x
+{n}_in:
+  [ A0] B       .S1     {n}_h
+  [!A0] MV      .L2     B13,B3
+  [!A0] B       .S2     B3
+        NOP             2
+        ADDKPC  .S2     {n}_r,B3,0
+{n}_r:
+        CALLP   .S2     {n}_k,B3
+        MV      .L2     B13,B3
+        B       .S2     B3
+        NOP
+        MV      .L1     A4,A3
+{n}_x:
+        LDW     .D2T2   *++B15[2],B13
+        NOP
+        ADDK    .S1     16,A3
+{n}_x1:
+        MV      .L1     A3,A4
+{n}_next:
+        STW     .D2T2   B3,*B15--[2]
+        B       .S1     {n}_h
+        ADDKPC  .S2     {n}_r2,B3,4
+{n}_r2:
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+{n}_k:
+        B       .S2     B3
+        ADD     .L1     A4,1,A4
+        NOP             4
+"""),
+    # As tworet, but behind the last row is a tail-call stub of no function that loads through A4.
+    ("twostub", True, """{n}:
+        MV      .L1     A6,A0
+||      MV      .L2     B3,B13
+||      STW     .D2T2   B13,*B15--[2]
+        NOP
+        MV      .L1     A4,A3
+  [!A0] B       .S1     {n}_x
+{n}_in:
+  [ A0] B       .S1     {n}_h
+  [!A0] MV      .L2     B13,B3
+  [!A0] B       .S2     B3
+        NOP             2
+        ADDKPC  .S2     {n}_r,B3,0
+{n}_r:
+        CALLP   .S2     {n}_k,B3
+        MV      .L2     B13,B3
+        B       .S2     B3
+        NOP
+        MV      .L1     A4,A3
+{n}_x:
+        LDW     .D2T2   *++B15[2],B13
+        NOP
+        ADDK    .S1     16,A3
+{n}_x1:
+        MV      .L1     A3,A4
+        B       .S1     {n}_h
+        LDW     .D1T1   *A4,A6
+        MVK     .S1     0x32,A4
+        NOP             3
+{n}_k:
+        B       .S2     B3
+        ADD     .L1     A4,1,A4
+        NOP             4
+"""),
 ]
 # Known-bads that native lifting now gets right by latching their branches (issue #73). What
 # their C must contain:
@@ -3129,6 +3297,10 @@ CASES = [
 #   indep    a ? (b ? 0x21 : 0x1011) : (b ? 0x201 : 0x1101): with both jumps taken, the second
 #            lands in the first's target
 LIFTED = {
+    # c ? 2k(a + 3) + 32 : k(a + 3) + 16: the nest behind the CALLP is latched, the CALLP stays a call
+    "aft3c": ["aft3c_h(", "+ 0x10;", "+ 0x20;"],
+    # the loop leaves through the CALLP's packet, which runs once behind the loop: k(a' + 2) + 16
+    "comp": ["do {", "(param_1 + 2)"], "tworet": [], "twostub": [],
     # c ? 2a + 64 : a (zra), c ? 2(a + 5) + 64 : a + 16 (ztail): the call lands behind the jump's ADDKPC
     "zra": ["zra_h(", "+ 0x40;"], "ztail": ["ztail_h(", "+ 0x40;", "return param_1 + 0x10;"],
     "surert": ["+ 0x71", "+ 1"], 
@@ -3197,14 +3369,14 @@ PLAIN = {"swmv": ["switch(", "+ 0x30", "+ 0x10", "+ 0x20"], "swcase": ["switch("
          "swtwo": ["switch(", "0x28"], "farlink": ["farlink_h(param_1 + 0x2d)", "+ 1;"], "twocall": ["(0,*param_1)", "(0,param_1[1])"],
          **{name: ["(*param_3)(param_2)", "+ 9"] for name in ("mjoin", "mjoinp", "mjoinu")},
          "mjoind": ["mjoind_h(param_2)", "+ 9"], "mjoinm": ["(*param_3)(param_2 + 1)", "+ 9"]}
-ABSENT = {"zra": ["+ 0x60"], "ztail": ["+ 0x65"], "surert": ["0x3"], "lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] for name in ("lguard", "lguard0", "lafter")}, "lnewfn": ["lnewfn_h("], "cpyretp": ["return param_1 + 1;"], "a3arg": ["a3arg_h(7"], "mjoinf": ["+ 9"], "mjoinx": ["+ 9"], "mjoinj": ["+ 9"],
+ABSENT = {"twostub": ["0x32"], "comp": ["unaff_retaddr"], "zra": ["+ 0x60"], "ztail": ["+ 0x65"], "surert": ["0x3"], "lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] for name in ("lguard", "lguard0", "lafter")}, "lnewfn": ["lnewfn_h("], "cpyretp": ["return param_1 + 1;"], "a3arg": ["a3arg_h(7"], "mjoinf": ["+ 9"], "mjoinx": ["+ 9"], "mjoinj": ["+ 9"],
           **{name: ["return iVar1 + 7;"] for name in ("cpyclob", "cpyclobs", "cpybdec", "cpydeep", "cpyunk", "cpytwo")}}
 # Labels declared as functions too, as a symbol table or a seed list would, and what the C of the
 # function at a label must hold.
 # Labels that code holds the address of before the first check.
 NAMED = {"splitpast": ["lead", "ret"], "splitfirst": ["lead", "ret"]}
 DECODE = {"splitpast": ["lead"], "splitfirst": ["lead"], "splitdead": ["lead"], "splitlive": ["lead"]}
-DECLARE = {"surert": ["other"], "cbljmp0": ["cb"], "cbcret": ["k"], "cbcret0": ["cb", "k"], "jtn": ["f2"], "splitslot": ["g"], "splitvia": ["g"], "splitdeep": ["g"], "splitpast": ["g"], "splitfirst": ["g"], "splitdead": ["g"], "splitlive": ["g"], "lk3gc": ["g"], "lk3g0": ["g"], "armsame": ["g"], "lnkclob": ["g"], "lnkkept": ["g"], "cpylt": ["g"], "cpyltu": ["g"], "c2split": ["test", "exit"], "twocall": ["callee"], "cpyti": ["g"], "cpyclob": ["g"], "cpyclobs": ["g"], "cpybdec": ["g"], "cpydeep": ["g", "g2"], "cpytwo": ["g"]}
+DECLARE = {"tworet": ["next"], "surert": ["other"], "cbljmp0": ["cb"], "cbcret": ["k"], "cbcret0": ["cb", "k"], "jtn": ["f2"], "splitslot": ["g"], "splitvia": ["g"], "splitdeep": ["g"], "splitpast": ["g"], "splitfirst": ["g"], "splitdead": ["g"], "splitlive": ["g"], "lk3gc": ["g"], "lk3g0": ["g"], "armsame": ["g"], "lnkclob": ["g"], "lnkkept": ["g"], "cpylt": ["g"], "cpyltu": ["g"], "c2split": ["test", "exit"], "twocall": ["callee"], "cpyti": ["g"], "cpyclob": ["g"], "cpyclobs": ["g"], "cpybdec": ["g"], "cpydeep": ["g", "g2"], "cpytwo": ["g"]}
 PLAIN_AT = {"cbcretu": ("cb", ["+ 0x10"]), "cbljmp0": ("cb", ["param_2 + 7"]), "cbcret0": ("cb", ["+ 0x10"]), "cbljmp": ("cb", ["param_2 + 7"]), "cbcret": ("cb", ["+ 0x10"]), "c2split": ("test", ["c2split_h(param_1 + 7"]), "cbraw": ("cb", ["param_2 - param_1"]), "cbd": ("cb", ["+ 0x1f", "+ 0xf"])}
 # Cases that are warned or lifted depending on the decompiler, and what their C holds when lifted.
 EITHER = {"entmany": ["0x101", "+ 0xae", "+ 0x50"], "samepred": ["+ 0xf) * 2", "param_2 + 1"]}

@@ -91,9 +91,11 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 						walker.nativeMismatch(branch) == null) continue;
 					var plan = walker.liftPlan(branch);
 					if (plan == null || walker.liftMismatch(plan, branch) != null) continue;
-					boolean narrowed = walker.narrowed;
+					boolean narrowed = walker.narrowed, cut = walker.cutAtCallp;
 					try {
 						if (lift(program, walker, plan, branch)) {
+							if (cut) for (var latch : plan.latches()) if (latch.kind() == 3)
+								CUT.computeIfAbsent(program, k -> java.util.Collections.synchronizedSet(new HashSet<>())).add(latch.land().getMinAddress());
 							// Code that nothing names, coming in behind one of these branches, may lose its call.
 							if (narrowed) program.getBookmarkManager().setBookmark(branch.getMinAddress(), ghidra.program.model.listing.BookmarkType.INFO,
 								LATE, "latched without the landings no way in here takes: code that comes in between the branches from " +
@@ -110,12 +112,88 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 				}
 			}
 		}
+		for (Function function : program.getFunctionManager().getFunctions(set, true)) {
+			monitor.checkCancelled();
+			if (C6000ProgramActions.hasActiveReview(program, function)) continue;
+			for (Instruction insn : List.copyOf(rows(program, walker, reach(program, function)))) leaves(program, walker, insn, log);
+			// The code before this function may have been lifted before it was one.
+			Instruction prior = program.getListing().getInstructionBefore(function.getEntryPoint());
+			for (int n = 0; n < 16 && prior != null; n++, prior = program.getListing().getInstructionBefore(prior.getMinAddress()))
+				if (!walker.landingsAt(prior.getMinAddress()).isEmpty()) { leaves(program, walker, prior, log); break; }
+		}
 		if (lifted > 0) Msg.info(this, getName() + "> latched " + lifted + " stretch(es)");
 		return true;
 	}
 
+	/** Where the returns land of plans that end before a CALLP: another plan may begin behind it, and land its own there. */
+	private static final Map<Program, Set<Address>> CUT = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
 	/** The category of the note on a stretch latched without every landing. */
 	static final String LATE = "C6000 Late Entry";
+
+	private static List<Instruction> rows(Program program, C6000CallAnalyzer.Walker walker, AddressSetView set) {
+		List<Instruction> rows = new ArrayList<>();
+		for (Instruction insn : program.getListing().getInstructions(set, true))
+			if (!walker.landingsAt(insn.getMinAddress()).isEmpty()) rows.add(insn);
+		return rows;
+	}
+
+	/**
+	 * Two returns land on one instruction. Each plan sees only its own branches, so none may know that one
+	 * of them always leaves; the decompiler then takes the code behind in, another function's or a stub's,
+	 * and loses the value returned. Where every way there issues a branch that lands here, and the
+	 * listing so runs what the hardware runs, the last return has no fall-through. Its p-code goes on at
+	 * the next instruction all the same if its latch is not set (c6000.sinc Land).
+	 */
+	private static void leaves(Program program, C6000CallAnalyzer.Walker walker, Instruction row, MessageLog log) {
+		var listing = program.getListing();
+		Address site = row.getMinAddress();
+		if (!CUT.getOrDefault(program, Set.of()).contains(site)) return;
+		var held = walker.landingsAt(site);
+		var end = held.isEmpty() ? null : held.get(held.size() - 1);
+		if (held.size() < 2 || held.get(0).kind() != 3 || end.kind() != 3 || end.sure() || row.getFallThrough() == null) return;
+		Set<Integer> slots = new HashSet<>();
+		for (var land : held) if (land.kind() == 3) slots.add(land.slot());
+		// Every way back ends at a branch that lands here.
+		List<Instruction> branches = new ArrayList<>();
+		java.util.Deque<Instruction> work = new java.util.ArrayDeque<>(List.of(row));
+		Set<Address> seen = new HashSet<>();
+		while (!work.isEmpty()) {
+			Instruction at = work.pop();
+			if (!seen.add(at.getMinAddress())) continue;
+			if (seen.size() > 4 * C6000CallAnalyzer.MAX_WINDOW) return;
+			if (C6000PacketStagingAnalyzer.inert(at) && slots.contains(C6000PacketStagingAnalyzer.field(at, "c_latch_t"))) {
+				branches.add(at);
+				continue;
+			}
+			// A way in the planner knows too: a function or program entry, or an address held as data.
+			if (walker.externalEntry(at)) return;
+			for (Reference ref : program.getReferenceManager().getReferencesTo(at.getMinAddress())) {
+				if (!ref.getReferenceType().isFlow() || ref.getReferenceType().isCall()) continue;
+				Instruction from = listing.getInstructionContaining(ref.getFromAddress());
+				if (from != null) work.add(from);
+			}
+			Address fell = at.getFallFrom();
+			Instruction prior = fell == null ? null : listing.getInstructionContaining(fell);
+			if (prior != null) work.add(prior);
+		}
+		if (branches.isEmpty()) return;
+		Map<Register, BigInteger> fields = new HashMap<>();
+		put(program, fields, "c_land" + held.size() + "_sure", 1);
+		try {
+			var undo = C6000DelaySlots.relift(program, site, row.getMaxAddress(), Map.of(site, fields));
+			for (Instruction branch : branches) {
+				Instruction now = listing.getInstructionAt(branch.getMinAddress());
+				if (now != null && walker.nativeMismatch(now) == null) continue;
+				undo.putBack();
+				return;
+			}
+			C6000DelaySlots.announce(program, new ghidra.program.model.address.AddressSet(site, row.getMaxAddress()));
+		}
+		catch (Exception e) {
+			log.appendMsg("C6000 Nested Branch Lifting", "left the landing at " + site + " as it was: " + e.getMessage());
+		}
+	}
 
 	/**
 	 * A jump into another function that is reached with a link of this function in B3 on one way and
@@ -455,6 +533,13 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 				// code a landed call returns to may never have been decoded (a call lifted as a tail
 				// call before, issue #114).
 				var analysis = ghidra.app.plugin.core.analysis.AutoAnalysisManager.getAnalysisManager(program);
+				// What follows the stretch may have been decoded only through it: not across the end of a block, nor over data.
+				Instruction end = program.getListing().getInstructionContaining(plan.last());
+				Address past = end == null ? null : end.getFallThrough();
+				var block = past == null ? null : program.getMemory().getBlock(past);
+				if (block != null && analysis != null && block.isExecute() && block.equals(program.getMemory().getBlock(plan.last())) &&
+					program.getListing().getInstructionContaining(past) == null && program.getListing().getDefinedDataContaining(past) == null)
+					analysis.disassemble(past);
 				for (Address at : fields.keySet()) {
 					Instruction site = program.getListing().getInstructionAt(at);
 					if (site == null) continue;

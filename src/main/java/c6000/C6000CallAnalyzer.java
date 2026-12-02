@@ -512,10 +512,37 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			return (gap & 31) == 28 && headerAt(a, gap) && gap + 4 == b.getMinAddress().getOffset();
 		}
 
+		/**
+		 * The first instruction of the execute packet after {@code insn}'s, over a fetch-packet header
+		 * between them, listed as data or not; null when that does not decode.
+		 */
+		private Instruction packetAfter(Instruction insn) {
+			Instruction end = insn;
+			try {
+				while (end != null && parallelWithNext(end)) end = next(end);
+			}
+			catch (MemoryAccessException e) {
+				return null;
+			}
+			if (end == null) return null;
+			long gap = end.getMaxAddress().getOffset() + 1;
+			if ((gap & 31) == 28 && headerAt(end, gap)) {
+				try {
+					return decode(end.getMinAddress().getNewAddress(gap + 4));
+				}
+				catch (ghidra.program.model.address.AddressOutOfBoundsException e) {
+					return null;
+				}
+			}
+			return next(end);
+		}
+
 		/** The earliest transfer physically before {@code transfer} that may still be in flight when it issues. */
 		private Instruction settled(Instruction transfer) {
 			Instruction start = transfer;
 			for (int guard = 0; guard < 8; guard++) {
+				// Only for the start this returns.
+				behindCallp = false;
 				List<Instruction> path = new ArrayList<>(before(start));
 				int at = path.size();
 				path.add(start);
@@ -524,6 +551,10 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				for (int j = 0; j < at && earliest == null; j++) {
 					// In flight through its delay slots; in the cycle after them it has landed (issue #163).
 					if (transfer(path.get(j)) && issue[j] + DELAY_CYCLES >= issue[at]) earliest = path.get(j);
+					// A CALLP's packet idles for its whole window and its callee returns behind it by the calling
+					// convention (SPRAB89B 3.1.1), so the packet after it is entered with nothing of it in flight
+					// (SPRUFE8B 3.12 CALLP: an implied NOP 5 in E2-E6).
+					else if (baseName(path.get(j)).startsWith("CALLP") && issue[j] + 1 + DELAY_CYCLES == issue[at]) behindCallp = true;
 				}
 				if (earliest == null) return start;
 				start = earliest;
@@ -577,6 +608,10 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		 */
 		boolean narrowed;
 		private boolean splits;
+		/** The last plan ends before a CALLP. */
+		boolean cutAtCallp;
+		/** The last settled() found its start directly behind a CALLP. */
+		private boolean behindCallp;
 
 		Lifting liftPlan(Instruction outer) {
 			narrowed = false;
@@ -595,13 +630,23 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		private Lifting liftPlan(Instruction outer, boolean drop) {
 			liftRefusal = null;
 			splits = false;
+			behindCallp = false;
+			cutAtCallp = false;
 			Instruction first = settled(outer);
+			boolean afterCallp = behindCallp;
 			List<Instruction> stretch = new ArrayList<>();
 			long end = Math.max(windowEnd(first), windowEnd(outer));
 			if (windowEnd(first) < 0 || windowEnd(outer) < 0) return refuse("a delay window there does not decode");
 			Instruction current = first;
+			boolean cut = false;
 			while (current != null && current.getMinAddress().getOffset() < end) {
 				if (stretch.size() > 4 * MAX_WINDOW) return refuse("the nested windows are too long");
+				// A CALLP has no latched form: the stretch ends before it. What is planned is compared with the
+				// hardware's run of every path below, the CALLP's among them (SPRUFE8B 3.12 CALLP, 4.2.6).
+				if (!stretch.isEmpty() && baseName(current).startsWith("CALLP")) {
+					cut = cutAtCallp = true;
+					break;
+				}
 				stretch.add(current);
 				if (transfer(current)) {
 					long e = windowEnd(current);
@@ -675,7 +720,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				int land = -1;
 				for (int j = i; j < stretch.size() && issue[j] < issue[i] + 1 + DELAY_CYCLES; j++) land = j;
 				Map<Address, Instruction> lands = sites.getOrDefault(branch.getMinAddress(), Map.of());
-				if (land < 0 || issue[land + 1] < issue[i] + 1 + DELAY_CYCLES) return refuse("a branch lands past the end of the stretch");
+				// Before a CALLP, a branch that lands only in code an earlier one went to has no place here: no run
+				// lands it in the stretch, and one entered late with it in flight would reach the CALLP with a branch
+				// still pending, which "should not" occur (SPRUFE8B 3.12 CALLP). Its landing is dropped, jump or return.
+				boolean noPlace = cut && land >= 0 && issue[land + 1] < issue[i] + 1 + DELAY_CYCLES && !lands.isEmpty();
+				if (!noPlace && (land < 0 || issue[land + 1] < issue[i] + 1 + DELAY_CYCLES)) return refuse("a branch lands past the end of the stretch");
 				Instruction behind = stretch.get(land);
 				var flow = C6000PacketStagingAnalyzer.flow(branch);
 				boolean register = branch.getRegister(0) != null;
@@ -690,7 +739,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				// A call that lands, on every run, only in code an earlier branch went to has no landing here:
 				// its link is written there, so here it would come back to the wrong place, and until the
 				// decompiler finds that its latch is never set it drops the value returned behind it.
-				// A jump or return keeps its landing: code entered later may need it.
+				// A jump or return keeps its landing: code entered later may need it; but not one with no place
+				// before a CALLP (noPlace above).
 				// Where a link is written between the earliest transfer still in flight and here, this landing
 				// may be the call for code that comes in behind that transfer: it stays.
 				int from = i;
@@ -698,7 +748,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				boolean linked = false;
 				for (int j = from; j <= land; j++)
 					linked |= !transfer(stretch.get(j)) && loadDestination(stretch.get(j)) == null && definesLink(stretch.get(j), program.getRegister("B3"));
-				boolean elsewhere = drop && kind == 2 && !linked && !lands.isEmpty() && !lands.containsKey(behind.getMinAddress());
+				boolean elsewhere = noPlace || drop && kind == 2 && !linked && !lands.isEmpty() && !lands.containsKey(behind.getMinAddress());
 				if (!elsewhere && landings.merge(behind.getMinAddress(), 1, Integer::sum) > 2) return refuse("more than two branches land behind one instruction");
 				// A latch is free again once the branch that used it has landed behind an earlier instruction.
 				int slot = -1;
@@ -799,10 +849,10 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				// Outside the stretch a run ends once nothing is in flight, so a landing there is not seen passed.
 				Address at = latch.land().getMinAddress();
 				boolean inside = at.compareTo(first.getMinAddress()) >= 0 && at.compareTo(last) <= 0;
-				// In a plan not with every landing as it is, only a return is taken to land on every run: code
-				// nothing names may come in without the latch, and a return's p-code tests it all the same
-				// (c6000.sinc Land).
-				boolean always = latch.kind() != 4 && (!drop && !idle || latch.kind() == 3) && inside && use != null && use[0] && !use[1];
+				// In a plan around a CALLP, or not with every landing as it is, only a return is taken to land
+				// on every run: code nothing names may come in without the latch, and a return's p-code tests
+				// it all the same (c6000.sinc Land).
+				boolean always = latch.kind() != 4 && (!drop && !idle && !cut && !afterCallp || latch.kind() == 3) && inside && use != null && use[0] && !use[1];
 				sure.add(new Latch(latch.branch(), latch.slot(), latch.land(), latch.kind(), latch.target(), always));
 				if (always && (latch.kind() == 1 || latch.kind() == 3)) exits.add(at);
 			}
@@ -1361,6 +1411,29 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					Instruction listed = lifting == LISTED ? listing.getInstructionAt(at) : null;
 					Integer slot = lifting != LISTED ? slotAt.get(at) :
 						listed != null && C6000PacketStagingAnalyzer.inert(listed) ? Integer.valueOf(field(listed, "c_latch_t")) : null;
+					// A CALLP stays native. With no latch set it runs the rest of its packet, then its callee,
+					// and goes on behind its packet; the listing must say so too.
+					if (slot == null && !flying && baseName(insn).startsWith("CALLP") && predicate(insn) == null) {
+						Instruction callp = listing.getInstructionAt(at), end = insn;
+						try {
+							while (end != null && parallelWithNext(end)) {
+								end = next(end);
+								if (end != null && transfer(end)) end = null;
+								else if (end != null && !idle(end) && runs(end, region, facts)) trace.add(end.getMinAddress().toString());
+							}
+						}
+						catch (MemoryAccessException e) {
+							end = null;
+						}
+						Instruction after = end == null ? null : packetAfter(end);
+						if (after == null || callp == null || !C6000PacketStagingAnalyzer.flow(callp).isCall() ||
+							!landingsAt(at).isEmpty() || !after.getMinAddress().equals(callp.getFallThrough()))
+							return Run.unproven(insn + " at " + at + " is not lifted as a call that returns behind its packet");
+						trace.add("calls " + destination(insn, C6000PacketStagingAnalyzer.hardware(insn).getDefaultFlows()[0]));
+						if (!inside(after.getMinAddress(), region)) return new Run(trace, "continues at " + after.getMinAddress(), null);
+						insn = after;
+						continue;
+					}
 					if (slot == null) return Run.unproven(insn + " at " + at + " is not latched with the others");
 					Boolean go = predicate(insn) == null ? Boolean.TRUE : taken.get(at);
 					if (go == null) return Run.unproven(insn + " at " + at + " is latched on a predicate this check cannot follow");
@@ -1741,6 +1814,9 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			Register b3 = program.getRegister("B3");
 			Map<Register, long[]> link = new HashMap<>();
 			Map<Register, long[]> ret3 = new HashMap<>();
+			// The cycle, in this run's count, in which the last load into B3 lands (E5); a load still in
+			// flight when a CALLP writes its link in E1 overwrites that link.
+			long b3LoadLands = Long.MIN_VALUE;
 			// The code before the stretch, reaching back to B3's last write: a link may be set any time
 			// before the branch that uses it (issues #106, #129).
 			if (reachFor != region) {
@@ -1782,6 +1858,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				if (!(load != null ? overlaps(load, b3) : issueWrites(insn).stream().anyMatch(r -> overlaps(r, b3)))) continue;
 				Boolean runs = predicate(insn) == null ? Boolean.TRUE : executes(pre, i, preFacts);
 				if (runs == Boolean.FALSE) continue;
+				if (load != null) b3LoadLands = Math.max(b3LoadLands, (long) preCycles[i] + resultDelay(insn) - preCycles[start]);
 				Long value = load != null || runs == null ? null : constantWrite(insn, b3, ret3);
 				if (value == null) ret3.remove(b3);
 				else ret3.put(b3, new long[] { value, FULL });
@@ -1830,6 +1907,21 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 							}
 							if (beyond && issuedBeyond != null) issuedBeyond.putIfAbsent(insn.getMinAddress(), insn);
 							if (go) flights.add(new Flight(cycle + 1 + DELAY_CYCLES, insn));
+							// CALLP writes its link, the next execute packet, in E1: B3 on .S2, A3 on .S1 (SPRUFE8B 3.12 CALLP).
+							// A load into B3 that lands in that cycle or later leaves B3 its own (a load writes in E5,
+							// SPRUFE8B 4.2.5): the link is then not known.
+							if (go && baseName(insn).startsWith("CALLP.S2")) {
+								Instruction behind = packetAfter(insn);
+								if (behind == null || b3LoadLands >= cycle) {
+									link.remove(b3);
+									ret3.remove(b3);
+								}
+								else {
+									link.put(b3, new long[] { behind.getMinAddress().getOffset(), FULL });
+									ret3.put(b3, new long[] { behind.getMinAddress().getOffset(), FULL });
+								}
+								unproven = null;
+							}
 						}
 						else if (!idle(insn) && runs(insn, region, facts)) {
 							trace.add(insn.getMinAddress().toString());
@@ -1838,6 +1930,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 								// Only a write that surely runs, with a value its p-code gives, is known.
 								Integer i = region.index().get(insn.getMinAddress());
 								boolean sure = predicate(insn) == null || (i != null && holds(region, i, facts) == Boolean.TRUE);
+								if (load != null) b3LoadLands = Math.max(b3LoadLands, cycle + resultDelay(insn));
 								Long value = load != null || !sure ? null : constantWrite(insn, b3, link);
 								if (value == null) link.remove(b3);
 								else link.put(b3, new long[] { value, FULL });
@@ -2606,7 +2699,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		 * Reached in ways this cannot see: a function or program entry, or an address something holds as
 		 * data, at any byte of {@code insn}.
 		 */
-		private boolean externalEntry(Instruction insn) {
+		boolean externalEntry(Instruction insn) {
 			return entryFact(externalEntries, insn, false);
 		}
 
