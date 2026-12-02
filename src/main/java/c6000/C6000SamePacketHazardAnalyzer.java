@@ -85,8 +85,7 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 								" issues before " + hazard.register() + " from " + hazard.writer() + " at " + hazard.writer().getAddress() +
 								" lands, " + hazard.late() + " delay slot(s) after it (SPRUFE8B 3.4), but native lifting has" +
 								" already written it, and " + (hazard.straight() ? "the write could not be held back to there" :
-									"control can come in or leave between the two, or another write to it issues that the held one must not undo," +
-									" so the write could not be held back")) +
+									hazard.why() + ", so the write could not be held back")) +
 							", so " + function.getName() + " may decompile wrongly (issue " + (hazard.late() == 0 ? "#71" : "#152") + ")");
 					}
 				}
@@ -102,10 +101,10 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 	}
 
 	/** A packet member that reads register, which an earlier member of its execute packet writes. */
-	record Hazard(Instruction reader, Instruction writer, String register, int late, boolean straight) {}
+	record Hazard(Instruction reader, Instruction writer, String register, int late, boolean straight, String why) {}
 
 	/** A read of {@code register} that must see the value from before {@code writer}, an earlier member of packet {@code packet}. */
-	record OldRead(Instruction reader, Instruction writer, Varnode register, int packet, int late, boolean straight) {}
+	record OldRead(Instruction reader, Instruction writer, Varnode register, int packet, int late, boolean straight, String why) {}
 
 	/**
 	 * The same for a result that lands cycles after its instruction issues, a load's or a
@@ -197,14 +196,17 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 				Varnode register = overlap(late, reads(program, reader));
 				if (register == null) register = overlap(late, writes(reader));
 				if (register == null) continue;
-				boolean straight = !second;
-				for (int k = w + 1; k <= j && straight; k++)
+				// Why the write cannot be held back to its landing, if it cannot.
+				String why = second ? "another write to it issues before then, which the held one must not undo" : null;
+				for (int k = w + 1; k <= j && why == null; k++)
 					for (var ref : program.getReferenceManager().getReferencesTo(path.get(k).getMinAddress()))
-						straight &= !ref.getReferenceType().isFlow() || ref.getReferenceType().isFallthrough();
+						if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough())
+							why = "control can come in between the two, at " + path.get(k).getMinAddress();
 				// A transfer that lands after the writer issues and no later than the reader may take control away between them.
-				for (int t = 0; t <= j && straight; t++)
-					straight = !(transfer(path.get(t)) && cycles[t] + 6 > cycles[w] && cycles[t] + 6 <= cycles[j]);
-				found.add(new OldRead(reader, writer, register, 0, delay, straight));
+				for (int t = 0; t <= j && why == null; t++)
+					if (transfer(path.get(t)) && cycles[t] + 6 > cycles[w] && cycles[t] + 6 <= cycles[j])
+						why = "control can leave between the two, by " + path.get(t) + " at " + path.get(t).getMinAddress();
+				found.add(new OldRead(reader, writer, register, 0, delay, why == null, why));
 			}
 		}
 	}
@@ -227,7 +229,7 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 				for (Varnode written : writes(earlier)) {
 					if (overlap(Set.of(written), reads) == null) continue;
 					if (written.getOffset() >= CONTROL && sticky(program, earlier, written) && sticky(program, ins, written)) continue;
-					found.add(new OldRead(ins, earlier, written, id, 0, true));
+					found.add(new OldRead(ins, earlier, written, id, 0, true, null));
 				}
 			}
 			packet.add(ins);
@@ -250,7 +252,7 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 				read.straight() && commit != null && commit.compareTo(read.reader().getAddress()) >= 0;
 			if (held || !seen.add(read.reader().getAddress())) continue;
 			Register register = program.getRegister(read.register().getAddress(), read.register().getSize());
-			found.add(new Hazard(read.reader(), read.writer(), register != null ? register.getName() : read.register().toString(), read.late(), read.straight()));
+			found.add(new Hazard(read.reader(), read.writer(), register != null ? register.getName() : read.register().toString(), read.late(), read.straight(), read.why()));
 		}
 		return found;
 	}
