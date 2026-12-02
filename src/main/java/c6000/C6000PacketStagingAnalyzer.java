@@ -50,7 +50,9 @@ import ghidra.util.task.TaskMonitor;
  * stays for the same-packet hazard warning.
  */
 public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
-	private static final String[] FIELDS = { "c_staged", "c_defer", "c_defer_pair", "c_defer_reg", "c_cm1", "c_cm1_reg", "c_cm2", "c_cm2_reg", "c_ldw_align" };
+	/** On an LDW: drop the two low address bits (LdwLow). The bit is c_branch_terminal, which a load has no other use for. */
+	private static final String LDW_ALIGN = "c_branch_terminal";
+	private static final String[] FIELDS = { "c_staged", "c_defer", "c_defer_pair", "c_defer_reg", "c_cm1", "c_cm1_reg", "c_cm2", "c_cm2_reg", LDW_ALIGN };
 	/** Every field that changes native lifting only: staging, and latched branches with their landings. */
 	static final String[] LIFTING = { "c_staged", "c_defer", "c_defer_pair", "c_defer_reg", "c_cm1", "c_cm1_reg", "c_cm2", "c_cm2_reg",
 		"c_inert_wrap", "c_inert", "c_latch_t", "c_land1", "c_land1_ind", "c_land1_t", "c_land1_sure", "c_land1_disp",
@@ -359,14 +361,14 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 		List<Stage> stages = new ArrayList<>(byWriter.values());
 		Set<Address> align = unaligned(program, function);
 		Map<Address, Map<String, Integer>> wanted = wanted(stages);
-		for (Address at : align) wanted.computeIfAbsent(at, k -> new HashMap<>()).put("c_ldw_align", 1);
+		for (Address at : align) wanted.computeIfAbsent(at, k -> new HashMap<>()).put(LDW_ALIGN, 1);
 		apply(program, function, wanted, monitor);
 		// Keep only what the p-code now does; anything else goes back and stays a warned hazard.
 		List<Stage> held = new ArrayList<>();
 		for (Stage stage : stages) if (holds(program, stage)) held.add(stage);
 		if (held.size() != stages.size()) {
 			wanted = wanted(held);
-			for (Address at : align) wanted.computeIfAbsent(at, k -> new HashMap<>()).put("c_ldw_align", 1);
+			for (Address at : align) wanted.computeIfAbsent(at, k -> new HashMap<>()).put(LDW_ALIGN, 1);
 			apply(program, function, wanted, monitor);
 		}
 		return held.size();
@@ -377,14 +379,14 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 	 * with a low bit set, or in the last word of the address space, as the -1 cl6x's _args_main
 	 * tests __c_args__ against. Followed to such a load, the decompiler makes a four-byte varnode
 	 * there, past the end of the space, and gives up on the function; these loads drop the low
-	 * bits of their address (c_ldw_align, c6000_sem_ldw). A constant is what MVK, or MVK/MVKL
+	 * bits of their address (LDW_ALIGN, c6000_sem_ldw). A constant is what MVK, or MVK/MVKL
 	 * and MVKH on one register, write.
 	 * ponytail: any such constant anywhere in the function marks every LDW through the register;
 	 * follow the constant to the load if marking more than needed ever shows in the C.
 	 */
 	private static Set<Address> unaligned(Program program, Function function) {
 		Set<Address> marked = new java.util.TreeSet<>();
-		if (program.getRegister("c_ldw_align") == null) return marked;
+		if (program.getRegister(LDW_ALIGN) == null) return marked;
 		Map<Register, Long> low = new HashMap<>();
 		Set<Register> odd = new java.util.HashSet<>();
 		List<Instruction> loads = new ArrayList<>();
@@ -441,7 +443,7 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 			Map<Register, BigInteger> change = new HashMap<>();
 			for (String name : FIELDS) {
 				// A bit that means this on an LDW only (it is c_branch_terminal on a branch).
-				if (name.equals("c_ldw_align") && !C6000CallAnalyzer.baseName(hardware(ins)).startsWith("LDW.")) continue;
+				if (name.equals(LDW_ALIGN) && !C6000CallAnalyzer.baseName(hardware(ins)).startsWith("LDW.")) continue;
 				Register field = program.getRegister(name);
 				BigInteger now = ins.getValue(field, false);
 				int want = wanted.getOrDefault(ins.getAddress(), Map.of()).getOrDefault(name, 0);

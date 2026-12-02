@@ -199,7 +199,7 @@
 * `LDW` through a register its function also gives a constant that is no word address (cl6x's
   `_args_main` tests `__c_args__` against -1) made the decompiler give up on the function
   ("Trying to construct memory range beyond end of address space"), since `LDW` stopped masking
-  its address (issue #162). `C6000 Packet Staging` marks those loads (`c_ldw_align`), and only
+  its address (issue #162). `C6000 Packet Staging` marks those loads (a context bit), and only
   they drop the low address bits, by subtraction, which the decompiler still follows as a
   pointer. Every other `LDW` loads from its address as it is.
 * A latched landing is unconditional where nothing comes in between its branch and it, also in
