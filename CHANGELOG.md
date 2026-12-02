@@ -187,6 +187,12 @@
 
 ### Fixed
 
+* A jump into another function that is reached with a link of its own function in B3 on one
+  way and the caller's on another is lifted where the other way is a jump that lands on it
+  alone and its window is idle: that jump becomes a tail call of the function itself, and the
+  jump is left a call that returns to its link. Other shapes stay warned as `C6000 Split Link`
+  (issue #151).
+
 * A jump that lands with an address of its own function in B3, at code that is no function
   yet, is a call that returns there when that code is shown to leave only through B3 as it
   found it, nests in it included. Before, it was a jump, and the callee's `B B3` the

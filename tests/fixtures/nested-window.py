@@ -1640,22 +1640,23 @@ CASES = [
         NOP             5
 """),
     # issue #151: the jump to h is reached with this function's link in B3 when n > 0 and with the
-    # caller's when n == 0. It is lifted one way, so it is warned. In lnkpathc the n == 0 arm
-    # returns itself, the jump only ever sees back in B3, and it is a call with no warning.
+    # caller's when n == 0. The n == 0 jump lands on it alone and its window is idle, so that jump
+    # is a tail call of h itself, and the jump to h is left a call that returns to back. In
+    # lnkpathc the n == 0 arm returns itself, and the jump only ever sees back in B3.
     ("lnkpath", False, """{n}:
         MV      .L1X    B4,A1
-  [!A1] B       .S1     {n}_split
+  [!A1] B       .S1     {n}_j
         NOP             5
         STW     .D2T2   B3,*B15--[2]
         MVKL    .S2     {n}_back,B3
         MVKH    .S2     {n}_back,B3
         NOP
-{n}_split:
+{n}_j:
         B       .S1     {n}_h
         NOP             5
 {n}_back:
         SUB     .L1     A1,1,A1
-  [ A1] B       .S1     {n}_split
+  [ A1] B       .S1     {n}_j
   [!A1] LDW     .D2T2   *++B15[2],B3
 ||[!A1] STW     .D1T1   A4,*A6
         NOP             4
@@ -3010,7 +3011,7 @@ LIFTED = {
     "callarml0": ["param_2 + 3;", "return param_2 + 100;"],
 }
 # What the C of a case that latches nothing must hold, and must not.
-PLAIN = {"jtn": ["switch("], "alb": ["= param_1;", "= param_3;"], "ldlat": ["param_3 + 1"], "ld54m": ["== 5"], "lnkpathc": ["lnkpathc_h(", "*param_3 = "], "kpre0": ["kpre0_h(", "+ 0x10"], "kwp0": ["kwp0_h(", "+ 0x10"], "cpyret": ["return param_1 + 1;"], "cpycall": ["return iVar1 + 7;"], "cpyfar": ["return iVar1 + 7;"], "cpyti": ["return param_2 + 1;"],
+PLAIN = {"lnkpath": ["if (param_2 == 0)", "lnkpath_h(", "*param_3 = ", "do {"], "jtn": ["switch("], "alb": ["= param_1;", "= param_3;"], "ldlat": ["param_3 + 1"], "ld54m": ["== 5"], "lnkpathc": ["lnkpathc_h(", "*param_3 = "], "kpre0": ["kpre0_h(", "+ 0x10"], "kwp0": ["kwp0_h(", "+ 0x10"], "cpyret": ["return param_1 + 1;"], "cpycall": ["return iVar1 + 7;"], "cpyfar": ["return iVar1 + 7;"], "cpyti": ["return param_2 + 1;"],
          "swtwo": ["switch(", "0x28"], "farlink": ["farlink_h(param_1 + 0x2d)", "+ 1;"], "twocall": ["(0,*param_1)", "(0,param_1[1])"],
          **{name: ["(*param_3)(param_2)", "+ 9"] for name in ("mjoin", "mjoinp", "mjoinu")},
          "mjoind": ["mjoind_h(param_2)", "+ 9"], "mjoinm": ["(*param_3)(param_2 + 1)", "+ 9"]}

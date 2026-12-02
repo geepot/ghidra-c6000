@@ -73,6 +73,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		for (Function function : program.getFunctionManager().getFunctions(set, true)) {
 			monitor.checkCancelled();
 			if (C6000ProgramActions.hasActiveReview(program, function)) continue;
+			lifted += thread(program, walker, function, monitor);
 			Set<Address> tried = new HashSet<>();
 			boolean again = true;
 			// A lifting decodes its stretch again, so start over after each one.
@@ -105,6 +106,43 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		}
 		if (lifted > 0) Msg.info(this, getName() + "> latched " + lifted + " stretch(es)");
 		return true;
+	}
+
+	/**
+	 * A jump into another function that is reached with a link of this function in B3 on one way and
+	 * the caller's on another (issue #151): each jump that brings the other link becomes a tail call
+	 * of that function itself, and the jump is left with the one link, as the call it then is.
+	 */
+	private static int thread(Program program, C6000CallAnalyzer.Walker walker, Function function, TaskMonitor monitor) throws CancelledException {
+		int done = 0;
+		var references = program.getReferenceManager();
+		List<Instruction> branches = new ArrayList<>();
+		for (Instruction branch : program.getListing().getInstructions(reach(program, function), true)) branches.add(branch);
+		for (Instruction branch : branches) {
+			monitor.checkCancelled();
+			if (!C6000CallAnalyzer.baseName(branch).startsWith("B") || branch.getRegister(0) != null || C6000PacketStagingAnalyzer.inert(branch)) continue;
+			Address[] to = C6000PacketStagingAnalyzer.hardware(branch).getDefaultFlows();
+			Function entered = to.length == 1 ? program.getFunctionManager().getFunctionAt(to[0]) : null;
+			if (entered == null || entered.equals(function)) continue;
+			List<Instruction> jumps = walker.threadSplit(branch);
+			if (jumps == null) continue;
+			for (Instruction jump : jumps) {
+				for (Reference ref : references.getReferencesFrom(jump.getMinAddress()))
+					if (ref.getReferenceType().isFlow() && ref.getToAddress().equals(branch.getMinAddress())) references.delete(ref);
+				jump.setFlowOverride(ghidra.program.model.listing.FlowOverride.CALL_RETURN);
+				// Ghidra sends an instruction's CALL to the target of its primary call reference.
+				Reference call = references.addMemoryReference(jump.getMinAddress(), to[0],
+					C6000CallAnalyzer.predicate(jump) == null ? ghidra.program.model.symbol.RefType.UNCONDITIONAL_CALL :
+						ghidra.program.model.symbol.RefType.CONDITIONAL_CALL,
+					ghidra.program.model.symbol.SourceType.ANALYSIS, Reference.MNEMONIC);
+				references.setPrimary(call, true);
+			}
+			// Delayed Calls looks at the jump again, now reached with the one link.
+			C6000DelaySlots.announce(program, new ghidra.program.model.address.AddressSet(branch.getMinAddress(), branch.getMaxAddress()));
+			done++;
+		}
+		if (done > 0) ghidra.app.cmd.function.CreateFunctionCmd.fixupFunctionBody(program, function, monitor);
+		return done;
 	}
 
 	/**

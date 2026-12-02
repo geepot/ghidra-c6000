@@ -2044,8 +2044,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			long flying = 0;
 			List<Instruction> jumps = new ArrayList<>();
 			Boolean external = null;
+			boolean hid = false;
 			for (Reference ref : program.getReferenceManager().getReferencesTo(label.getMinAddress())) {
 				if (!ref.getReferenceType().isFlow() || ref.getReferenceType().isFallthrough()) continue;
+				// A jump being tried as one that goes on to where the label's branch goes (threadSplit).
+				if (hidden.contains(ref.getFromAddress())) { hid = true; continue; }
 				// A latched branch enters where it lands: the look-back follows the branch itself.
 				Instruction jump = entering(listing.getInstructionAt(ref.getFromAddress()), label.getMinAddress());
 				if (jump == null || ref.getReferenceType().isCall() || entryDepth == 0 || jumps.size() == ENTRY_PATHS ||
@@ -2055,6 +2058,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				}
 				jumps.add(jump);
 			}
+			if (jumps.isEmpty() && hid && !only) return 0;
 			if (jumps.isEmpty()) {
 				// A function or program entry, or an address held as data: how it is reached is not known.
 				trace.forget();
@@ -2128,6 +2132,59 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			Function mine = program.getFunctionManager().getFunctionContaining(branch.getMinAddress());
 			Function owner = program.getFunctionManager().getFunctionContaining(to);
 			if (mine != null && (owner == null || owner.equals(mine)) && program.getMemory().contains(to)) splitLink = to;
+		}
+
+		private Set<Address> hidden = Set.of();
+
+		/**
+		 * The jumps into {@code branch} that bring another B3 than the link its function wrote, where
+		 * each can go straight on to where {@code branch} goes instead (issue #151). {@code branch} is
+		 * an unpredicated jump into another function with nothing but idle cycles in its window, so a
+		 * jump that lands on it with nothing else in flight only waits six cycles more and lands at
+		 * that function with B3 as it brought it (SPRUFE8B 3.5, 4.2.6): a tail call of its own. With
+		 * those jumps taken away, {@code branch} is reached with the one link and is a call. Null
+		 * when no set of such jumps makes it one.
+		 */
+		List<Instruction> threadSplit(Instruction branch) {
+			if (recognize(branch) != null || splitLink == null) return null;
+			try {
+				if (predicate(branch) != null || branch.getRegister(0) != null || C6000PacketStagingAnalyzer.inert(branch)) return null;
+				Instruction before = listing.getInstructionBefore(branch.getMinAddress());
+				if (before != null && adjacent(before, branch) && parallelWithNext(before)) return null;
+				List<Instruction> window = window(branch);
+				if (window == null) return null;
+				for (Instruction slot : window) if (!idle(slot)) return null;
+				List<Instruction> entries = new ArrayList<>();
+				for (Reference ref : program.getReferenceManager().getReferencesTo(branch.getMinAddress())) {
+					if (!ref.getReferenceType().isJump()) continue;
+					Instruction jump = listing.getInstructionAt(ref.getFromAddress());
+					// One that lands here alone: no transfer in its window, and it in no other's.
+					if (jump == null || C6000PacketStagingAnalyzer.inert(jump) || jump.getRegister(0) != null || !baseName(jump).startsWith("B") ||
+						baseName(jump).startsWith("BDEC") || baseName(jump).startsWith("BPOS") ||
+						jump.getFlowOverride() != FlowOverride.NONE || nestedTransfer(jump) != null || settled(jump) != jump) continue;
+					entries.add(jump);
+				}
+				// ponytail: every subset of at most ENTRY_PATHS jumps, smallest first.
+				if (entries.isEmpty() || entries.size() > ENTRY_PATHS) return null;
+				List<Instruction> best = null;
+				for (int mask = 1; mask < 1 << entries.size(); mask++) {
+					if (best != null && Integer.bitCount(mask) >= best.size()) continue;
+					List<Instruction> tried = new ArrayList<>();
+					Set<Address> hide = new HashSet<>();
+					for (int k = 0; k < entries.size(); k++) if ((mask >> k & 1) != 0) { tried.add(entries.get(k)); hide.add(entries.get(k).getMinAddress()); }
+					hidden = hide;
+					try {
+						if (recognize(branch) != null) best = tried;
+					}
+					finally {
+						hidden = Set.of();
+					}
+				}
+				return best;
+			}
+			catch (MemoryAccessException e) {
+				return null;
+			}
 		}
 
 		Call recognize(Instruction branch) {
