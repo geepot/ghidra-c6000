@@ -2319,6 +2319,31 @@ CASES = [
         .word   {n}_c2
         .word   {n}_def
 """),
+    # A return that always lands, in a stretch whose jump goes to code another function, other,
+    # also jumps to. That way in is not between the return and its landing, so the landing needs
+    # no test and nothing runs on into the code behind it, which stays no function's (the C is
+    # the same either way: the decompiler sees the latch is set): b ? a + 0x71 : a + 1.
+    ("surert", True, """{n}:
+        MV      .L1X    B4,A1
+  [ A1] B       .S1     {n}_x
+        NOP             2
+{n}_in:
+        B       .S2     B3
+        ADD     .L1     A4,1,A4
+        NOP             4
+{n}_unowned:
+        ADDK    .S1     0x300,A4
+{n}_x:
+        ADDK    .S1     0x10,A4
+        ADDK    .S1     0x20,A4
+        ADDK    .S1     0x40,A4
+        ADDK    .S1     0x1000,A4
+        B       .S2     B3
+        NOP             5
+{n}_other:
+        B       .S1     {n}_x
+        NOP             5
+"""),
     ("plain", False, """{n}:
         STW     .D2T2   B3,*B15--[2]
         B       .S1     {n}_h
@@ -2949,7 +2974,7 @@ CASES = [
 #   bnop4    x ? x + 1 : 1
 #   indep    a ? (b ? 0x21 : 0x1011) : (b ? 0x201 : 0x1101): with both jumps taken, the second
 #            lands in the first's target
-LIFTED = {
+LIFTED = {"surert": ["+ 0x71", "+ 1"], 
     "callret": ["callret_h(param_2 + 1)"],
     # both taken: the second jump lands behind the fourth instruction of the first's target
     "indep": ["0x11", "0x21", "0x101", "0x201", "+ 0x1000"],
@@ -3015,14 +3040,14 @@ PLAIN = {"lnkpath": ["if (param_2 == 0)", "lnkpath_h(", "*param_3 = ", "do {"], 
          "swtwo": ["switch(", "0x28"], "farlink": ["farlink_h(param_1 + 0x2d)", "+ 1;"], "twocall": ["(0,*param_1)", "(0,param_1[1])"],
          **{name: ["(*param_3)(param_2)", "+ 9"] for name in ("mjoin", "mjoinp", "mjoinu")},
          "mjoind": ["mjoind_h(param_2)", "+ 9"], "mjoinm": ["(*param_3)(param_2 + 1)", "+ 9"]}
-ABSENT = {"lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] for name in ("lguard", "lguard0", "lafter")}, "lnewfn": ["lnewfn_h("], "cpyretp": ["return param_1 + 1;"], "a3arg": ["a3arg_h(7"], "mjoinf": ["+ 9"], "mjoinx": ["+ 9"], "mjoinj": ["+ 9"],
+ABSENT = {"surert": ["0x3"], "lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] for name in ("lguard", "lguard0", "lafter")}, "lnewfn": ["lnewfn_h("], "cpyretp": ["return param_1 + 1;"], "a3arg": ["a3arg_h(7"], "mjoinf": ["+ 9"], "mjoinx": ["+ 9"], "mjoinj": ["+ 9"],
           **{name: ["return iVar1 + 7;"] for name in ("cpyclob", "cpyclobs", "cpybdec", "cpydeep", "cpyunk", "cpytwo")}}
 # Labels declared as functions too, as a symbol table or a seed list would, and what the C of the
 # function at a label must hold.
 # Labels that code holds the address of before the first check.
 NAMED = {"splitpast": ["lead", "ret"], "splitfirst": ["lead", "ret"]}
 DECODE = {"splitpast": ["lead"], "splitfirst": ["lead"], "splitdead": ["lead"], "splitlive": ["lead"]}
-DECLARE = {"cbljmp0": ["cb"], "cbcret": ["k"], "cbcret0": ["cb", "k"], "jtn": ["f2"], "splitslot": ["g"], "splitvia": ["g"], "splitdeep": ["g"], "splitpast": ["g"], "splitfirst": ["g"], "splitdead": ["g"], "splitlive": ["g"], "lk3gc": ["g"], "lk3g0": ["g"], "armsame": ["g"], "lnkclob": ["g"], "lnkkept": ["g"], "cpylt": ["g"], "cpyltu": ["g"], "c2split": ["test", "exit"], "twocall": ["callee"], "cpyti": ["g"], "cpyclob": ["g"], "cpyclobs": ["g"], "cpybdec": ["g"], "cpydeep": ["g", "g2"], "cpytwo": ["g"]}
+DECLARE = {"surert": ["other"], "cbljmp0": ["cb"], "cbcret": ["k"], "cbcret0": ["cb", "k"], "jtn": ["f2"], "splitslot": ["g"], "splitvia": ["g"], "splitdeep": ["g"], "splitpast": ["g"], "splitfirst": ["g"], "splitdead": ["g"], "splitlive": ["g"], "lk3gc": ["g"], "lk3g0": ["g"], "armsame": ["g"], "lnkclob": ["g"], "lnkkept": ["g"], "cpylt": ["g"], "cpyltu": ["g"], "c2split": ["test", "exit"], "twocall": ["callee"], "cpyti": ["g"], "cpyclob": ["g"], "cpyclobs": ["g"], "cpybdec": ["g"], "cpydeep": ["g", "g2"], "cpytwo": ["g"]}
 PLAIN_AT = {"cbcretu": ("cb", ["+ 0x10"]), "cbljmp0": ("cb", ["param_2 + 7"]), "cbcret0": ("cb", ["+ 0x10"]), "cbljmp": ("cb", ["param_2 + 7"]), "cbcret": ("cb", ["+ 0x10"]), "c2split": ("test", ["c2split_h(param_1 + 7"]), "cbraw": ("cb", ["param_2 - param_1"]), "cbd": ("cb", ["+ 0x1f", "+ 0xf"])}
 # Cases that are warned or lifted depending on the decompiler, and what their C holds when lifted.
 EITHER = {"entmany": ["0x101", "+ 0xae", "+ 0x50"], "samepred": ["+ 0xf) * 2", "param_2 + 1"]}

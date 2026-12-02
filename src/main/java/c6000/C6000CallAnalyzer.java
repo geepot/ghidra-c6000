@@ -717,6 +717,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			// outside it also reaches the code it runs.
 			Lifting plan = new Lifting(first, last, latches);
 			Map<String, boolean[]> uses = null;
+			Map<String, Set<Address>> paths = null;
 			Set<Address> walked = null;
 			// As planned; and if that does not run what the hardware runs, with each call sent on to
 			// where it returns when that is not the next instruction (issues #105, #66).
@@ -726,6 +727,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				Lifting candidate = new Lifting(first, last, tried);
 				landingUse = new HashMap<>();
 				landingWalk = new HashSet<>();
+				landingPath = new HashMap<>();
 				try {
 					why = compare(first, outer, null, candidate);
 					for (int i = 0; why == null && i < entries.size(); i++) why = compare(entries.get(i)[0], entries.get(i)[1], null, candidate);
@@ -733,8 +735,10 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				finally {
 					uses = landingUse;
 					walked = landingWalk;
+					paths = landingPath;
 					landingUse = null;
 					landingWalk = null;
+					landingPath = null;
 				}
 				if (why == null) {
 					latches = tried;
@@ -755,7 +759,27 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				sure.add(new Latch(latch.branch(), latch.slot(), latch.land(), latch.kind(), latch.target(), always));
 				if (always && (latch.kind() == 1 || latch.kind() == 3)) exits.add(at);
 			}
-			if (entered(walked, first, latches, exits)) return plan;
+			if (!entered(walked, first, latches, exits)) return new Lifting(first, last, sure);
+			// Something outside reaches code the plan runs. A latch is still set at its landing
+			// whenever that is reached, if no such way in lies between its branch and the landing
+			// on any run: whatever comes in elsewhere has passed the branch too, or never gets there.
+			for (boolean changed = true; changed;) {
+				changed = false;
+				exits.clear();
+				for (Latch latch : sure) if (latch.sure() && (latch.kind() == 1 || latch.kind() == 3)) exits.add(latch.land().getMinAddress());
+				for (int i = 0; i < sure.size(); i++) {
+					Latch latch = sure.get(i);
+					if (!latch.sure()) continue;
+					Set<Address> path = paths.get(latch.land().getMinAddress() + "/" + latch.slot());
+					if (path != null) {
+						Set<Address> run = new HashSet<>(path);
+						run.add(latch.branch().getMinAddress());
+						if (!entered(run, latch.branch(), latches, exits)) continue;
+					}
+					sure.set(i, new Latch(latch.branch(), latch.slot(), latch.land(), latch.kind(), latch.target(), false));
+					changed = true;
+				}
+			}
 			return new Lifting(first, last, sure);
 		}
 
@@ -1105,6 +1129,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		/** Set while planning: per landing, whether it ever fired and whether it was ever passed with its latch clear; and every instruction run. */
 		private Map<String, boolean[]> landingUse;
 		private Set<Address> landingWalk;
+		/** Set while planning: per landing, every instruction run between its branch's issue and it, the landing's own included. */
+		private Map<String, Set<Address>> landingPath;
 
 		/** True when code a plan runs, past its first instruction, is also reached from outside the plan. */
 		private boolean entered(Set<Address> walked, Instruction first, List<Latch> latches, Set<Address> exits) {
@@ -1266,6 +1292,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			List<String> trace = new ArrayList<>();
 			Set<Address> seen = new HashSet<>();
 			Instruction[] set = new Instruction[8];
+			@SuppressWarnings("unchecked")
+			Set<Address>[] since = new Set[8];
 			Instruction insn = first;
 			while (true) {
 				if (insn == null) return Run.unproven("the latched lifting runs into code that does not decode");
@@ -1278,6 +1306,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				}
 				if (seen.size() > MAX_ISSUED) return Run.unproven("the latched lifting runs too far to compare");
 				if (landingWalk != null) landingWalk.add(at);
+				for (int k = 0; k < set.length; k++) if (set[k] != null && since[k] != null) since[k].add(at);
 				Instruction next = next(insn);
 				if (transfer(insn)) {
 					Instruction listed = lifting == LISTED ? listing.getInstructionAt(at) : null;
@@ -1287,6 +1316,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					Boolean go = predicate(insn) == null ? Boolean.TRUE : taken.get(at);
 					if (go == null) return Run.unproven(insn + " at " + at + " is latched on a predicate this check cannot follow");
 					set[slot] = go ? insn : null;
+					since[slot] = go ? new HashSet<>() : null;
 				}
 				else if (!idle(insn) && runs(insn, region, facts)) trace.add(at.toString());
 				boolean called = false;
@@ -1304,6 +1334,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					if (branch == null && land.sure()) return Run.unproven("the landing at " + at + " takes its latch as set, and it is not on this path");
 					if (branch == null) continue;
 					set[land.slot()] = null;
+					if (landingPath != null && since[land.slot()] != null)
+						landingPath.computeIfAbsent(at + "/" + land.slot(), k -> new HashSet<>()).addAll(since[land.slot()]);
 					boolean others = java.util.Arrays.stream(set).anyMatch(java.util.Objects::nonNull);
 					if (land.target() == null && branch.getRegister(0) == null)
 						return Run.unproven("a landing at " + at + " reads a register target " + branch + " never latched");
