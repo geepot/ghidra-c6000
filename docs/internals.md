@@ -210,6 +210,14 @@ still jumped to behind the row, the fall-through stays and the decompiler settle
 branch that lands on a settled row is compared with the hardware again, and the row is put
 back if one no longer matches. The look-back that finds what is in flight before a stretch
 (`Walker.before`, `linkReach`) steps over a `CPKT` header, which issues nothing.
+
+After the nests, each branch whose window `C6000 Entered Delay Windows` released (issue
+#52) is latched with the same plan and check, so it lands behind its slots. It goes beside
+the latches already in the rows it uses: a landing there is the released branch's own only
+when it reads the latch that branch holds (`own`), so one for the same target from another
+latch stays. The lifting is taken back if a branch latched beside it, around the stretch or
+landing where it writes, ran as the hardware does before and no longer does (`kept`). That
+recheck is for released windows only; a nest's lifting rechecks its own outer branch.
 A latched branch reports no flow to Ghidra, and its landing instruction does, so every
 analysis that models the hardware asks `C6000PacketStagingAnalyzer.hardware`, `flow` and
 `inert` instead of the listing. The constant-reference analyzer accepts a register

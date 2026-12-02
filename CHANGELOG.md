@@ -369,6 +369,16 @@
   and with it only when that was refused; a function that compiled before keeps its
   schedule. `C6000PipelineCompiler.maxStates` holds the state cap (4096).
 
+* A branch whose delay window was released for Ghidra 12.2 (issue #52) is latched: `C6000
+  Nested Branch Lifting` lands it behind its slots, which run first, as the hardware runs
+  it (SPRUFE8B 3.12 B (Table 3-19), 4.2.6). Released, it transferred before its slots, so a
+  call got none of the arguments set there and a jump dropped their writes from its path.
+  Latching is tried after the nests, beside any latch already in the rows it uses: a
+  landing there that is not the released branch's own stays, and the lifting is taken back
+  if a branch latched beside it no longer runs as the hardware does. The `C6000 Released
+  Delay Window` note says whether the branch was latched, or why not; one that is not still
+  lifts its slots after the transfer.
+
 * `LDW` loads from its address as it is. The alignment mask it had hid a pointer into the
   frame from the decompiler, which dropped the frame stores such a load reads (issue #162).
 * `C6000 Code Pointers` makes a function of code named by a pointer right behind a tail call

@@ -3393,6 +3393,80 @@ CASES = [
         NOP             1
         NOP             1
 """),
+    # A call issued before a loop lands in the row the loop's own call lands in, and five delay
+    # windows are entered, one more than Ghidra 12.2's decompiler takes: one is released. Its slots
+    # run before it lands (SPRUFE8B 3.12 B (Table 3-19), 4.2.6).
+    ("relloop", False, """{n}:
+        MV      .L1     A6,A0
+||      MV      .L2     B4,B0
+        MV      .D1X    B3,A7
+        MVK     .S1     2,A2
+        ADD     .L1     A4,A0,A4
+        B       .S1     {n}_h
+        ADDK    .S1     26,A4
+        NOP             3
+{n}_l0:
+        ADDKPC  .S2     {n}_q0,B3,0
+||      ADD     .L1     A4,A0,A4
+{n}_q0:
+        SUB     .L1     A2,1,A2
+        NOP
+  [ A2] B       .S1     {n}_l0
+  [ A2] B       .S1     {n}_h
+        ADDK    .S1     39,A4
+        NOP             3
+        ADD     .L1     A4,A0,A4
+  [ A0] B       .S1     {n}_e1
+        NOP             5
+        B       .S1     {n}_h
+        ADDK    .S1     51,A4
+        ADDKPC  .S2     {n}_r1,B3,0
+        NOP
+{n}_e1:
+        ADDK    .S1     41,A4
+        ADDK    .S1     18,A4
+{n}_r1:
+        ADDK    .S1     31,A4
+  [ B0] B       .S1     {n}_e2
+        NOP             5
+        B       .S1     {n}_h
+        NOP
+        NOP
+        ADDKPC  .S2     {n}_r2,B3,0
+{n}_e2:
+        NOP
+        ADDK    .S1     59,A4
+{n}_r2:
+        ADDK    .S1     21,A4
+        MVK     .S1     2,A2
+        NOP
+        B       .S1     {n}_h
+        ADDK    .S1     11,A4
+        NOP             3
+{n}_l3:
+        ADDKPC  .S2     {n}_q3,B3,0
+||      ADD     .L1     A4,A0,A4
+{n}_q3:
+        SUB     .L1     A2,1,A2
+  [ A2] B       .S1     {n}_l3
+  [ A2] B       .S1     {n}_h
+        ADD     .L1     A4,A0,A4
+        NOP             3
+        NOP
+  [!A0] B       .S1     {n}_e4
+        NOP             5
+        B       .S1     {n}_h
+        NOP
+        NOP
+        NOP
+{n}_e4:
+        ADDKPC  .S2     {n}_r4,B3,0
+        NOP
+{n}_r4:
+        ADDK    .S1     51,A4
+        B       .S2X    A7
+        NOP             5
+"""),
 ]
 # Known-bads that native lifting now gets right by latching their branches (issue #73). What
 # their C must contain:
@@ -3401,7 +3475,10 @@ CASES = [
 #   bnop4    x ? x + 1 : 1
 #   indep    a ? (b ? 0x21 : 0x1011) : (b ? 0x201 : 0x1101): with both jumps taken, the second
 #            lands in the first's target
-LIFTED = {"surert": ["+ 0x71", "+ 1"], 
+LIFTED = {
+    # the call issued before the loop lands in its first pass, behind the loop head's packet (a + 2c + 26)
+    "relloop": ["param_1 + param_3 + 0x1a"],
+    "surert": ["+ 0x71", "+ 1"], 
     "callret": ["callret_h(param_2 + 1)"],
     "ldhdr": ["ldhdr_h(param_2 + 1)"], "winhdr": ["winhdr_h(param_2 + 1)"], "eptail": ["eptail_h(param_2 + 1)", "param_2 + 1"], "eptailr": ["eptailr_h(param_2 + 1)", "return 7;"], "slotrow": ["return 6;", "return 5;", "return 2;"], "hdrent": ["hdrent_h(param_2 + 1)"], "hdrstale": ["hdrstale_h(param_2 + 1)"],
     # both taken: the second jump lands behind the fourth instruction of the first's target
@@ -3468,7 +3545,7 @@ PLAIN = {"nestown": ["+ 0x20", "+ 0x17"], "hdrsure": ["+ 0x25", "+ 0x1c"], "swmv
          "swtwo": ["switch(", "0x28"], "farlink": ["farlink_h(param_1 + 0x2d)", "+ 1;"], "twocall": ["(0,*param_1)", "(0,param_1[1])"],
          **{name: ["(*param_3)(param_2)", "+ 9"] for name in ("mjoin", "mjoinp", "mjoinu")},
          "mjoind": ["mjoind_h(param_2)", "+ 9"], "mjoinm": ["(*param_3)(param_2 + 1)", "+ 9"]}
-ABSENT = {"eptail": ["0x55", "param_5"], "eptailr": ["0x55", "void eptailr("], "hdrent": ["0x77"], "hdrstale": ["0x77"], "surert": ["0x3"], "lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] for name in ("lguard", "lguard0", "lafter")}, "lnewfn": ["lnewfn_h("], "cpyretp": ["return param_1 + 1;"], "a3arg": ["a3arg_h(7"], "mjoinf": ["+ 9"], "mjoinx": ["+ 9"], "mjoinj": ["+ 9"],
+ABSENT = {"relloop": ["relloop_h(param_1 + param_3)"], "eptail": ["0x55", "param_5"], "eptailr": ["0x55", "void eptailr("], "hdrent": ["0x77"], "hdrstale": ["0x77"], "surert": ["0x3"], "lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] for name in ("lguard", "lguard0", "lafter")}, "lnewfn": ["lnewfn_h("], "cpyretp": ["return param_1 + 1;"], "a3arg": ["a3arg_h(7"], "mjoinf": ["+ 9"], "mjoinx": ["+ 9"], "mjoinj": ["+ 9"],
           **{name: ["return iVar1 + 7;"] for name in ("cpyclob", "cpyclobs", "cpybdec", "cpydeep", "cpyunk", "cpytwo")}}
 # Labels declared as functions too, as a symbol table or a seed list would, and what the C of the
 # function at a label must hold.
