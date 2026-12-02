@@ -948,6 +948,69 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			return returns;
 		}
 
+		private final Map<Address, Boolean> keepsEntryLink = new HashMap<>();
+		private long keepsEntryLinkStamp = -1;
+
+		/**
+		 * The code at {@code target} goes where B3 pointed when it was entered: no instruction it can
+		 * run writes B3 or calls, and every way out of it is a branch through B3 (SPRUFE8B 4.2.6 B).
+		 * Followed over every instruction a transfer in it may reach, nests included: each transfer's
+		 * target, and the code behind it up to the end of the window of one that always goes. Entered
+		 * with an address of the function that jumps to it in B3, such code is a callee that returns
+		 * there, whether or not anything made it a function (issue #164). False when not shown.
+		 */
+		boolean keepsEntryLink(Address target) {
+			long stamp = program.getModificationNumber();
+			if (stamp != keepsEntryLinkStamp) { keepsEntryLink.clear(); keepsEntryLinkStamp = stamp; }
+			Boolean known = keepsEntryLink.get(target);
+			if (known == null) keepsEntryLink.put(target, known = keepsEntryLinkNow(target));
+			return known;
+		}
+
+		private boolean keepsEntryLinkNow(Address target) {
+			Register b3 = program.getRegister("B3");
+			java.util.Deque<Address> work = new java.util.ArrayDeque<>(List.of(target));
+			Set<Address> seen = new HashSet<>();
+			boolean returns = false;
+			// ponytail: a bound on the walk; code larger than this is taken as not followed.
+			int budget = 64 * MAX_WINDOW;
+			while (!work.isEmpty()) {
+				Instruction insn = decode(work.pop());
+				Address until = null;
+				while (true) {
+					if (insn == null || budget-- < 0) return false;
+					if (!seen.add(insn.getMinAddress())) break;
+					Register load = loadDestination(insn);
+					if (load != null && overlaps(load, b3) || issueWrites(insn).stream().anyMatch(r -> overlaps(r, b3))) return false;
+					if (baseName(insn).startsWith("CALLP")) return false;
+					if (transfer(insn)) {
+						Instruction at = listing.getInstructionAt(insn.getMinAddress());
+						if (at != null && C6000PacketStagingAnalyzer.flow(at).isCall()) return false;
+						boolean counted = baseName(insn).startsWith("BDEC") || baseName(insn).startsWith("BPOS");
+						Register through = counted ? null : insn.getRegister(0);
+						if (through != null) {
+							if (!b3.equals(through)) return false;
+							returns = true;
+						}
+						else {
+							Address[] flows = C6000PacketStagingAnalyzer.hardware(insn).getDefaultFlows();
+							if (flows.length != 1) return false;
+							work.push(flows[0]);
+						}
+						if (predicate(insn) == null && !counted) {
+							List<Instruction> window = window(insn);
+							if (window == null) return false;
+							Address end = window.isEmpty() ? insn.getMinAddress() : window.get(window.size() - 1).getMinAddress();
+							if (until == null || end.compareTo(until) > 0) until = end;
+						}
+					}
+					if (until != null && insn.getMinAddress().compareTo(until) >= 0) break;
+					insn = next(insn);
+				}
+			}
+			return returns;
+		}
+
 		/**
 		 * The code at {@code target}, called with its link in {@code link}, never comes back through
 		 * it: every way through it ends in a branch through another register, {@code link} is not
@@ -1745,8 +1808,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 						// holds an address in this function, set at any time before, that is where it
 						// comes back: a call, though no link was written for it (issues #105, #106).
 						long[] old = ret3.get(b3);
-						if ((!call || latched) && linked == null && old != null && target != null && Boolean.FALSE.equals(localTarget(transfer)) &&
-							program.getFunctionManager().getFunctionAt(target) != null) {
+						// So does code that is no function yet, where it is shown to leave through B3 as
+						// it found it (issue #164).
+						if ((!call || latched) && linked == null && old != null && target != null &&
+							(Boolean.FALSE.equals(localTarget(transfer)) && program.getFunctionManager().getFunctionAt(target) != null ||
+								program.getFunctionManager().getFunctionAt(target) == null && keepsEntryLink(target))) {
 							Address to = transfer.getMinAddress().getNewAddress(old[0] & 0xffffffffL);
 							Function mine = program.getFunctionManager().getFunctionContaining(transfer.getMinAddress());
 							// In this function, or in code no function owns yet: lifted as a tail call, the

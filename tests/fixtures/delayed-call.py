@@ -22,7 +22,7 @@ Only the far arm is a call:
 
   1060  MVK.S2  0x1074,B3        106c  [A1]B.S1  0x1100      (call)
   1064  MVKH.S2 0x0,B3           1070  NOP     5
-  1068  [!A1]B.S1 0x1080 (jump)  1074  B.S2 B3 ; ...  1080  B.S2 B3
+  1068  [!A1]B.S1 0x1080 (jump)  1074  B.S2 B3 ; ...  1080  LDW *++B15[2],B3 ; NOP 4 ; B.S2 B3
 
 B3 set in a jump's delay slots is the next call's (10b8); 10a0 stays a jump:
 
@@ -304,7 +304,8 @@ PARTNER_FAR = {
     0x1918: (mvk(0x22, 5) & ~2) | PAR, 0x191C: mvk(0x33, 6),
     0x1920: mvk_l1(5, 8),
     0x1924: NOT_A1 | b_s1(0x1924, 0x1940), 0x1928: nop(5),
-    0x192C: B_B3, 0x1930: nop(5), 0x1940: B_B3, 0x1944: nop(5),
+    # The jump arm's block restores B3 before it returns (see 0x1080).
+    0x192C: B_B3, 0x1930: nop(5), 0x1940: 0x01BC52E6, 0x1944: nop(4), 0x1948: B_B3, 0x194C: nop(5),
 }
 
 # Where the targets lie decides which arm is the call: the helper at 19c0, a function of
@@ -470,8 +471,12 @@ WORDS = {
     0x1070: nop(5),
     0x1074: B_B3,
     0x1078: nop(5),
-    0x1080: B_B3,
-    0x1084: nop(5),
+    # The local block restores B3 before it returns, as real code whose other arm wrote a link
+    # does. A bare B B3 here would go to 0x1074, where B3 points: a callee, and a call.
+    0x1080: 0x01BC52E6,                     # LDW .D2T2 *++B15[2],B3
+    0x1084: nop(4),
+    0x1088: B_B3,
+    0x108C: nop(5),
     0x10A0: 0x80000010 | (0x10 << 7),       # [A1] B.S1 packet+0x40 (jump)
     0x10A4: mvk(0x10C0, 3),
     0x10A8: mvk(0x1100, 5),

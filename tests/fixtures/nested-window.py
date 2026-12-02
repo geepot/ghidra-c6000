@@ -2171,6 +2171,55 @@ CASES = [
   [!A1] B       .S2     B3
         NOP             5
 """),
+    # The same with nothing declaring k: it is a callee all the same, as it leaves through B3 untouched.
+    ("cbcretu", False, """{n}:
+        MVKL    .S1     {n}_cb,A4
+        MVKH    .S1     {n}_cb,A4
+        B       .S2     B3
+        NOP             5
+{n}_cb:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .S2     B4,B0
+        MVKL    .S2     {n}_ret,B3
+        MVKH    .S2     {n}_ret,B3
+        AND     .L1     A4,1,A1
+  [!B0] ZERO    .L1     A1
+  [ B0] B       .S1     {n}_y
+  [!B0] B       .S1     {n}_k
+  [ A1] B       .S1     {n}_z
+        NOP
+        NOP
+        NOP
+        NOP
+{n}_ret:
+        ADDK    .S1     16,A4
+        AND     .L1     A4,4,A1
+  [ A1] B       .S1     {n}_z
+        NOP             3
+{n}_y:
+        ADDK    .S1     100,A4
+        NOP
+        ADD     .L1     A4,1,A4
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+{n}_z:
+        ADDK    .S1     49,A4
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+{n}_k:
+        B       .S1     {n}_k2
+||      AND     .L1     A4,8,A1
+        ADD     .L1     A4,A4,A4
+        NOP             3
+  [ A1] B       .S2     B3
+{n}_k2:
+  [!A1] B       .S2     B3
+        NOP             5
+"""),
     ("cbcret0", False, """{n}:
         MVKL    .S1     {n}_cb,A4
         MVKH    .S1     {n}_cb,A4
@@ -2973,7 +3022,7 @@ ABSENT = {"lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] f
 NAMED = {"splitpast": ["lead", "ret"], "splitfirst": ["lead", "ret"]}
 DECODE = {"splitpast": ["lead"], "splitfirst": ["lead"], "splitdead": ["lead"], "splitlive": ["lead"]}
 DECLARE = {"cbljmp0": ["cb"], "cbcret": ["k"], "cbcret0": ["cb", "k"], "jtn": ["f2"], "splitslot": ["g"], "splitvia": ["g"], "splitdeep": ["g"], "splitpast": ["g"], "splitfirst": ["g"], "splitdead": ["g"], "splitlive": ["g"], "lk3gc": ["g"], "lk3g0": ["g"], "armsame": ["g"], "lnkclob": ["g"], "lnkkept": ["g"], "cpylt": ["g"], "cpyltu": ["g"], "c2split": ["test", "exit"], "twocall": ["callee"], "cpyti": ["g"], "cpyclob": ["g"], "cpyclobs": ["g"], "cpybdec": ["g"], "cpydeep": ["g", "g2"], "cpytwo": ["g"]}
-PLAIN_AT = {"cbljmp0": ("cb", ["param_2 + 7"]), "cbcret0": ("cb", ["+ 0x10"]), "cbljmp": ("cb", ["param_2 + 7"]), "cbcret": ("cb", ["+ 0x10"]), "c2split": ("test", ["c2split_h(param_1 + 7"]), "cbraw": ("cb", ["param_2 - param_1"]), "cbd": ("cb", ["+ 0x1f", "+ 0xf"])}
+PLAIN_AT = {"cbcretu": ("cb", ["+ 0x10"]), "cbljmp0": ("cb", ["param_2 + 7"]), "cbcret0": ("cb", ["+ 0x10"]), "cbljmp": ("cb", ["param_2 + 7"]), "cbcret": ("cb", ["+ 0x10"]), "c2split": ("test", ["c2split_h(param_1 + 7"]), "cbraw": ("cb", ["param_2 - param_1"]), "cbd": ("cb", ["+ 0x1f", "+ 0xf"])}
 # Cases that are warned or lifted depending on the decompiler, and what their C holds when lifted.
 EITHER = {"entmany": ["0x101", "+ 0xae", "+ 0x50"], "samepred": ["+ 0xf) * 2", "param_2 + 1"]}
 LINK = re.compile(r"(MVK[LH]\s+\.S[12]\s+|\.word\s+|\*\+B14[(\[])([a-z]\w+)")

@@ -4,6 +4,10 @@
 
 ### Changed
 
+* A late-result `C6000 Same-Packet Hazard` warning says why the write could not be held back:
+  another write to the register, control coming in (and where), or a transfer landing between
+  the two (and which).
+
 * `tools/verify.py --jobs 2` gives each endian run its own temp directory. Each Ghidra
   launch resets its user temp directory to owner-only permissions in steps that briefly
   deny the owner too, so the run sharing it could fail to create a temp file (`IOException:
@@ -182,6 +186,11 @@
   are skipped (issue #71).
 
 ### Fixed
+
+* A jump that lands with an address of its own function in B3, at code that is no function
+  yet, is a call that returns there when that code is shown to leave only through B3 as it
+  found it, nests in it included. Before, it was a jump, and the callee's `B B3` the
+  function's return (follow-up to issue #164).
 
 * A branch has landed in the cycle after its delay slots, and is no longer taken into a nest
   that starts there: a switch's `B B4` was latched with the next function's nest, and the
