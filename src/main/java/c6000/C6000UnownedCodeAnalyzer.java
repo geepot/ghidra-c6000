@@ -146,7 +146,7 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 		for (ghidra.program.model.listing.Function function : functions.getFunctions(true)) {
 			monitor.checkCancelled();
 			if (function.isThunk() || function.isExternal()) continue;
-			var reached = C6000NestedLiftAnalyzer.reach(program, function);
+			var reached = C6000NestedLiftAnalyzer.fromEntry(program, function);
 			if (reached.equals(function.getBody())) continue;
 			try {
 				function.setBody(reached);

@@ -196,6 +196,14 @@
 
 ### Fixed
 
+* A function's body is fitted to what it runs from its entry. A body Ghidra computed follows
+  the listing's fall-through out of a return's last delay slot, through padding, into the next
+  routine where that was no function yet, and a far jump through a register; fitted from the
+  entry, such code is left to be a function of its own. The flows followed are fall-throughs,
+  displacement jumps, the jumps of the p-code (a latched landing may have no reference) and a
+  switch's cases; the code behind a register jump nothing has resolved stays where the body
+  had it.
+
 * `C6000 Jump Tables` follows an index copied by `OR 0,src,dst`, which is how a move is encoded
   and listed: a switch whose index is copied between its compare and its use is recovered, and
   its cases are no longer made functions from the table's words.

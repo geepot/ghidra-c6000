@@ -161,14 +161,46 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		return branch != null && !branch.getFlowType().hasFallthrough();
 	}
 
+	/** Code {@code function} may take: no function's, or with {@code own} what its body already holds. */
+	private static boolean owned(Function holder, Function function, boolean own) {
+		return holder == null || own && holder.equals(function);
+	}
+
 	static ghidra.program.model.address.AddressSetView reach(Program program, Function function) {
+		return reach(program, function, false);
+	}
+
+	/**
+	 * The code the function runs from its entry alone: what {@link #reach} follows, starting at the
+	 * entry and not at a body. A body Ghidra computed follows the listing's fall-through out of a
+	 * return's last delay slot, through padding, into the next function where that was no function
+	 * yet, and a far jump through a register into another routine; this does not.
+	 */
+	static ghidra.program.model.address.AddressSetView fromEntry(Program program, Function function) {
+		return reach(program, function, true);
+	}
+
+	private static ghidra.program.model.address.AddressSetView reach(Program program, Function function, boolean entryOnly) {
 		var functions = program.getFunctionManager();
 		var listing = program.getListing();
-		ghidra.program.model.address.AddressSet set = new ghidra.program.model.address.AddressSet(function.getBody());
+		ghidra.program.model.address.AddressSet set = new ghidra.program.model.address.AddressSet();
 		java.util.Deque<Instruction> work = new java.util.ArrayDeque<>();
-		for (Instruction insn : listing.getInstructions(function.getBody(), true)) work.add(insn);
-		// ponytail: a bound on the code taken in beyond the body.
-		for (int budget = 4096; !work.isEmpty() && budget > 0;) {
+		if (entryOnly) {
+			Instruction entry = listing.getInstructionAt(function.getEntryPoint());
+			if (entry == null) return function.getBody();
+			for (Instruction insn = entry; insn != null; ) {
+				set.add(insn.getMinAddress(), insn.getMaxAddress());
+				work.add(insn);
+				Instruction slot = listing.getInstructionAfter(insn.getMaxAddress());
+				insn = slot != null && slot.isInDelaySlot() && slot.getMinAddress().equals(insn.getMaxAddress().next()) ? slot : null;
+			}
+		}
+		else {
+			set.add(function.getBody());
+			for (Instruction insn : listing.getInstructions(function.getBody(), true)) work.add(insn);
+		}
+		// ponytail: a bound on the code followed.
+		for (int budget = entryOnly ? 65536 : 4096; !work.isEmpty() && budget > 0;) {
 			Instruction insn = work.pop();
 			List<Address> next = new ArrayList<>();
 			// The listing gives a window's last delay slot a fall-through whatever its branch does:
@@ -177,6 +209,21 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			List<Address> jumps = new ArrayList<>();
 			for (Reference ref : insn.getReferencesFrom())
 				if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isCall()) jumps.add(ref.getToAddress());
+			// And where its p-code jumps: an instruction a latched branch lands behind may have no
+			// reference for that flow.
+			if (entryOnly) for (var op : insn.getPcode()) {
+				int code = op.getOpcode();
+				if ((code == ghidra.program.model.pcode.PcodeOp.BRANCH || code == ghidra.program.model.pcode.PcodeOp.CBRANCH) &&
+					op.getInput(0).isAddress() && !jumps.contains(op.getInput(0).getAddress())) jumps.add(op.getInput(0).getAddress());
+			}
+			// A jump through a register that nothing has resolved goes somewhere in this function
+			// as far as anyone knows (a local label held in a register): the code behind it that
+			// the body had stays, since no flow can show how it is reached.
+			if (entryOnly && jumps.isEmpty() && insn.getFlowType().isJump() && insn.getFlowType().isComputed() && !insn.getFlowType().isTerminal()) {
+				Instruction after = listing.getInstructionAfter(insn.getMaxAddress());
+				while (after != null && after.isInDelaySlot()) after = listing.getInstructionAfter(after.getMaxAddress());
+				if (after != null && function.getBody().contains(after.getMinAddress())) next.add(after.getMinAddress());
+			}
 			// A branch through a register with one known target is a far jump: to a function, as a
 			// trampoline's is, not to more of this one. A switch's has several.
 			boolean far = jumps.size() == 1 && insn.getFlowType().isComputed();
@@ -187,12 +234,14 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 					Function from = ref.getReferenceType().isFlow() ? functions.getFunctionContaining(ref.getFromAddress()) : null;
 					shared |= from != null && !from.equals(function);
 				}
-				if (!shared) next.add(at);
+				// A latched branch that lands here may leave others in flight, which land in the
+				// code it goes to: that code runs as part of this function whoever else jumps there.
+				if (!shared || C6000PacketStagingAnalyzer.landing(insn)) next.add(at);
 			}
 			for (Address at : next) {
 				Instruction to = listing.getInstructionAt(at);
 				// With its delay slots, which the listing reaches from no flow.
-				while (to != null && !set.contains(to.getMinAddress()) && functions.getFunctionContaining(to.getMinAddress()) == null) {
+				while (to != null && !set.contains(to.getMinAddress()) && owned(functions.getFunctionContaining(to.getMinAddress()), function, entryOnly)) {
 					set.add(to.getMinAddress(), to.getMaxAddress());
 					work.add(to);
 					budget--;
