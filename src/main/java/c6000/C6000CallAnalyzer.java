@@ -686,7 +686,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					// The first instruction no run has issued, with a transfer still to come; and a
 					// label a jump comes in at, which is entered without what was in flight before it.
 					// A jump from inside the stretch is one of its own branches landing, which the runs have.
-					boolean label = false;
+					// A function's entry is one too, where its callers come in.
+					boolean label = i > 0 && externalEntry(stretch.get(i));
 					if (i > 0) for (Reference ref : program.getReferenceManager().getReferencesTo(stretch.get(i).getMinAddress()))
 						label |= ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough() &&
 							(ref.getFromAddress().compareTo(first.getMinAddress()) < 0 || ref.getFromAddress().compareTo(stretch.get(stretch.size() - 1).getMaxAddress()) > 0);

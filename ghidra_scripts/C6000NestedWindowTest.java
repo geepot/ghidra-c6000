@@ -80,7 +80,14 @@ public class C6000NestedWindowTest extends GhidraScript {
 			// One warning per chain of nested transfers, at its first; it names the rest.
 			Set<Long> expected = new TreeSet<>();
 			for (long at : item.warn) expected.add(at);
-			if (!expected.isEmpty()) expected = new TreeSet<>(Set.of(((TreeSet<Long>) expected).first()));
+			// A function declared inside a chain has its own, at its first transfer there.
+			Set<Long> firsts = new TreeSet<>();
+			Set<Object> owners = new java.util.HashSet<>();
+			for (long at : expected) {
+				Object owner = getFunctionContaining(toAddr(at));
+				if (owners.add(owner == null ? "none" : owner)) firsts.add(at);
+			}
+			expected = firsts;
 			if (!found.equals(expected))
 				throw new AssertionError(item.name + ": warnings at " + hex(found) + ", want " + hex(expected));
 			for (long at : item.warn) {

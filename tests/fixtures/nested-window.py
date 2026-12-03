@@ -3678,6 +3678,44 @@ CASES = [
         ADD     .L1     A4,1,A4
         NOP             4
 """),
+    # A function, cb, declared between a jump and a call on the same predicate. Entered at the start,
+    # the jump lands first and the call lands in its target code, behind the link that code writes.
+    # Entered at cb, only the call is in flight, and nothing from cb to its landing writes B3: the
+    # callee returns to cb's caller (SPRUFE8B 3.12 B (Table 3-19), 4.2.6; SPRAB89B 3.1.1). A plan that
+    # has the call come back to the code behind its window runs cb wrong, so cb must be run too, and
+    # the nest is warned.
+    ("fnmid", True, """{n}:
+        NOP
+{n}_in1:
+  [ A0] B       .S1     {n}_fw
+{n}_cb:
+        NOP
+{n}_in2:
+  [ A0] B       .S1     {n}_h
+        NOP             2
+        NOP             3
+        ADDK    .S1     2,A4
+        ADDK    .S1     5,A4
+  [!A0] ADDKPC  .S2     {n}_nx,B3,0
+  [ A0] B       .S1     {n}_nx
+  [!A0] B       .S1     {n}_ny
+        NOP             5
+{n}_nx:
+        ADDK    .S1     16,A4
+        B       .S2X    A7
+        NOP             5
+{n}_fw:
+        ADDK    .S1     5,A4
+        ADDKPC  .S2     {n}_nx,B3,1
+        NOP             1
+        ADDK    .S1     64,A4
+        B       .S2X    A7
+        NOP             5
+{n}_ny:
+        ADDK    .S1     33,A4
+        B       .S2X    A7
+        NOP             5
+"""),
 ]
 # Known-bads that native lifting now gets right by latching their branches (issue #73). What
 # their C must contain:
@@ -3769,7 +3807,7 @@ ABSENT = {"twostub": ["0x32"], "comp": ["unaff_retaddr"], "zra": ["+ 0x60"], "zt
 # Labels that code holds the address of before the first check.
 NAMED = {"nestown": [], "hdrsure": [], "splitpast": ["lead", "ret"], "splitfirst": ["lead", "ret"]}
 DECODE = {"nestown": ["rest"], "hdrsure": ["win"], "splitpast": ["lead"], "splitfirst": ["lead"], "splitdead": ["lead"], "splitlive": ["lead"]}
-DECLARE = {"tworet": ["next"], "surecb": ["cb"], "surecbj": ["cb"], "surert": ["other"], "cbljmp0": ["cb"], "cbcret": ["k"], "cbcret0": ["cb", "k"], "jtn": ["f2"], "splitslot": ["g"], "splitvia": ["g"], "splitdeep": ["g"], "splitpast": ["g"], "splitfirst": ["g"], "splitdead": ["g"], "splitlive": ["g"], "lk3gc": ["g"], "lk3g0": ["g"], "armsame": ["g"], "lnkclob": ["g"], "lnkkept": ["g"], "cpylt": ["g"], "cpyltu": ["g"], "c2split": ["test", "exit"], "twocall": ["callee"], "cpyti": ["g"], "cpyclob": ["g"], "cpyclobs": ["g"], "cpybdec": ["g"], "cpydeep": ["g", "g2"], "cpytwo": ["g"], "eptail": ["p", "g"]}
+DECLARE = {"fnmid": ["cb"], "tworet": ["next"], "surecb": ["cb"], "surecbj": ["cb"], "surert": ["other"], "cbljmp0": ["cb"], "cbcret": ["k"], "cbcret0": ["cb", "k"], "jtn": ["f2"], "splitslot": ["g"], "splitvia": ["g"], "splitdeep": ["g"], "splitpast": ["g"], "splitfirst": ["g"], "splitdead": ["g"], "splitlive": ["g"], "lk3gc": ["g"], "lk3g0": ["g"], "armsame": ["g"], "lnkclob": ["g"], "lnkkept": ["g"], "cpylt": ["g"], "cpyltu": ["g"], "c2split": ["test", "exit"], "twocall": ["callee"], "cpyti": ["g"], "cpyclob": ["g"], "cpyclobs": ["g"], "cpybdec": ["g"], "cpydeep": ["g", "g2"], "cpytwo": ["g"], "eptail": ["p", "g"]}
 PLAIN_AT = {"surecb": ("cb", ["+ 0x10"]), "surecbj": ("cb", ["+ 0x10", "+ 9"]), "cbcretu": ("cb", ["+ 0x10"]), "cbljmp0": ("cb", ["param_2 + 7"]), "cbcret0": ("cb", ["+ 0x10"]), "cbljmp": ("cb", ["param_2 + 7"]), "cbcret": ("cb", ["+ 0x10"]), "c2split": ("test", ["c2split_h(param_1 + 7"]), "cbraw": ("cb", ["param_2 - param_1"]), "cbd": ("cb", ["+ 0x1f", "+ 0xf"])}
 # Cases that are warned or lifted depending on the decompiler, and what their C holds when lifted.
 EITHER = {"entmany": ["0x101", "+ 0xae", "+ 0x50"], "samepred": ["+ 0xf) * 2", "param_2 + 1"]}
