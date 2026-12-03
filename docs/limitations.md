@@ -137,10 +137,13 @@ their start-up values and the addresses among them can be read. Nothing in a raw
 the tables, so they are taken only where everything fits: every record decodes under one
 format per handler index and ends where the next load image or a table begins, the handlers
 are code, and the variables lie on word boundaries outside the tables' own section. Tables
-that fail any of that are left alone, with no note; the older COFF `.cinit` record format and
-`.binit` copy tables are not read. Variables are written into new memory where the image has
-none at their run address, and over zeros; memory that already holds other bytes is left as
-it is.
+that fail any of that are left alone, with no note. The COFF form is read too (`cinit`:
+records of a size, an address and that many bytes on eight-byte boundaries, ended by a zero
+size), where at least four records chain exactly to that end with zero padding between them
+and the variables lie apart from each other and from the list. `.binit` copy tables are not
+read. Variables are written into new memory where the image has none at their run address,
+into a block of their own split out of memory that is there but not initialised, and over
+zeros; memory that already holds other bytes is left as it is.
 
 Native lifting latches branches issued in each other's delay windows where that is what
 the hardware runs on every path (`C6000 Nested Branch Lifting`): each such branch records

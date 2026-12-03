@@ -19,6 +19,8 @@ public class C6000AutoInitTest extends GhidraScript {
 		label("__TI_CINIT_Limit", 0x11e4L);
 		if (!getSymbols("cinit_load_00003000", null).isEmpty() || currentProgram.getMemory().contains(toAddr(0x3000L)))
 			bad.append(" the decoy record was applied;");
+		if (!getSymbols("cinit_load_00003100", null).isEmpty() || currentProgram.getMemory().contains(toAddr(0x3100L)))
+			bad.append(" the look-alike with data for handlers was applied;");
 		// Each handler is named for the format its records decode under, and is a function.
 		String[] names = { "__TI_decompress_rle24", "__TI_decompress_lzss", "__TI_decompress_none", "__TI_zero_init" };
 		for (int k = 0; k < 4; k++) {

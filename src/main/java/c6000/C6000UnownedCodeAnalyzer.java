@@ -146,7 +146,11 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 		for (ghidra.program.model.listing.Function function : functions.getFunctions(true)) {
 			monitor.checkCancelled();
 			if (function.isThunk() || function.isExternal()) continue;
-			var reached = C6000NestedLiftAnalyzer.fromEntry(program, function);
+			// A function a person or a symbol table named keeps what its body holds, and only gains:
+			// someone may have set that body.
+			var named = function.getSymbol().getSource();
+			boolean kept = named == ghidra.program.model.symbol.SourceType.USER_DEFINED || named == ghidra.program.model.symbol.SourceType.IMPORTED;
+			var reached = kept ? C6000NestedLiftAnalyzer.reach(program, function) : C6000NestedLiftAnalyzer.fromEntry(program, function);
 			if (reached.equals(function.getBody())) continue;
 			try {
 				function.setBody(reached);

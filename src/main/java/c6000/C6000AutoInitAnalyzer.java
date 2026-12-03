@@ -58,7 +58,9 @@ import ghidra.util.task.TaskMonitor;
  */
 public class C6000AutoInitAnalyzer extends AbstractAnalyzer {
 	static final String CATEGORY = "C6000 Auto-Init";
-	private static final String BASE = "__TI_CINIT_Base";
+	private static final String BASE = "__TI_CINIT_Base", CINIT = "cinit";
+	// ponytail: the fewest records taken for a COFF table, and the largest one variable.
+	private static final int COFF_RECORDS = 4, COFF_SIZE = 1 << 18;
 	// ponytail: bounds on what is taken for a table and for one variable section.
 	private static final int MAX_HANDLERS = 8, MAX_RECORDS = 4096, MAX_OUTPUT = 16 << 20;
 	private static final String[] FORMATS = { "rle24", "rle", "lzss", "none", "zero_init" };
@@ -102,7 +104,7 @@ public class C6000AutoInitAnalyzer extends AbstractAnalyzer {
 	@Override
 	public boolean added(Program program, AddressSetView set, TaskMonitor monitor, MessageLog log)
 			throws CancelledException {
-		if (!program.getSymbolTable().getGlobalSymbols(BASE).isEmpty()) return true;
+		if (!program.getSymbolTable().getGlobalSymbols(BASE).isEmpty() || !program.getSymbolTable().getGlobalSymbols(CINIT).isEmpty()) return true;
 		Memory memory = program.getMemory();
 		for (MemoryBlock block : memory.getBlocks()) {
 			monitor.checkCancelled();
@@ -117,12 +119,15 @@ public class C6000AutoInitAnalyzer extends AbstractAnalyzer {
 			}
 			Image image = new Image(bytes, block.getStart().getOffset(), memory.isBigEndian());
 			Table table = find(program, image, monitor);
-			if (table == null) continue;
+			List<long[]> coff = table != null ? null : coff(image, monitor);
+			if (table == null && coff == null) continue;
 			try {
-				apply(program, block.getStart(), image, table, log);
+				if (table != null) apply(program, block.getStart(), image, table, log);
+				else applyCoff(program, block.getStart(), image, coff);
 			}
 			catch (Exception e) {
-				log.appendMsg(getName(), "found the tables at " + Long.toHexString(table.records()) + " but could not apply them: " + e.getMessage());
+				log.appendMsg(getName(), "found the tables at " + Long.toHexString(table != null ? table.records() : coff.get(0)[0]) +
+					" but could not apply them: " + e.getMessage());
 			}
 			return true;
 		}
@@ -333,6 +338,70 @@ public class C6000AutoInitAnalyzer extends AbstractAnalyzer {
 		return new Decoded(java.util.Arrays.copyOf(out.bytes, out.size), i);
 	}
 
+	/**
+	 * The COFF form of the tables (SPRU186, "Initialization tables"; the cinit section of a
+	 * COFF-ABI program): records of a size in bytes, the variable's address and that many bytes of
+	 * its initial value, each record starting on an eight-byte boundary, the list ended by a
+	 * record of size zero. Taken where at least {@value #COFF_RECORDS} records chain exactly to
+	 * that end, the padding between them is zero, and the variables lie apart from each other and
+	 * from the list. Each entry is { record address, size, variable address }; null when there
+	 * is none.
+	 */
+	private static List<long[]> coff(Image image, TaskMonitor monitor) throws CancelledException {
+		long end = image.base() + image.bytes().length;
+		for (long start = (image.base() + 7) & ~7L; start + 12 <= end; start += 8) {
+			monitor.checkCancelled();
+			List<long[]> records = new ArrayList<>();
+			long at = start;
+			boolean ended = false;
+			while (at + 4 <= end && records.size() <= MAX_RECORDS) {
+				long size = image.word(at);
+				if (size == 0) { ended = true; break; }
+				if (at + 8 > end || size > COFF_SIZE) break;
+				long address = image.word(at + 4), next = (at + 8 + size + 7) & ~7L;
+				if (address < 0x1000 || address + size > 0x100000000L || next > end) break;
+				boolean padded = true;
+				for (long pad = at + 8 + size; pad < next && padded; pad++) padded = image.bytes()[(int) (pad - image.base())] == 0;
+				if (!padded) break;
+				records.add(new long[] { at, size, address });
+				at = next;
+			}
+			if (!ended || records.size() < COFF_RECORDS) continue;
+			boolean apart = true;
+			for (int i = 0; i < records.size() && apart; i++) {
+				long[] a = records.get(i);
+				apart = !(a[2] < at + 4 && start < a[2] + a[1]);
+				for (int j = 0; j < i && apart; j++) apart = !(a[2] < records.get(j)[2] + records.get(j)[1] && records.get(j)[2] < a[2] + a[1]);
+			}
+			if (apart) return records;
+		}
+		return null;
+	}
+
+	private void applyCoff(Program program, Address blockStart, Image image, List<long[]> records) throws Exception {
+		Memory memory = program.getMemory();
+		var space = blockStart.getAddressSpace();
+		program.getSymbolTable().createLabel(space.getAddress(records.get(0)[0]), CINIT, SourceType.ANALYSIS);
+		int applied = 0, kept = 0;
+		long bytes = 0;
+		for (long[] record : records) {
+			Address at = space.getAddress(record[0]), to = space.getAddress(record[2]);
+			DataUtilities.createData(program, at, ghidra.program.model.data.DWordDataType.dataType, -1, DataUtilities.ClearDataMode.CLEAR_ALL_CONFLICT_DATA);
+			pointer(program, at.add(4));
+			// The values are plain bytes where they lie, so the words among them stay readable there too.
+			byte[] value = java.util.Arrays.copyOfRange(image.bytes(), (int) (record[0] + 8 - image.base()), (int) (record[0] + 8 + record[1] - image.base()));
+			if (write(program, memory, to, value, "COFF")) {
+				applied++;
+				bytes += value.length;
+			}
+			else kept++;
+		}
+		program.getBookmarkManager().setBookmark(space.getAddress(records.get(0)[0]), BookmarkType.INFO, CATEGORY,
+			"TI auto-initialisation (COFF cinit): " + records.size() + " record(s), " + applied + " applied (" + bytes + " bytes of initial values)" +
+			(kept > 0 ? ", " + kept + " left as they were: their run addresses hold other bytes already" : ""));
+		Msg.info(this, getName() + "> applied " + applied + " of " + records.size() + " COFF record(s) from " + space.getAddress(records.get(0)[0]));
+	}
+
 	private void apply(Program program, Address blockStart, Image image, Table table, MessageLog log) throws Exception {
 		Memory memory = program.getMemory();
 		var space = blockStart.getAddressSpace();
@@ -401,8 +470,18 @@ public class C6000AutoInitAnalyzer extends AbstractAnalyzer {
 		}
 		else if (!present.equals(range)) return false;
 		else {
-			for (MemoryBlock block : memory.getBlocks())
-				if (!block.isInitialized() && range.intersects(block.getStart(), block.getEnd())) memory.convertToInitialized(block, (byte) 0);
+			// Memory that is there but not initialised: only the variable's own bytes become so, in
+			// a block of their own; the rest of the block stays as it is.
+			MemoryBlock held = memory.getBlock(to);
+			if (held != null && !held.isInitialized()) {
+				if (!held.contains(last)) return false;
+				if (to.compareTo(held.getStart()) > 0) memory.split(held, to);
+				held = memory.getBlock(to);
+				if (last.compareTo(held.getEnd()) < 0) memory.split(held, last.next());
+				held = memory.getBlock(to);
+				memory.convertToInitialized(held, (byte) 0);
+				held.setName("cinit_" + to);
+			}
 			byte[] now = new byte[bytes.length];
 			memory.getBytes(to, now);
 			if (java.util.Arrays.equals(now, bytes)) return true;

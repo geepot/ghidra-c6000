@@ -12,6 +12,10 @@ diagrams of SPRUFE8B (B, NOP); no compiler output.
                one-record copy table at 1130. Known-bad: its load image ends 24 bytes
                before the next thing, so no format fits and the tables are not taken.
 
+  1140 look-alike  a load image that fits (ends at 1148), a table of two addresses at 1148 and
+               a one-record copy table at 1150. Known-bad: the addresses are of words that are
+               no instruction (13e0), so they are no handlers and the tables are not taken.
+
   1180 A  index 0, run-length  -> 1300 (zeros in the image): the word 10a0, 0x55 twenty times, 1 2 3
   1190 B  index 1, LZSS        -> 2000 (no memory there):    "abcabcabcabcXYZ"
   119c C  index 2, copy        -> 2040:                      the word 10c0, 10 11 12 13
@@ -44,6 +48,11 @@ def main():
     put(0x1100, bytes([0, 0xAA, 0x11, 0x22, 0xAA, 0, 0, 0]))
     put(0x1120, word(0x1020) + word(0x1040))
     put(0x1130, word(0x1100) + word(0x3000))
+    # The look-alike: a load image that ends at its handler table, and handlers that are no code.
+    put(0x1140, bytes([0, 0xAA, 0x11, 0x22, 0xAA, 0, 0, 0]))
+    put(0x1148, word(0x13E0) + word(0x13E4))
+    put(0x1150, word(0x1140) + word(0x3100))
+    put(0x13E0, word(0xFFFFFFFE) + word(0xFFFFFFFE))
     # A: delimiter aa; aa 14 55 is twenty 55s; aa 00 00 00 ends.
     put(0x1180, bytes([0, 0xAA]) + word(0x10A0) + bytes([0xAA, 20, 0x55, 1, 2, 3, 0xAA, 0, 0, 0]))
     # B: flags 77 = a b c, copy, X Y Z, end; 00 26 is nine bytes from three back; ff f0 ends.

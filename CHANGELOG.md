@@ -118,6 +118,10 @@
   `C6000 Code Pointers` then reads the addresses among them. On a cl6x-compiled test image the
   seven `HOST*` functions of the run-time library's device table, which only its packed
   `.fardata` names, are found. See docs/limitations.md for what is taken and what is left.
+* `C6000 Auto-Init Tables` also reads the COFF form (`cinit`: size, address and bytes per
+  record, a zero size last), and gives a variable in memory that is not initialised a block
+  of its own, split out of the block that holds it, where it used to make the whole block
+  initialised.
 
 * `B IRP` and `B NRP` are returns in ordinary exact schedules, through the control
   register read when the branch issues. Interrupt and exception handlers were refused
@@ -195,6 +199,10 @@
   are skipped (issue #71).
 
 ### Fixed
+
+* A named function's body only gains code when bodies are fitted; a function nothing named is
+  fitted to what it runs from its entry. A body is not cut down while code it jumps to is still
+  undecoded.
 
 * A function's body is fitted to what it runs from its entry. A body Ghidra computed follows
   the listing's fall-through out of a return's last delay slot, through padding, into the next

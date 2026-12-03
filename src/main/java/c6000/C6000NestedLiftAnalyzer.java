@@ -199,6 +199,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			set.add(function.getBody());
 			for (Instruction insn : listing.getInstructions(function.getBody(), true)) work.add(insn);
 		}
+		boolean undecoded = false;
 		// ponytail: a bound on the code followed.
 		for (int budget = entryOnly ? 65536 : 4096; !work.isEmpty() && budget > 0;) {
 			Instruction insn = work.pop();
@@ -240,6 +241,8 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			}
 			for (Address at : next) {
 				Instruction to = listing.getInstructionAt(at);
+				// Code the function goes to that nothing has decoded yet: what it runs is not known.
+				undecoded |= to == null && listing.getDefinedDataContaining(at) == null && program.getMemory().contains(at);
 				// With its delay slots, which the listing reaches from no flow.
 				while (to != null && !set.contains(to.getMinAddress()) && owned(functions.getFunctionContaining(to.getMinAddress()), function, entryOnly)) {
 					set.add(to.getMinAddress(), to.getMaxAddress());
@@ -250,6 +253,8 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 				}
 			}
 		}
+		// Then the body it has is not cut down to the part that could be followed.
+		if (entryOnly && undecoded) set.add(function.getBody());
 		return set;
 	}
 
