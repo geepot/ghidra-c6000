@@ -175,13 +175,15 @@ not occur. A landing no run makes stays, for code that comes in late; where the 
 every landing does not run what the hardware runs, a call's landing that only code
 entered late would take is left out, and the stretch gets a `C6000 Late Entry` note.
 The note's plan was compared with the hardware from every way in the analysis knows: the
-stretch's first instruction, each label a jump from elsewhere reaches, and each function entry
-in it. Code that comes in at another address in the stretch, one nothing names (an unresolved
+stretch's first instruction, each label a jump from outside the stretch reaches, and each
+function entry, entry point and address referenced as data (one code holds a pointer to) in
+it. Code that comes in at another address in the stretch, one nothing names (an unresolved
 computed jump, a caller the analysis has not seen), may lose the left-out call in its C. If you
 know of such a way in, declare a function there before analysis, as a symbol table or a seed
 list does: the stretch is then compared from there too, and where the plan does not hold for
-it the nest is warned instead of latched (`nested-window` case `fnmid`). A function made there
-after analysis is not compared: the stretch stays latched as it was.
+it the nest is warned instead of latched (`nested-window` case `fnmid`). A stretch already
+latched is not planned again: a function made in it after analysis, though the analyzer runs
+again on it, leaves the stretch latched as it was.
 
 Native delay recovery remains conservative for nested transfers and BDEC/BPOS.
 Native lifting cannot place a
