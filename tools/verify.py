@@ -54,6 +54,8 @@ CORE = [
     case("entry-call", "EntryCall", "C6000_ENTRY_CALL_OK", None, analysis=True),
     case("auto-init", "AutoInit", "C6000_AUTO_INIT_OK", None, analysis=True),
     case("auto-init-coff", "AutoInitCoff", "C6000_AUTO_INIT_COFF_OK", None, analysis=True),
+    case("unreferenced", "Unreferenced", "C6000_UNREFERENCED_OFF_OK", None, ["off"], analysis=True),
+    case("unreferenced-on", "Unreferenced", "C6000_UNREFERENCED_ON_OK", None, ["on"], analysis=True),
     case("wide-call-window", "WideCallWindow", "C6000_WIDE_CALL_WINDOW_OK", None, analysis=True),
     case("call-packet-slots", "CallPacketSlots", "C6000_CALL_PACKET_SLOTS_OK", None, analysis=True),
     case("tail-call-slots", "TailCallSlots", "C6000_TAIL_CALL_SLOTS_OK", None, analysis=True),
@@ -318,6 +320,8 @@ def main():
                     command += ["-preScript", "C6000DelayedCallTimingTest.java", "prepare", directory / "cases.json"]
                 elif fixture == "preempted-jump":
                     command += ["-preScript", "C6000PreemptedJumpTest.java", "prepare"]
+                elif fixture in ("unreferenced", "unreferenced-on"):
+                    command += ["-preScript", "C6000UnreferencedTest.java", "prepare", "on" if fixture.endswith("-on") else "off"]
                 elif fixture in ("auto-init", "auto-init-coff"):
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
                 elif fixture == "entry-call":

@@ -54,12 +54,15 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 		return C6000PacketContext.isC6000(program);
 	}
 
+	private static final java.util.Map<Program, java.util.Set<Address>> TRIED =
+		java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 	private static final java.util.Map<Program, java.util.Set<Address>> GIVEN_BACK =
 		java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
 	@Override
 	public void analysisEnded(Program program) {
 		GIVEN_BACK.remove(program);
+		TRIED.remove(program);
 	}
 
 	@Override
@@ -110,7 +113,6 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 		// Code no function owns that two functions jump to, or that a branch through a register
 		// with one known target goes to (a trampoline's far jump), is a function they tail-call:
 		// it is what the bodies below do not take in.
-		var analysis = ghidra.app.plugin.core.analysis.AutoAnalysisManager.getAnalysisManager(program);
 		int made = 0;
 		for (Instruction insn : program.getListing().getInstructions(true)) {
 			monitor.checkCancelled();
@@ -136,7 +138,10 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 			catch (ghidra.program.model.mem.MemoryAccessException e) {
 				continue;
 			}
-			if (analysis != null) { analysis.createFunction(at, false); made++; }
+			// Once per address: where no function can be made, asking again each time the analyzer
+			// runs would never end.
+			if (!TRIED.computeIfAbsent(program, p -> new java.util.HashSet<>()).add(at)) continue;
+			if (new ghidra.app.cmd.function.CreateFunctionCmd(at).applyTo(program, monitor)) made++;
 		}
 		if (made > 0) Msg.info(this, getName() + "> " + made + " function(s) that others jump to");
 		// A body is fitted to the windows its code had when it was made: give each function the
@@ -159,18 +164,31 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 				// Another function took some of it meanwhile: leave the body as it is.
 			}
 		}
+		List<Run> runs = runs(program, monitor);
+		for (Run run : runs) note(program, run.start(), run.count(), run.bytes(), run.into());
+		if (!runs.isEmpty()) Msg.info(this, getName() + "> " + runs.size() + " run(s) of code in no function");
+		return true;
+	}
+
+	/** A run of decoded code no function owns: its first real instruction, its size, and the function that falls into it, if one does. */
+	record Run(Address start, int count, long bytes, Function into) {}
+
+	/** Every run of decoded code that belongs to no function, in address order. */
+	static List<Run> runs(Program program, TaskMonitor monitor) throws CancelledException {
+		var functions = program.getFunctionManager();
+		List<Run> runs = new ArrayList<>();
 		Address start = null;
 		Function into = null;
 		Instruction last = null;
 		boolean inRun = false;
-		int count = 0, runs = 0;
+		int count = 0;
 		long bytes = 0;
 		for (Instruction insn : program.getListing().getInstructions(true)) {
 			monitor.checkCancelled();
 			boolean owned = functions.getFunctionContaining(insn.getMinAddress()) != null;
 			boolean follows = last != null && last.getMaxAddress().next().equals(insn.getMinAddress());
 			if (inRun && (owned || !follows)) {
-				if (start != null) { note(program, start, count, bytes, into); runs++; }
+				if (start != null) runs.add(new Run(start, count, bytes, into));
 				inRun = false;
 			}
 			if (!owned) {
@@ -195,9 +213,8 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 			}
 			last = insn;
 		}
-		if (inRun && start != null) { note(program, start, count, bytes, into); runs++; }
-		if (runs > 0) Msg.info(this, getName() + "> " + runs + " run(s) of code in no function");
-		return true;
+		if (inRun && start != null) runs.add(new Run(start, count, bytes, into));
+		return runs;
 	}
 
 	private static void note(Program program, Address at, int count, long bytes, Function into) {

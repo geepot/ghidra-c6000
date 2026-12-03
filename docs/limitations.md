@@ -131,6 +131,13 @@ decide.
 one, to the start of code no function owns and nothing falls into. A function named nowhere
 in the image is not found; `C6000 Unowned Code` notes decoded code that belongs to no function.
 
+`C6000 Unreferenced Functions` is a guess, and off by default: enabled, it makes a function at
+the start of each run of decoded code that no function owns and nothing falls into, tags it
+`C6000_UNREFERENCED` and bookmarks it. Against a hand-reviewed program of one firmware it made
+66 functions, 53 of which the review has; the others are dead code or pieces of functions that
+no known flow reaches. It does not decode anything: code that nothing has disassembled stays
+as it is.
+
 `C6000 Auto-Init Tables` applies the TI EABI copy tables of a raw image (`__TI_cinit_table`
 and `__TI_handler_table`: run-length, LZSS, plain copy and zero fill), so that variables hold
 their start-up values and the addresses among them can be read. Nothing in a raw image names
