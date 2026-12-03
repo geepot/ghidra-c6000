@@ -82,14 +82,23 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 			if (function.isThunk() || source == ghidra.program.model.symbol.SourceType.USER_DEFINED ||
 				source == ghidra.program.model.symbol.SourceType.IMPORTED ||
 				program.getSymbolTable().isExternalEntryPoint(function.getEntryPoint())) continue;
-			boolean called = false, switched = false;
+			boolean called = false, switched = false, returned = false;
 			for (var ref : program.getReferenceManager().getReferencesTo(function.getEntryPoint())) {
+				// An instruction a call lands behind (ADDKPC, which names the link it writes) falls
+				// through to the call's return point, and Ghidra types its address operand as the
+				// call's target: that address is where the caller goes on, not a callee.
+				Instruction from = ref.getReferenceType().isCall() && ref.getOperandIndex() >= 0 ?
+					program.getListing().getInstructionAt(ref.getFromAddress()) : null;
+				if (from != null && function.getEntryPoint().equals(from.getFallThrough()) && functions.getFunctionContaining(from.getMinAddress()) != null) {
+					returned = true;
+					continue;
+				}
 				called |= ref.getReferenceType().isCall();
 				Instruction jump = ref.getReferenceType().isJump() ? program.getListing().getInstructionAt(ref.getFromAddress()) : null;
 				var owner = jump == null ? null : functions.getFunctionContaining(jump.getMinAddress());
 				switched |= owner != null && !owner.equals(function) && jump.getFlowType().isComputed() && jump.getFlows().length > 1;
 			}
-			if (called || !switched) continue;
+			if (called || !switched && !returned) continue;
 			// Once: where it comes back, another analyzer insists (Ghidra's Shared Return Calls makes
 			// a function of a jump target that lies past another function), and the two would take
 			// turns for ever.
@@ -97,7 +106,7 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 			functions.removeFunction(function.getEntryPoint());
 			cases++;
 		}
-		if (cases > 0) Msg.info(this, getName() + "> " + cases + " function(s) at a switch's cases given back");
+		if (cases > 0) Msg.info(this, getName() + "> " + cases + " function(s) at a switch's case or a call's return point given back");
 		// Code no function owns that two functions jump to, or that a branch through a register
 		// with one known target goes to (a trampoline's far jump), is a function they tail-call:
 		// it is what the bodies below do not take in.

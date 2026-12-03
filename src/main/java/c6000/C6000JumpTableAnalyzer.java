@@ -416,6 +416,10 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 			else if (name.equals("MV") && n == 2 && insn.getRegister(0) != null) {
 				derived = linearOf(linear, insn.getRegister(0), at);
 			}
+			else if (name.equals("OR") && n == 3 && insn.getScalar(0) != null && insn.getScalar(0).getValue() == 0 && insn.getRegister(1) != null) {
+				// OR 0,src,dst is how a move is encoded and listed (SPRUFE8B 3.12 MV: "OR 0, src2, dst").
+				derived = linearOf(linear, insn.getRegister(1), at);
+			}
 			else if (name.equals("ADDK") && n == 2 && insn.getScalar(0) != null && insn.getRegister(1) != null) {
 				// ADDK adds a 16-bit constant in place (SPRUFE8B 3.12 ADDK).
 				derived = linearOf(linear, insn.getRegister(1), at).plus((short) insn.getScalar(0).getUnsignedValue());

@@ -1877,6 +1877,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 							long[] r3 = ret3.get(b3);
 							Address b3to = r3 != null ? transfer.getMinAddress().getNewAddress(r3[0] & 0xffffffffL) : null;
 							ret3.clear();
+							// On a way here that wrote no link, the callee comes back wherever B3 pointed
+							// before, which is not known: the listing's return point holds only for the ways
+							// that ran the link's write (a jump may have left the call's window before it).
+							if (linked == null && b3to == null)
+								return Run.unproven(transfer + " at " + transfer.getMinAddress() + " lands as a call on a way that set no link for it");
 							Address back = linked != null ? linked : b3to != null && listing.getInstructionAt(b3to) != null ? b3to :
 								C6000PacketStagingAnalyzer.inert(listed) ? returnPoint(listed) : listed.getFallThrough();
 							if (back == null) return new Run(trace, "does not return", null);

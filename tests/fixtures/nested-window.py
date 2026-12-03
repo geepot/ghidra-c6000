@@ -2389,6 +2389,70 @@ CASES = [
         .word   {n}_notcb2
         .word   {n}_def
 """),
+    # A switch whose index is copied between its compare and its use. The copy is listed as
+    # OR 0,src,dst (SPRUFE8B 3.12 MV), and must be followed like any move: idx 2, 3 and 4.
+    ("swmv", False, """{n}:
+        MVKL    .S2     {n}_tab,B5
+        MVKH    .S2     {n}_tab,B5
+        SUB     .L2     B4,2,B6
+        CMPLTU  .L2     2,B6,B0
+        MV      .S2     B4,B6
+        SHL     .S2     B6,2,B6
+        ADDK    .S2     -8,B6
+        ADD     .L2     B5,B6,B5
+  [ B0] B       .S1     {n}_def
+  [!B0] LDW     .D2T2   *B5,B4
+        NOP             4
+        B       .S2     B4
+        NOP             5
+{n}_notcb:
+        ADDK    .S1     0x30,A4
+        B       .S2     B3
+        NOP             5
+{n}_notcb1:
+        ADDK    .S1     0x10,A4
+        B       .S2     B3
+        NOP             5
+{n}_notcb2:
+        ADDK    .S1     0x20,A4
+        B       .S2     B3
+        NOP             5
+{n}_def:
+        ADDK    .S1     9,A4
+        B       .S2     B3
+        NOP             5
+{n}_tab:
+        .word   {n}_notcb
+        .word   {n}_notcb1
+        .word   {n}_notcb2
+"""),
+    # A register call in a jump's window lands behind the ADDKPC that writes its link. That
+    # ADDKPC names the return point, which Ghidra takes for the call's target: no function there.
+    # Known-bad, and warned: when the jump goes, the call lands in its target code with no link
+    # written, and returns to this function's caller, not to the return point the listing has.
+    ("retpt", True, """{n}:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .L1X    B6,A0
+        MV      .L2     B4,B0
+  [!A0] B       .S1     {n}_x
+        NOP             2
+{n}_in:
+        B       .S2     B0
+        NOP             4
+        ADDKPC  .S2     {n}_notcb,B3,0
+{n}_notcb:
+        ADD     .L1     A4,1,A4
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+{n}_x:
+        ADDK    .S1     0x40,A4
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+"""),
     ("plain", False, """{n}:
         STW     .D2T2   B3,*B15--[2]
         B       .S1     {n}_h
@@ -3081,7 +3145,7 @@ LIFTED = {"surert": ["+ 0x71", "+ 1"],
     "callarml0": ["param_2 + 3;", "return param_2 + 100;"],
 }
 # What the C of a case that latches nothing must hold, and must not.
-PLAIN = {"swcase": ["switch("], "ldtop": ["return"], "lnkpath": ["if (param_2 == 0)", "lnkpath_h(", "*param_3 = ", "do {"], "jtn": ["switch("], "alb": ["= param_1;", "= param_3;"], "ldlat": ["param_3 + 1"], "ld54m": ["== 5"], "lnkpathc": ["lnkpathc_h(", "*param_3 = "], "kpre0": ["kpre0_h(", "+ 0x10"], "kwp0": ["kwp0_h(", "+ 0x10"], "cpyret": ["return param_1 + 1;"], "cpycall": ["return iVar1 + 7;"], "cpyfar": ["return iVar1 + 7;"], "cpyti": ["return param_2 + 1;"],
+PLAIN = {"swmv": ["switch(", "+ 0x30", "+ 0x10", "+ 0x20"], "swcase": ["switch("], "ldtop": ["return"], "lnkpath": ["if (param_2 == 0)", "lnkpath_h(", "*param_3 = ", "do {"], "jtn": ["switch("], "alb": ["= param_1;", "= param_3;"], "ldlat": ["param_3 + 1"], "ld54m": ["== 5"], "lnkpathc": ["lnkpathc_h(", "*param_3 = "], "kpre0": ["kpre0_h(", "+ 0x10"], "kwp0": ["kwp0_h(", "+ 0x10"], "cpyret": ["return param_1 + 1;"], "cpycall": ["return iVar1 + 7;"], "cpyfar": ["return iVar1 + 7;"], "cpyti": ["return param_2 + 1;"],
          "swtwo": ["switch(", "0x28"], "farlink": ["farlink_h(param_1 + 0x2d)", "+ 1;"], "twocall": ["(0,*param_1)", "(0,param_1[1])"],
          **{name: ["(*param_3)(param_2)", "+ 9"] for name in ("mjoin", "mjoinp", "mjoinu")},
          "mjoind": ["mjoind_h(param_2)", "+ 9"], "mjoinm": ["(*param_3)(param_2 + 1)", "+ 9"]}

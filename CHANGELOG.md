@@ -196,6 +196,16 @@
 
 ### Fixed
 
+* `C6000 Jump Tables` follows an index copied by `OR 0,src,dst`, which is how a move is encoded
+  and listed: a switch whose index is copied between its compare and its use is recovered, and
+  its cases are no longer made functions from the table's words.
+* A function made at a call's own return point is given back: the instruction a latched call
+  lands behind (an `ADDKPC` that writes its link) names that address, and Ghidra typed it as the
+  call's target.
+* A latched call that lands on a way which wrote no link for it is not taken to come back to
+  the listing's return point: the nest is warned, not lifted (a jump can leave a call's window
+  before the link is written).
+
 * A function made at a switch's case, because a word of the jump table named it before the
   switch was recovered, is given back to the function whose switch jumps to it. Only a function
   nothing calls and no person or symbol table named.
