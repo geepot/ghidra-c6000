@@ -105,7 +105,85 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			}
 		}
 		if (lifted > 0) Msg.info(this, getName() + "> latched " + lifted + " stretch(es)");
+		// Rows where a latched return lands and no way runs on past it.
+		int settled = 0;
+		for (Function function : program.getFunctionManager().getFunctions(set, true)) {
+			monitor.checkCancelled();
+			if (C6000ProgramActions.hasActiveReview(program, function)) continue;
+			List<Instruction> rows = new ArrayList<>();
+			for (Instruction insn : program.getListing().getInstructions(reach(program, function), true))
+				if (!walker.landingsAt(insn.getMinAddress()).isEmpty()) rows.add(insn);
+			// A return may land in the code just before a function, another one's last packet.
+			Instruction prior = program.getListing().getInstructionBefore(function.getEntryPoint());
+			for (int n = 0; n < 16 && prior != null; n++, prior = program.getListing().getInstructionBefore(prior.getMinAddress()))
+				if (!walker.landingsAt(prior.getMinAddress()).isEmpty()) { rows.add(prior); break; }
+			for (Instruction row : rows) if (settle(program, walker, row, log)) settled++;
+		}
+		if (settled > 0) Msg.info(this, getName() + "> " + settled + " return landing(s) with no way on");
 		return true;
+	}
+
+	/**
+	 * Only returns land behind {@code row}, and every way there either issues a branch that lands
+	 * there, or falls in from the window of an unpredicated jump or return of the listing's own whose
+	 * last delay cycle {@code row} issues: no way runs on past {@code row}. Each lifting sees only its
+	 * own stretch, so it cannot know that; the landing kept its fall-through, and the decompiler took
+	 * in the code behind, often another function's, that no run reaches. The last return is made
+	 * sure, so {@code row} has no fall-through, and that is kept only where every branch that lands
+	 * there still runs what the hardware runs.
+	 */
+	private static boolean settle(Program program, C6000CallAnalyzer.Walker walker, Instruction row, MessageLog log) {
+		var listing = program.getListing();
+		Address site = row.getMinAddress();
+		var held = walker.landingsAt(site);
+		if (held.isEmpty() || held.size() > 2 || row.getFallThrough() == null) return false;
+		Set<Integer> slots = new HashSet<>();
+		for (var land : held) {
+			if (land.kind() != 3 || land.sure()) return false;
+			slots.add(land.slot());
+		}
+		List<Instruction> branches = new ArrayList<>();
+		java.util.Deque<Instruction> work = new java.util.ArrayDeque<>(List.of(row));
+		Set<Address> seen = new HashSet<>();
+		while (!work.isEmpty()) {
+			Instruction at = work.pop();
+			if (!seen.add(at.getMinAddress())) continue;
+			if (seen.size() > 4 * C6000CallAnalyzer.MAX_WINDOW) return false;
+			if (C6000PacketStagingAnalyzer.inert(at) && slots.contains(C6000PacketStagingAnalyzer.field(at, "c_latch_t"))) {
+				branches.add(at);
+				continue;
+			}
+			// A way in the planner knows too: a function or program entry, or an address held as data.
+			if (walker.externalEntry(at)) return false;
+			for (Reference ref : program.getReferenceManager().getReferencesTo(at.getMinAddress())) {
+				if (!ref.getReferenceType().isFlow() || ref.getReferenceType().isCall()) continue;
+				Instruction from = listing.getInstructionContaining(ref.getFromAddress());
+				if (from == null) return false;
+				work.add(from);
+			}
+			Address fell = at.getFallFrom();
+			Instruction from = fell == null ? null : listing.getInstructionContaining(fell);
+			// What falls in from a window that ends at row leaves there.
+			if (from != null && !walker.windowEndsIn(from, row)) work.add(from);
+		}
+		if (branches.isEmpty()) return false;
+		Map<Register, BigInteger> fields = new HashMap<>();
+		put(program, fields, "c_land" + held.size() + "_sure", 1);
+		try {
+			var undo = C6000DelaySlots.relift(program, site, row.getMaxAddress(), Map.of(site, fields));
+			for (Instruction branch : branches) {
+				Instruction now = listing.getInstructionAt(branch.getMinAddress());
+				if (now != null && walker.nativeMismatch(now) == null) continue;
+				undo.putBack();
+				return false;
+			}
+			C6000DelaySlots.announce(program, new ghidra.program.model.address.AddressSet(site, row.getMaxAddress()));
+			return true;
+		}
+		catch (Exception e) {
+			log.appendMsg("C6000 Nested Branch Lifting", "left the landing at " + site + " as it was: " + e.getMessage());
+			return false;
+		}
 	}
 
 	/**
