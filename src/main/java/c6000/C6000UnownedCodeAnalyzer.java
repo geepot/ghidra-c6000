@@ -54,6 +54,11 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 		return C6000PacketContext.isC6000(program);
 	}
 
+	private static boolean guessed(Function function) {
+		for (var tag : function.getTags()) if (tag.getName().equals(C6000UnreferencedCodeAnalyzer.TAG)) return true;
+		return false;
+	}
+
 	private static final java.util.Map<Program, java.util.Set<Address>> TRIED =
 		java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 	private static final java.util.Map<Program, java.util.Set<Address>> GIVEN_BACK =
@@ -100,6 +105,9 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 				Instruction jump = ref.getReferenceType().isJump() ? program.getListing().getInstructionAt(ref.getFromAddress()) : null;
 				var owner = jump == null ? null : functions.getFunctionContaining(jump.getMinAddress());
 				switched |= owner != null && !owner.equals(function) && jump.getFlowType().isComputed() && jump.getFlows().length > 1;
+				// A function that was only guessed (C6000 Unreferenced Functions), and that another
+				// function turns out to jump to: the guess was made before that function was decoded.
+				switched |= owner != null && !owner.equals(function) && guessed(function);
 			}
 			if (called || !switched && !returned) continue;
 			// Once: where it comes back, another analyzer insists (Ghidra's Shared Return Calls makes

@@ -136,12 +136,15 @@ packet, into `ISTP` (start-up code in the reset vector does): the sixteen fetch 
 there become entry points, `vector_RESET` to `vector_INT15`. A table that `ISTP` is pointed at
 by a constant, or one copied elsewhere at run time, is not followed.
 
-`C6000 Unreferenced Functions` is a guess, and off by default: enabled, it makes a function at
-the start of each run of decoded code that no function owns and nothing falls into, tags it
-`C6000_UNREFERENCED` and bookmarks it. Against a hand-reviewed program of one firmware it made
-66 functions, 53 of which the review has; the others are dead code or pieces of functions that
-no known flow reaches. It does not decode anything: code that nothing has disassembled stays
-as it is.
+`C6000 Unreferenced Functions` is a guess, and off by default. Enabled, it first decodes what
+follows a return that has no delay-slot instruction (`BNOP B3,5`), where that passes for a
+subroutine and nothing refers to it: whether unreferenced code is decoded at all is otherwise
+an accident of how the routine before it ends. It then makes a function at the start of each
+run of decoded code that no function owns, nothing falls into and nothing jumps to, one at a
+time, tags it `C6000_UNREFERENCED` and bookmarks it. Against a hand-reviewed program of one
+firmware it made 93 functions, 85 of which the review has; a guess that another function
+later turns out to jump to is taken back. Code behind a tail call or a jump is never decoded
+for this: against the same review none of 109 such places started a function.
 
 `C6000 Auto-Init Tables` applies the TI EABI copy tables of a raw image (`__TI_cinit_table`
 and `__TI_handler_table`: run-length, LZSS, plain copy and zero fill), so that variables hold

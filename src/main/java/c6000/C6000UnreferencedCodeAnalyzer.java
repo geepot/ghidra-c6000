@@ -32,11 +32,12 @@ import ghidra.util.task.TaskMonitor;
 
 /**
  * Makes a function at the start of each run of decoded code that no function owns and nothing
- * falls into. This is a guess, and off by default: nothing in the program calls, jumps to or names
+ * falls into, after decoding what follows the end of decoded code where that passes for a
+ * subroutine. This is a guess, and off by default: nothing in the program calls, jumps to or names
  * such code, which is true of a routine reached only through a pointer the image does not hold as
  * a word, and also of dead code and of a piece of another function that no known flow reaches.
- * Against a hand-reviewed program of one firmware, 42 of 51 such runs started a function the
- * review has. Each function made is tagged {@link #TAG} and bookmarked, so the guesses can be
+ * Against a hand-reviewed program of one firmware it made 93 functions, 85 of which the review
+ * has. Each function made is tagged {@link #TAG} and bookmarked, so the guesses can be
  * listed and undone.
  */
 public class C6000UnreferencedCodeAnalyzer extends AbstractAnalyzer {
@@ -59,16 +60,59 @@ public class C6000UnreferencedCodeAnalyzer extends AbstractAnalyzer {
 		return C6000PacketContext.isC6000(program);
 	}
 
+	/** A return with nothing of its own behind it: BNOP B3,5 and its like, which have no delay-slot instruction. */
+	private static boolean returns(Instruction insn) {
+		var flow = insn.getFlowType();
+		return flow.isTerminal() && !flow.isCall() && !flow.isConditional();
+	}
+
 	@Override
 	public boolean added(Program program, AddressSetView set, TaskMonitor monitor, MessageLog log)
 			throws CancelledException {
-		int made = 0;
-		for (C6000UnownedCodeAnalyzer.Run run : C6000UnownedCodeAnalyzer.runs(program, monitor)) {
+		// Whether such code is decoded at all is an accident of how the routine before it ends: the
+		// listing runs on out of the last delay slot of B B3 ; NOP 5, and stops behind BNOP B3,5,
+		// which has no slot. Decode what follows the end of decoded code where it passes for a
+		// subroutine and nothing refers to it (data behind code is read by something). Only behind a
+		// return: against the review, 33 of 34 such places started a function, and none of the 109
+		// behind a tail call or a jump did (that is the function's own code, reached some other way).
+		var pseudo = new ghidra.app.util.PseudoDisassembler(program);
+		java.util.List<Address> open = new java.util.ArrayList<>();
+		Instruction last = null;
+		for (Instruction insn : program.getListing().getInstructions(true)) {
 			monitor.checkCancelled();
+			if (last != null && !last.getMaxAddress().next().equals(insn.getMinAddress()) && returns(last)) open.add(last.getMaxAddress().next());
+			last = insn;
+		}
+		if (last != null && returns(last)) open.add(last.getMaxAddress().next());
+		for (Address at : open) {
+			monitor.checkCancelled();
+			var block = program.getMemory().getBlock(at);
+			if (block == null || !block.isInitialized() || !block.isExecute() || (at.getOffset() & 1) != 0) continue;
+			var unit = program.getListing().getCodeUnitAt(at);
+			if (!(unit instanceof ghidra.program.model.listing.Data data) || data.isDefined() ||
+				program.getReferenceManager().hasReferencesTo(at) || !pseudo.isValidSubroutine(at, true)) continue;
+			new ghidra.app.cmd.disassemble.DisassembleCommand(at, null, true).applyTo(program, monitor);
+		}
+		int made = 0;
+		// One at a time, lowest address first, looking again after each: a function made takes in
+		// the code it jumps to, and the runs behind its early returns are then its own, not more
+		// functions.
+		java.util.Set<Address> tried = new java.util.HashSet<>();
+		while (true) {
+			monitor.checkCancelled();
+			C6000UnownedCodeAnalyzer.Run run = null;
+			for (C6000UnownedCodeAnalyzer.Run next : C6000UnownedCodeAnalyzer.runs(program, monitor))
+				if (!tried.contains(next.start())) { run = next; break; }
+			if (run == null) break;
 			Address at = run.start();
+			tried.add(at);
 			Instruction first = program.getListing().getInstructionAt(at);
 			// Not where a function runs on into the code, and not inside a delay window or an execute packet.
 			if (run.into() != null || first == null || first.isInDelaySlot()) continue;
+			// Not what a function jumps to: that is the function's own code, which its body has not reached.
+			boolean jumped = false;
+			for (var ref : program.getReferenceManager().getReferencesTo(at)) jumped |= ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough();
+			if (jumped) continue;
 			Instruction before = program.getListing().getInstructionBefore(at);
 			try {
 				if (before != null && before.getMaxAddress().next().equals(at) && !C6000CallAnalyzer.baseName(before).startsWith("CPKT") &&

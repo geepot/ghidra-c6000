@@ -121,9 +121,11 @@
 * The interrupt service table: where code copies `PCE1` into `ISTP`, the sixteen fetch packets
   from that packet are made entry points and functions (`vector_RESET` .. `vector_INT15`), in
   `C6000 Code Pointers`.
-* `C6000 Unreferenced Functions`, off by default: makes a function at the start of each run of
-  decoded code that no function owns and nothing falls into, tagged `C6000_UNREFERENCED` and
-  bookmarked. A guess; see docs/limitations.md for how often it is right.
+* `C6000 Unreferenced Functions`, off by default: decodes what follows a return that has no
+  delay-slot instruction, where it passes for a subroutine and nothing refers to it, and makes
+  a function at the start of each run of decoded code that no function owns and nothing falls
+  into or jumps to, tagged `C6000_UNREFERENCED` and bookmarked. A guess; see
+  docs/limitations.md for how often it is right.
 * `C6000 Auto-Init Tables` also reads the COFF form (`cinit`: size, address and bytes per
   record, a zero size last), and gives a variable in memory that is not initialised a block
   of its own, split out of the block that holds it, where it used to make the whole block
