@@ -1476,12 +1476,10 @@ macro c6000_sem_extu_r(s, v, d) {
 
 # SEM: SET
 macro c6000_sem_set(s, a, b, d) {
-  if (b < a) goto <copy>;
-  local mask:4 = (0xffffffff >> (31 - (b - a))) << a;
+  # For cstb < csta the source is copied (SPRUFE8B SET): the mask is then empty. Without a branch,
+  # which the decompiler would remove on every SET with constant bounds as an unreachable block.
+  local mask:4 = ((0xffffffff >> (31 - (b - a))) << a) * zext(b >= a);
   d = s | mask;
-  goto <done>;
-  <copy> d = s;
-  <done>
 }
 macro c6000_sem_set_r(s, v, d) {
   local a:4 = (v >> 5) & 31;
@@ -1606,15 +1604,15 @@ macro c6000_sem_addsub_dp(a, b, d, side, subtract, reverse) {
   local sideShift:4 = side;
   local subtracting:4 = subtract;
   local reversed:4 = reverse;
-  if (subtracting != 0) goto <doSub>;
-  d = a f+ b;
-  goto <done>;
-  <doSub>
-  if (reversed != 0) goto <doReverse>;
-  d = a f- b;
-  goto <done>;
-  <doReverse> d = b f- a;
-  <done> FADCR = c6000_fp_status(FADCR, a, b, sideShift);
+  # The variant is a constant of the opcode: chosen without a branch, which the decompiler would
+  # otherwise remove on every instruction as an unreachable block.
+  local sum:8 = a f+ b;
+  local difference:8 = a f- b;
+  local backward:8 = b f- a;
+  local isSub:8 = zext(subtracting != 0);
+  local isRev:8 = zext(reversed != 0);
+  d = sum * (1 - isSub) + difference * isSub * (1 - isRev) + backward * isSub * isRev;
+  FADCR = c6000_fp_status(FADCR, a, b, sideShift);
 }
 @else
 macro c6000_sem_addsub_dp(a, b, d, side, subtract, reverse) {
@@ -2261,15 +2259,15 @@ macro c6000_sem_addsub_sp(a, b, d, side, subtract, reverse) {
   local sideShift:4 = side;
   local subtracting:4 = subtract;
   local reversed:4 = reverse;
-  if (subtracting != 0) goto <doSub>;
-  d = a f+ b;
-  goto <status>;
-  <doSub>
-  if (reversed != 0) goto <doReverse>;
-  d = a f- b;
-  goto <status>;
-  <doReverse> d = b f- a;
-  <status> FADCR = c6000_fp_status(FADCR, a, b, sideShift);
+  # The variant is a constant of the opcode: chosen without a branch, which the decompiler would
+  # otherwise remove on every instruction as an unreachable block.
+  local sum:4 = a f+ b;
+  local difference:4 = a f- b;
+  local backward:4 = b f- a;
+  local isSub:4 = zext(subtracting != 0);
+  local isRev:4 = zext(reversed != 0);
+  d = sum * (1 - isSub) + difference * isSub * (1 - isRev) + backward * isSub * isRev;
+  FADCR = c6000_fp_status(FADCR, a, b, sideShift);
 }
 @else
 # SPRUFE8B 3.12 ADDSP/SUBSP execution and 2.10.1 FADCR.
@@ -2379,14 +2377,15 @@ macro c6000_sem_addsub_sp(a, b, d, side, subtract, reverse) {
 macro c6000_sem_int_to_sp(a, d, side, unsignedMode) {
   local sideShift:4 = side;
   local useUnsigned:4 = unsignedMode;
-  if (useUnsigned != 0) goto <unsigned>;
-  d = int2float(a);
-  goto <status>;
-  <unsigned>
+  # The variant is a constant of the opcode: chosen without a branch, which the decompiler would
+  # otherwise remove on every instruction as an unreachable block.
+  local signedValue:4 = int2float(a);
   local widened:8 = zext(a);
   local converted:8 = int2float(widened);
-  d = float2float(converted);
-  <status> FADCR = c6000_fp_status(FADCR, a, sideShift, useUnsigned);
+  local unsignedValue:4 = float2float(converted);
+  local isUnsigned:4 = zext(useUnsigned != 0);
+  d = signedValue * (1 - isUnsigned) + unsignedValue * isUnsigned;
+  FADCR = c6000_fp_status(FADCR, a, sideShift, useUnsigned);
 }
 @else
 macro c6000_sem_int_to_sp(a, d, side, unsignedMode) {
@@ -2412,12 +2411,14 @@ macro c6000_sem_int_to_sp(a, d, side, unsignedMode) {
 macro c6000_sem_sp_to_int(a, d, side, forceTrunc) {
   local sideShift:4 = side;
   local forced:4 = forceTrunc;
-  if (forced != 0) goto <truncate>;
+  # The variant is a constant of the opcode: chosen without a branch, which the decompiler would
+  # otherwise remove on every instruction as an unreachable block.
   local rounded:4 = round(a);
-  d = trunc(rounded);
-  goto <done>;
-  <truncate> d = trunc(a);
-  <done> FADCR = c6000_fp_status(FADCR, a, sideShift);
+  local nearest:4 = trunc(rounded);
+  local truncated:4 = trunc(a);
+  local isForced:4 = zext(forced != 0);
+  d = nearest * (1 - isForced) + truncated * isForced;
+  FADCR = c6000_fp_status(FADCR, a, sideShift);
 }
 @else
 macro c6000_sem_sp_to_int(a, d, side, forceTrunc) {
@@ -2500,12 +2501,14 @@ macro c6000_sem_sp_to_int(a, d, side, forceTrunc) {
 macro c6000_sem_dp_to_int(a, d, side, forceTrunc) {
   local sideShift:4 = side;
   local forced:4 = forceTrunc;
-  if (forced != 0) goto <truncate>;
+  # The variant is a constant of the opcode: chosen without a branch, which the decompiler would
+  # otherwise remove on every instruction as an unreachable block.
   local rounded:8 = round(a);
-  d = trunc(rounded);
-  goto <done>;
-  <truncate> d = trunc(a);
-  <done> FADCR = c6000_fp_status(FADCR, a, sideShift);
+  local nearest:4 = trunc(rounded);
+  local truncated:4 = trunc(a);
+  local isForced:4 = zext(forced != 0);
+  d = nearest * (1 - isForced) + truncated * isForced;
+  FADCR = c6000_fp_status(FADCR, a, sideShift);
 }
 @else
 macro c6000_sem_dp_to_int(a, d, side, forceTrunc) {
@@ -2593,14 +2596,13 @@ macro c6000_sem_dp_to_int(a, d, side, forceTrunc) {
 macro c6000_sem_compare_sp(a, b, d, side, kind) {
   local sideShift:4 = side;
   local operation:4 = kind;
-  if (operation == 0) goto <equal>;
-  if (operation == 1) goto <greater>;
-  d = zext(a f< b);
-  goto <status>;
-  <equal> d = zext(a f== b);
-  goto <status>;
-  <greater> d = zext(a f> b);
-  <status> FAUCR = c6000_fp_status(FAUCR, a, b, sideShift);
+  # The variant is a constant of the opcode: chosen without a branch, which the decompiler would
+  # otherwise remove on every instruction as an unreachable block.
+  local isEqual:4 = zext(operation == 0);
+  local isGreater:4 = zext(operation == 1);
+  local isLess:4 = zext(operation != 0 && operation != 1);
+  d = zext(a f== b) * isEqual + zext(a f> b) * isGreater + zext(a f< b) * isLess;
+  FAUCR = c6000_fp_status(FAUCR, a, b, sideShift);
 }
 @else
 macro c6000_sem_compare_sp(a, b, d, side, kind) {
@@ -2652,14 +2654,13 @@ macro c6000_sem_compare_sp(a, b, d, side, kind) {
 macro c6000_sem_compare_dp(a, b, d, side, kind) {
   local sideShift:4 = side;
   local operation:4 = kind;
-  if (operation == 0) goto <equal>;
-  if (operation == 1) goto <greater>;
-  d = zext(a f< b);
-  goto <done>;
-  <equal> d = zext(a f== b);
-  goto <done>;
-  <greater> d = zext(a f> b);
-  <done> FAUCR = c6000_fp_status(FAUCR, a, b, sideShift);
+  # The variant is a constant of the opcode: chosen without a branch, which the decompiler would
+  # otherwise remove on every instruction as an unreachable block.
+  local isEqual:4 = zext(operation == 0);
+  local isGreater:4 = zext(operation == 1);
+  local isLess:4 = zext(operation != 0 && operation != 1);
+  d = zext(a f== b) * isEqual + zext(a f> b) * isGreater + zext(a f< b) * isLess;
+  FAUCR = c6000_fp_status(FAUCR, a, b, sideShift);
 }
 @else
 macro c6000_sem_compare_dp(a, b, d, side, kind) {
@@ -2847,62 +2848,43 @@ macro c6000_sem_sshl(v, c, d) {
 # ---------------------------------------------------------------------------
 
 # SEM: CMPEQ
-macro c6000_sem_cmpeq(a, b, d) { local t = (a == b); if (t) goto <y>; d = 0; goto <e>; <y> d = 1; <e> }
+macro c6000_sem_cmpeq(a, b, d) { d = zext(a == b); }
 macro c6000_sem_cmpeq40(a, b, d) {
   local left:8 = sext(a);
   local right:8 = b & 0xffffffffff;
-  d = 0;
-  if ((left & 0xffffffffff) != right) goto <done>;
-  d = 1;
-  <done>
+  d = zext((left & 0xffffffffff) == right);
 }
 # Signed long comparisons sign-extend bit 39 of the register-pair source.
 macro c6000_sem_cmplt40(a, b, d) {
   local left:8 = sext(a);
   local right:8 = b & 0xffffffffff;
-  if ((right & 0x8000000000) == 0) goto <compare>;
-  right = right | 0xffffff0000000000;
-  <compare>
-  d = 0;
-  if (!(left s< right)) goto <done>;
-  d = 1;
-  <done>
+  right = (right << 24) s>> 24;
+  d = zext(left s< right);
 }
 # SEM: CMPLT
-macro c6000_sem_cmplt(a, b, d) { local t = (a s< b); if (t) goto <y>; d = 0; goto <e>; <y> d = 1; <e> }
+macro c6000_sem_cmplt(a, b, d) { d = zext(a s< b); }
 # SEM: CMPGT
-macro c6000_sem_cmpgt(a, b, d) { local t = (a s> b); if (t) goto <y>; d = 0; goto <e>; <y> d = 1; <e> }
+macro c6000_sem_cmpgt(a, b, d) { d = zext(a s> b); }
 macro c6000_sem_cmpgt40(a, b, d) {
   local left:8 = sext(a);
   local right:8 = b & 0xffffffffff;
-  if ((right & 0x8000000000) == 0) goto <compare>;
-  right = right | 0xffffff0000000000;
-  <compare>
-  d = 0;
-  if (!(left s> right)) goto <done>;
-  d = 1;
-  <done>
+  right = (right << 24) s>> 24;
+  d = zext(left s> right);
 }
 # Unsigned long comparisons ignore the pair's unused upper 24 bits.
 macro c6000_sem_cmpltu40(a, b, d) {
   local left:8 = zext(a);
   local right:8 = b & 0xffffffffff;
-  d = 0;
-  if (!(left < right)) goto <done>;
-  d = 1;
-  <done>
+  d = zext(left < right);
 }
 # SEM: CMPLTU
-macro c6000_sem_cmpltu(a, b, d) { local t = (a < b); if (t) goto <y>; d = 0; goto <e>; <y> d = 1; <e> }
+macro c6000_sem_cmpltu(a, b, d) { d = zext(a < b); }
 # SEM: CMPGTU
-macro c6000_sem_cmpgtu(a, b, d) { local t = (a > b); if (t) goto <y>; d = 0; goto <e>; <y> d = 1; <e> }
+macro c6000_sem_cmpgtu(a, b, d) { d = zext(a > b); }
 macro c6000_sem_cmpgtu40(a, b, d) {
   local left:8 = zext(a);
   local right:8 = b & 0xffffffffff;
-  d = 0;
-  if (!(left > right)) goto <done>;
-  d = 1;
-  <done>
+  d = zext(left > right);
 }
 
 # ---------------------------------------------------------------------------
