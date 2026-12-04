@@ -492,9 +492,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				if (program.getFunctionManager().getFunctionAt(at.getMinAddress()) != null) break;
 				Instruction previous = listing.getInstructionBefore(at.getMinAddress());
 				if (previous == null || (!adjacent(previous, at) && !headerBetween(previous, at))) break;
+				at = previous;
+				// A fetch packet header issues nothing (SPRUFE8B 3.10.2), as in before().
+				if (baseName(previous).equals("CPKT")) continue;
 				if (transfer(previous) && predicate(previous) == null) break;
 				more.add(0, previous);
-				at = previous;
 				if (definesLink(previous, b3)) return more;
 			}
 			return List.of();
@@ -1263,6 +1265,32 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			int[] issue = issueCycles(path);
 			int landed = issue[0] + 1 + DELAY_CYCLES, here = after != null ? path.size() - 2 : path.size() - 1;
 			return issue[here] >= landed || (after != null && issue[here + 1] < landed) ? null : branch;
+		}
+
+		/**
+		 * {@code insn} is an unpredicated jump or return of the listing's own, not latched and no call,
+		 * or lies in its window, and {@code row} issues that window's last delay cycle: whatever falls
+		 * from {@code insn} into {@code row} leaves behind it (SPRUFE8B 4.2.6; a multicycle NOP is cut
+		 * short there, 4.4.2).
+		 */
+		boolean windowEndsIn(Instruction insn, Instruction row) {
+			// The window's own transfer: the one it is laid behind, or the last one before it.
+			Instruction owner = C6000DelaySlots.unitOwner(program, insn);
+			for (int n = 0; owner != null && !transfer(owner) && n < MAX_WINDOW; n++) {
+				Instruction previous = listing.getInstructionBefore(owner.getMinAddress());
+				owner = previous != null && (adjacent(previous, owner) || headerBetween(previous, owner)) ? previous : null;
+			}
+			if (owner == null || !transfer(owner) || predicate(owner) != null || C6000PacketStagingAnalyzer.inert(owner) ||
+				C6000PacketStagingAnalyzer.flow(owner).isCall() || owner.getMinAddress().compareTo(row.getMinAddress()) >= 0) return false;
+			List<Instruction> path = new ArrayList<>();
+			for (Instruction at = owner; at != null && path.size() <= MAX_WINDOW; at = next(at)) {
+				path.add(at);
+				if (!at.getMinAddress().equals(row.getMinAddress())) continue;
+				int[] issue = issueCycles(path);
+				int last = issue[0] + DELAY_CYCLES, here = issue[path.size() - 1];
+				return here <= last && last <= here + extraCycles(row);
+			}
+			return false;
 		}
 
 		/** The transfer behind a flow reference from {@code from} to {@code label}: {@code from}, or the latched branch it lands. */
@@ -2607,7 +2635,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		 * Reached in ways this cannot see: a function or program entry, or an address something holds as
 		 * data, at any byte of {@code insn}.
 		 */
-		private boolean externalEntry(Instruction insn) {
+		boolean externalEntry(Instruction insn) {
 			return entryFact(externalEntries, insn, false);
 		}
 
