@@ -60,6 +60,19 @@ public class C6000PacketAnalyzer extends AbstractAnalyzer {
 		try {
 			int n = C6000PacketContext.prime(program, set, monitor);
 			Msg.info(this, NAME + "> primed " + n + " compact fetch packet(s)");
+			// An entry point someone declared is code. Ghidra's Disassemble Entry Points decodes
+			// one only where the code from it looks like a subroutine, and a reset vector, which
+			// runs on into the next vector's fetch packet, does not.
+			var analysis = ghidra.app.plugin.core.analysis.AutoAnalysisManager.getAnalysisManager(program);
+			for (var entries = program.getSymbolTable().getExternalEntryPointIterator(); entries.hasNext() && analysis != null;) {
+				var entry = entries.next();
+				var block = program.getMemory().getBlock(entry);
+				if (!set.contains(entry) || block == null || !block.isInitialized() || !block.isExecute()) continue;
+				if (program.getListing().getInstructionAt(entry) == null && program.getListing().getDefinedDataContaining(entry) == null) {
+					analysis.disassemble(entry);
+					analysis.createFunction(entry, false);
+				}
+			}
 			return true;
 		}
 		catch (CancelledException cancelled) {

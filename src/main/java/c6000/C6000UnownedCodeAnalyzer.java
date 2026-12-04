@@ -110,25 +110,26 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 			cases++;
 		}
 		if (cases > 0) Msg.info(this, getName() + "> " + cases + " function(s) at a switch's case or a call's return point given back");
-		// Code no function owns that two functions jump to, or that a branch through a register
-		// with one known target goes to (a trampoline's far jump), is a function they tail-call:
-		// it is what the bodies below do not take in.
+		// Code no function owns that a branch through a register with one known target goes to (a
+		// trampoline's far jump) is a function it tail-calls: it is what the bodies below do not
+		// take in.
 		int made = 0;
 		for (Instruction insn : program.getListing().getInstructions(true)) {
 			monitor.checkCancelled();
 			Address at = insn.getMinAddress();
 			if (insn.isInDelaySlot() || functions.getFunctionContaining(at) != null) continue;
-			java.util.Set<ghidra.program.model.listing.Function> from = new java.util.HashSet<>();
 			boolean far = false;
 			for (var ref : program.getReferenceManager().getReferencesTo(at)) {
 				if (!ref.getReferenceType().isJump()) continue;
 				Instruction jump = program.getListing().getInstructionAt(ref.getFromAddress());
 				var owner = functions.getFunctionContaining(ref.getFromAddress());
 				if (jump == null || owner == null) continue;
-				from.add(owner);
 				far |= jump.getFlowType().isComputed() && jump.getFlows().length == 1;
 			}
-			if (from.size() < 2 && !far) continue;
+			// Not code that two functions jump to: where a switch's cases are functions for a while
+			// (Ghidra 12.1.4 makes them so), that is one function's own code, and making it a
+			// function too sets off Shared Return Calls on every jump to it.
+			if (!far) continue;
 			// Not inside an execute packet.
 			Instruction before = program.getListing().getInstructionBefore(at);
 			try {
@@ -143,7 +144,7 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 			if (!TRIED.computeIfAbsent(program, p -> new java.util.HashSet<>()).add(at)) continue;
 			if (new ghidra.app.cmd.function.CreateFunctionCmd(at).applyTo(program, monitor)) made++;
 		}
-		if (made > 0) Msg.info(this, getName() + "> " + made + " function(s) that others jump to");
+		if (made > 0) Msg.info(this, getName() + "> " + made + " function(s) that a far jump goes to");
 		// A body is fitted to the windows its code had when it was made: give each function the
 		// code it runs on into (C6000NestedLiftAnalyzer.reach), so that listings, references and the
 		// analyses that walk bodies see what the decompiler follows anyway. Here, after C6000 Code

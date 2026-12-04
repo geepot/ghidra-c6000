@@ -52,6 +52,7 @@ CORE = [
     case("delayed-call-timing", "DelayedCallTiming", "C6000_DELAYED_CALL_TIMING_OK", "json", ["check", "cases.json"], analysis=True),
     case("idle-call", "IdleCall", "C6000_IDLE_CALL_OK", None, analysis=True),
     case("entry-call", "EntryCall", "C6000_ENTRY_CALL_OK", None, analysis=True),
+    case("interrupt-table", "InterruptTable", "C6000_INTERRUPT_TABLE_OK", None, analysis=True),
     case("auto-init", "AutoInit", "C6000_AUTO_INIT_OK", None, analysis=True),
     case("auto-init-coff", "AutoInitCoff", "C6000_AUTO_INIT_COFF_OK", None, analysis=True),
     case("unreferenced", "Unreferenced", "C6000_UNREFERENCED_OFF_OK", None, ["off"], analysis=True),
@@ -322,7 +323,7 @@ def main():
                     command += ["-preScript", "C6000PreemptedJumpTest.java", "prepare"]
                 elif fixture in ("unreferenced", "unreferenced-on"):
                     command += ["-preScript", "C6000UnreferencedTest.java", "prepare", "on" if fixture.endswith("-on") else "off"]
-                elif fixture in ("auto-init", "auto-init-coff"):
+                elif fixture in ("auto-init", "auto-init-coff", "interrupt-table"):
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
                 elif fixture == "entry-call":
                     command += ["-preScript", "C6000EntryCallTest.java", "prepare"]

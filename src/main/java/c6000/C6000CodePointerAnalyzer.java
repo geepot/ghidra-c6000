@@ -31,6 +31,7 @@ import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.scalar.Scalar;
 import ghidra.program.model.symbol.RefType;
 import ghidra.program.model.symbol.Reference;
+import ghidra.program.model.symbol.SourceType;
 import ghidra.util.Msg;
 import ghidra.util.exception.CancelledException;
 import ghidra.util.task.TaskMonitor;
@@ -100,6 +101,7 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 				}
 			}
 		}
+		vectors(program, analysis, found, monitor);
 		// Ghidra's constant tracking gives no reference for a constant whose halves are apart, or
 		// have a call landing between them: join MVK/MVKL and MVKH on one register here.
 		for (java.util.List<Instruction> body : code) {
@@ -155,6 +157,53 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 	}
 
 	/** A function at {@code target}, whose code is decoded first: one made over undecoded bytes has no body. */
+	private static final String[] VECTORS = { "RESET", "NMI", "RESERVED2", "RESERVED3", "INT4", "INT5", "INT6", "INT7", "INT8",
+		"INT9", "INT10", "INT11", "INT12", "INT13", "INT14", "INT15" };
+
+	/**
+	 * The interrupt service table: sixteen fetch packets, one per interrupt, from the address in
+	 * ISTP (SPRUFE8B 5.1.2, Interrupt Service Table; 2.8.8, ISTP). Code that copies PCE1, the
+	 * address of its own fetch packet, into ISTP says that its packet is the table's first: start-up
+	 * code in the reset vector does (MVC PCE1,r ; MVC r,ISTP). Each of the sixteen packets from there
+	 * is then an entry the processor branches to, whatever else names it.
+	 */
+	private static void vectors(Program program, AutoAnalysisManager analysis, java.util.Set<Address> found, TaskMonitor monitor)
+			throws CancelledException {
+		var listing = program.getListing();
+		Register istp = program.getRegister("ISTP"), pce1 = program.getRegister("PCE1");
+		if (istp == null || pce1 == null) return;
+		for (Instruction listed : listing.getInstructions(true)) {
+			monitor.checkCancelled();
+			Instruction insn = C6000PacketStagingAnalyzer.hardware(listed);
+			if (!C6000CallAnalyzer.baseName(insn).startsWith("MVC") || insn.getNumOperands() != 2 || !istp.equals(insn.getRegister(1))) continue;
+			Register carried = insn.getRegister(0);
+			// The write of that register just before, with nothing between that could change it.
+			Instruction writer = listing.getInstructionBefore(listed.getMinAddress());
+			for (int back = 0; back < 4 && writer != null && carried != null; back++, writer = listing.getInstructionBefore(writer.getMinAddress())) {
+				Instruction hard = C6000PacketStagingAnalyzer.hardware(writer);
+				if (java.util.Arrays.asList(hard.getResultObjects()).contains(carried)) {
+					if (!C6000CallAnalyzer.baseName(hard).startsWith("MVC") || !pce1.equals(hard.getRegister(0))) break;
+					Address table = writer.getMinAddress().getNewAddress(writer.getMinAddress().getOffset() & ~31L);
+					for (int k = 0; k < VECTORS.length; k++) {
+						Address vector = table.add(32L * k);
+						var block = program.getMemory().getBlock(vector);
+						if (block == null || !block.isInitialized() || listing.getDefinedDataContaining(vector) != null) continue;
+						try {
+							program.getSymbolTable().addExternalEntryPoint(vector);
+							if (program.getSymbolTable().getPrimarySymbol(vector) == null || program.getSymbolTable().getPrimarySymbol(vector).getSource() == SourceType.DEFAULT)
+								program.getSymbolTable().createLabel(vector, "vector_" + VECTORS[k], SourceType.ANALYSIS);
+						}
+						catch (Exception e) {
+							continue;
+						}
+						if (program.getFunctionManager().getFunctionAt(vector) == null && found.add(vector)) make(program, analysis, vector);
+					}
+					break;
+				}
+			}
+		}
+	}
+
 	private static void make(Program program, AutoAnalysisManager analysis, Address target) {
 		if (program.getListing().getInstructionAt(target) == null) analysis.disassemble(target);
 		analysis.createFunction(target, false);

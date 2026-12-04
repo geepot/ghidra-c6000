@@ -118,6 +118,9 @@
   `C6000 Code Pointers` then reads the addresses among them. On a cl6x-compiled test image the
   seven `HOST*` functions of the run-time library's device table, which only its packed
   `.fardata` names, are found. See docs/limitations.md for what is taken and what is left.
+* The interrupt service table: where code copies `PCE1` into `ISTP`, the sixteen fetch packets
+  from that packet are made entry points and functions (`vector_RESET` .. `vector_INT15`), in
+  `C6000 Code Pointers`.
 * `C6000 Unreferenced Functions`, off by default: makes a function at the start of each run of
   decoded code that no function owns and nothing falls into, tagged `C6000_UNREFERENCED` and
   bookmarked. A guess; see docs/limitations.md for how often it is right.
@@ -203,6 +206,10 @@
 
 ### Fixed
 
+* An entry point someone declared is disassembled. Ghidra decodes one only where the code from
+  it looks like a subroutine, which a reset vector does not, and the entry of a raw image stayed
+  undefined bytes.
+
 * `C6000 Unowned Code` tries to make a function of code that others jump to once per address:
   where none could be made, it asked again on every run and analysis never ended.
 
@@ -241,8 +248,7 @@
 * A latched landing is unconditional where nothing comes in between its branch and it, also in
   a stretch that code outside it reaches elsewhere: a return that always lands no longer falls
   through, in the listing, into the code behind it.
-* Code no function owns that two functions jump to, or a far jump through a register goes to,
-  is made a function.
+* Code no function owns that a far jump through a register goes to is made a function.
 
 * Function bodies take in the code the function runs on into. A body is fitted when it is
   made, to the delay windows its code has then, and code behind a latched nest or a call's

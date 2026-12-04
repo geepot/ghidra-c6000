@@ -131,6 +131,11 @@ decide.
 one, to the start of code no function owns and nothing falls into. A function named nowhere
 in the image is not found; `C6000 Unowned Code` notes decoded code that belongs to no function.
 
+The interrupt service table is found where code copies `PCE1`, the address of its own fetch
+packet, into `ISTP` (start-up code in the reset vector does): the sixteen fetch packets from
+there become entry points, `vector_RESET` to `vector_INT15`. A table that `ISTP` is pointed at
+by a constant, or one copied elsewhere at run time, is not followed.
+
 `C6000 Unreferenced Functions` is a guess, and off by default: enabled, it makes a function at
 the start of each run of decoded code that no function owns and nothing falls into, tags it
 `C6000_UNREFERENCED` and bookmarks it. Against a hand-reviewed program of one firmware it made
