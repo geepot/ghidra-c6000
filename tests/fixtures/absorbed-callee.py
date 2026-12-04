@@ -13,18 +13,26 @@ c(a) = 2a + 3. Known-bad: with c in f's body, the link is vetoed because c write
 #112, #113), and c stays part of f as a jump. The check wants c a function of its own, outside
 f, and f's C to call it. In pair and guard, c's own call to h is issued beside a jump on the
 opposite predicate, guard's rewritten through a copy, so the walk must show the two do not both
-go. Controls, known-good as jumps: c that gets B3 from a slot it did not store it to (its
-caller's), or that never gets it back; a pair whose branches can both go (both, flip). Full32
-only, so BE swaps each word's bytes.
+go. pairsave saves B3 with STDW as the odd half of B3:B2; stub is a far-call trampoline that
+puts h's address in B31 and branches through it (SPRAB89B 3.7); stubleaf does the same with MVK
+and MVKH to a leaf no symbol names, which the walk follows to its return. Controls, known-good as jumps:
+c that gets B3 from a slot it did not store it to (its caller's), or that never gets it back; a
+pair whose branches can both go (both, flip); a return issued before the reload has landed
+(close, closeland: SPRUFE8B 4.2.5, four delay slots); a direct jump into h (direct, issue #112);
+a trampoline after a write to B3 (stubb3). MVKL/MVKH are assembled once with labels and again
+with the label addresses, so the object needs no relocation. Full32 only, so BE swaps each
+word's bytes.
 """
 from pathlib import Path
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 
 SIZE = 0x200
+LINK = re.compile(r"(MVK[LH]?\s+\.S[12]\s+)([A-Za-z_]\w*)")
 CALLER = """{n}:
         STW     .D2T2   B3,*B15--[2]
 ||      MV      .L1X    B4,A0
@@ -84,6 +92,17 @@ GUARD = """        MV      .L1     A4,A0
 # Controls: the call's predicate is not tied to the jump's, or is cleared so both go.
 BOTH = PAIR.replace("[ A1] B       .S1     {n}_h", "[ B1] B       .S1     {n}_h")
 FLIP = GUARD.replace("[ A1] MVK     .S1     1,A0", "        MVK     .S1     0,A0")
+# c a far-call trampoline: h's address in B31, a branch through it, B3 untouched (SPRAB89B 3.7).
+STUB = """        MVKL    .S2     {n}_h,B31
+        MVKH    .S2     {n}_h,B31
+        B       .S2     B31
+        NOP             5
+"""
+# Controls: a direct jump into h, which stays a way out of local code (issue #112); B3 set first.
+DIRECT = """        B       .S1     {n}_h
+        NOP             5
+"""
+STUBB3 = "        MVK     .S2     5,B3\n" + STUB
 STACK = "        STW     .D2T2   B3,*B15--[2]\n"
 REG = "        STW     .D2T2   B13,*B15--[2]\n        MV      .L2     B3,B13\n"
 REGBACK = ("        MV      .L2     B13,B3\n        B       .S1     {n}_ce\n        NOP             5\n{n}_ce:\n"
@@ -98,6 +117,24 @@ CASES = [
     # the call paired with a jump, B3 kept in B13
     ("pair", True, REG, REGBACK, PAIR),
     ("guard", True, REG, REGBACK, GUARD),
+    # B3 saved as the odd half of a pair, reloaded with it
+    ("pairsave", True, "        STDW    .D2T2   B3:B2,*B15--[1]\n",
+     "        LDDW    .D2T2   *++B15[1],B3:B2\n        NOP             4\n        B       .S2     B3\n        NOP             5\n"),
+    ("stub", True, "", "", STUB),
+    # the same built with MVK and MVKH, to a leaf no symbol names
+    ("stubleaf", True, "", "{n}_l:\n"
+     "        B       .S2     B3\n        ADD     .L1     A4,A4,A4\n        NOP             4\n",
+     STUB.replace("MVKL", "MVK ").replace("{n}_h", "{n}_l")),
+    # control: the return issues three cycles after the reload, while B3 still holds h's link
+    ("close", False, STACK,
+     "        LDW     .D2T2   *++B15[2],B3\n        NOP             3\n        B       .S2     B3\n        NOP             5\n"),
+    # control: the reload issues in a jump's last delay slot, the return where the jump lands
+    ("closeland", False, STACK,
+     "        B       .S1     {n}_ce\n        NOP             4\n        LDW     .D2T2   *++B15[2],B3\n{n}_ce:\n"
+     "        B       .S2     B3\n        NOP             5\n"),
+    # controls: a direct jump into h; B3 written before the trampoline
+    ("direct", False, "", "", DIRECT),
+    ("stubb3", False, "", "", STUBB3),
     # control: B3 reloaded from the caller's slot, not the one c stored it to
     ("stackother", False, STACK,
      "        LDW     .D2T2   *++B15[4],B3\n        NOP             4\n        B       .S2     B3\n        NOP             5\n"),
@@ -133,11 +170,18 @@ def main():
     for name, _, save, restore, *call in CASES:
         body = CALLER.format(n=name) + save + (call[0] if call else CALL).format(n=name) + restore.format(n=name) + H.format(n=name)
         sections.append(' .sect ".pf_' + name + '"\n .nocmp\n' + body)
-    assembly.write_text("\n".join(sections))
+    text = "\n".join(sections)
+    assembly.write_text(text)
     assemble(tool("cl6x"), assembly, object_file, log)
     listed = subprocess.run([str(tool("nm6x")), str(object_file)], text=True, stdout=subprocess.PIPE, check=True).stdout
     offsets = {parts[2]: int(parts[0], 16) for parts in map(str.split, listed.splitlines())
                if len(parts) == 3 and parts[1] in "tT" and not parts[2].startswith(".")}
+    # MVKL/MVKH take the label's load address, so the object needs no relocation.
+    base = {name: 0x1000 + index * SIZE for index, (name, *_) in enumerate(CASES)}
+    def address(label):
+        return base[next(n for n in base if label.startswith(n + "_"))] + offsets[label]
+    assembly.write_text(LINK.sub(lambda m: m.group(1) + hex(address(m.group(2)) & (0xffff if m.group(1).startswith('MVK ') else 0xffffffff)), text))
+    assemble(tool("cl6x"), assembly, object_file, log)
     spec = importlib.util.spec_from_file_location(
         "predicate_facts", Path(__file__).with_name("pipeline-predicate-facts.py"))
     module = importlib.util.module_from_spec(spec)
