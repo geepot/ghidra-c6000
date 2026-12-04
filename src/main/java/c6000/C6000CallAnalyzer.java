@@ -858,7 +858,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		 * it ends in a branch through B3, with no write to B3, no branch through another register and
 		 * no transfer into another function on the way. That is a subroutine, which returns to
 		 * whatever link B3 holds, even while it still lies in its caller's body; code that sets B3 or
-		 * issues a call of its own does not. Loops are followed once.
+		 * issues a call of its own does not, unless it saved B3 on the stack first and reloads it from
+		 * there to return. Loops are followed once.
 		 * ponytail: a write counts when it issues, not when it lands; refine with issue cycles if a
 		 * subroutine ever loads B3 in the last cycles before it returns through the old value.
 		 */
@@ -866,26 +867,73 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			return returnsThroughLink(target, null);
 		}
 
-		/** The same, also with no write to {@code kept}; the code may then come back through an entry copy of B3 too. */
+		/**
+		 * The same, also with no write to {@code kept}; the code may then come back through an entry copy of B3 too.
+		 * Code that first saves B3, to a stack slot or to a register a call preserves, may then write B3 and,
+		 * with no {@code kept}, call (each call coming back where the link it set points), if it gets B3 back
+		 * from there before it branches through B3: a callee with calls of its own, as cl6x lays one out
+		 * (SPRAB89B 3.1, 3.2: B3 holds the return address, B15 is the stack pointer, A10-A15 and B10-B15 survive a
+		 * call). Code that reloads B3 from somewhere it did not save it, such as its caller's frame, still does
+		 * not come back through the link it was entered with. A branch in another's window is followed only
+		 * where the predicate facts show it cannot go with that one, as with a call and a jump on opposite
+		 * predicates; a branch is a call only where its link is the address it lands in front of.
+		 */
 		private boolean returnsThroughLink(Address target, Register kept) {
 			Register b3 = program.getRegister("B3");
 			Function mine = program.getFunctionManager().getFunctionContaining(target);
-			java.util.Deque<Address> work = new java.util.ArrayDeque<>(List.of(target));
-			Set<Address> seen = new HashSet<>();
+			java.util.Deque<LinkState> work = new java.util.ArrayDeque<>(List.of(new LinkState(target, 0L, null, null, true, null)));
+			Set<LinkState> seen = new HashSet<>();
 			boolean returns = false;
 			int budget = 8 * MAX_WINDOW;
 			while (!work.isEmpty()) {
-				Instruction insn = decode(work.pop());
+				LinkState state = work.pop();
+				Instruction insn = decode(state.at());
+				// The straight line walked since, in issue order: where a predicate is proven.
+				List<Instruction> run = new ArrayList<>();
 				while (true) {
 					if (insn == null || budget-- < 0) return false;
-					if (!seen.add(insn.getMinAddress())) break;
-					Register load = loadDestination(insn);
-					if (load != null ? overlaps(load, b3) : issueWrites(insn).stream().anyMatch(r -> overlaps(r, b3))) return false;
+					// Loops are followed once for each way B3 stands, wherever B15 is.
+					if (!seen.add(state.key(insn.getMinAddress()))) break;
+					run.add(insn);
 					// BDEC counts its register down, and BDEC and BPOS go either way without a predicate.
 					if (kept != null && (mayWrite(insn, kept) || baseName(insn).startsWith("BDEC") || baseName(insn).startsWith("BPOS"))) return false;
+					boolean callp = baseName(insn).startsWith("CALLP");
+					// A CALLP of its own, once B3 is saved, comes back behind its packet (SPRUFE8B 3.12).
+					if (callp && (!state.saved() || kept != null)) return false;
+					state = linkStep(insn, state, b3);
+					if (state == null) return false;
+					if (callp) { insn = next(insn); continue; }
 					if (transfer(insn)) {
 						Register through = insn.getRegister(0);
-						if (through != null) {
+						if (b3.equals(through)) {
+							if (!state.entry()) return false;
+							returns = true;
+						}
+						// What issues in its delay cycles runs either way; past them only when it is not taken.
+						List<Instruction> window = window(insn);
+						if (window == null) return false;
+						LinkState after = state, beforeSecond = null;
+						Instruction second = null;
+						int secondAt = -1;
+						for (int k = 0; k < window.size(); k++) {
+							Instruction slot = window.get(k);
+							// Another branch in the window is followed only where it is shown not to go when
+							// this one does: then where this one is not taken, the walk goes on at it.
+							if (transfer(slot)) {
+								if (kept != null || predicate(insn) == null || baseName(slot).startsWith("CALLP") || !excludes(run, window, k)) return false;
+								if (second == null) { second = slot; beforeSecond = after; secondAt = k; }
+							}
+							if (kept != null && mayWrite(slot, kept)) return false;
+							after = linkStep(slot, after, b3);
+							if (after == null) return false;
+							if (second == null) seen.add(after.key(slot.getMinAddress()));
+						}
+						// With B3 saved, a branch that lands with a link it set, where it returns to, is a call
+						// that comes back there.
+						if (!b3.equals(through) && kept == null && after.saved() && !after.entry() && after.link() != null &&
+							second == null && returnsTo(insn, window, insn.getMinAddress().getNewAddress(after.link())))
+							work.push(new LinkState(insn.getMinAddress().getNewAddress(after.link()), after.sp(), after.slot(), after.holder(), false, null));
+						else if (through != null) {
 							if (!b3.equals(through) && (kept == null || mine == null || !mine.getEntryPoint().equals(target) || !copiesEntryLink(insn))) return false;
 							returns = true;
 						}
@@ -899,19 +947,17 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 							boolean leaves = kept != null && entered != null && !entered.equals(mine);
 							if (flows.length != 1 || (flow.isCall() && (!leaves || flow.hasFallthrough())) ||
 								(entered != null && !entered.equals(mine) && !leaves)) return false;
-							work.push(flows[0]);
-						}
-						// What issues in its delay cycles runs either way; past them only when it is not taken.
-						List<Instruction> window = window(insn);
-						if (window == null) return false;
-						for (Instruction slot : window) {
-							if (transfer(slot)) return false;
-							Register loaded = loadDestination(slot);
-							if (loaded != null ? overlaps(loaded, b3) : issueWrites(slot).stream().anyMatch(r -> overlaps(r, b3))) return false;
-							if (kept != null && mayWrite(slot, kept)) return false;
-							seen.add(slot.getMinAddress());
+							work.push(after.at(flows[0]));
 						}
 						if (predicate(insn) == null) break;
+						if (second != null) {
+							state = beforeSecond;
+							run.addAll(window.subList(0, secondAt));
+							insn = second;
+							continue;
+						}
+						state = after;
+						run.addAll(window);
 						insn = window.isEmpty() ? next(insn) : next(window.get(window.size() - 1));
 						continue;
 					}
@@ -919,6 +965,130 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				}
 			}
 			return returns;
+		}
+
+		/**
+		 * The branch at {@code window.get(k)} cannot go where the last of {@code run}, whose window it is
+		 * in, does: shown from the predicate facts on that straight line, as the planner shows them.
+		 */
+		private boolean excludes(List<Instruction> run, List<Instruction> window, int k) {
+			if (run.size() > MAX_ISSUED) return false;
+			List<Instruction> path = new ArrayList<>(run);
+			path.addAll(window.subList(0, k + 1));
+			Instruction branch = run.get(run.size() - 1);
+			List<PredicateFact> facts = List.of(new PredicateFact(run.size() - 1, predicate(branch), true));
+			return Boolean.FALSE.equals(decided(path, path.size() - 1, facts, 0));
+		}
+
+		/** {@code link} issues in the cycle {@code branch} lands, right behind its window (SPRUFE8B 3.4). */
+		private boolean returnsTo(Instruction branch, List<Instruction> window, Address link) {
+			Instruction back = next(window.isEmpty() ? branch : window.get(window.size() - 1));
+			if (back == null || !back.getMinAddress().equals(link)) return false;
+			List<Instruction> path = new ArrayList<>();
+			path.add(branch);
+			path.addAll(window);
+			path.add(back);
+			int[] cycles = issueCycles(path);
+			return cycles[cycles.length - 1] == cycles[0] + 1 + DELAY_CYCLES;
+		}
+
+		/**
+		 * Where a walk from code entered with a link stands: its address; B15 less B15 at the entry, null
+		 * when not known; where B3's entry value was stored on the stack, the same way, null when nowhere;
+		 * the register that holds a copy of it, null when none;
+		 * whether B3 holds its entry value; and the constant last written to B3 when not.
+		 */
+		private record LinkState(Address at, Long sp, Long slot, Register holder, boolean entry, Long link) {
+			LinkState at(Address to) { return new LinkState(to, sp, slot, holder, entry, link); }
+			LinkState key(Address to) { return new LinkState(to, null, slot, holder, entry, link); }
+			boolean saved() { return slot != null || holder != null; }
+		}
+
+		/**
+		 * {@code state} after {@code insn} issues, or null where B3 is written before it is saved: a store of
+		 * B3's entry value to a B15 slot, or a copy to A10-A15 or B10-B15, saves it, an unpredicated reload
+		 * from that slot or copy back from that register gives it back, and
+		 * B15 is followed through updating addressing and constant arithmetic. A write is counted when it
+		 * issues (see {@link #returnsThroughLink(Address)}).
+		 */
+		private LinkState linkStep(Instruction insn, LinkState state, Register b3) {
+			Register b15 = program.getRegister("B15");
+			Long sp = state.sp(), slot = state.slot(), link = state.link();
+			Register holder = state.holder();
+			boolean entry = state.entry();
+			boolean sure = predicate(insn) == null;
+			Register load = loadDestination(insn);
+			boolean writes = load != null ? overlaps(load, b3) : issueWrites(insn).stream().anyMatch(r -> overlaps(r, b3));
+			long[] access = stackAccess(insn);
+			Long address = null;
+			if (access != null) {
+				address = sp == null || access.length == 0 ? null : sp + access[0];
+				String name = baseName(insn);
+				if (load == null && name.startsWith("ST")) {
+					boolean saves = name.startsWith("STW.") && b3.equals(insn.getRegister(0));
+					if (saves && entry && sure && address != null) slot = address;
+					// Anything else written over the slot, or somewhere not known, may overwrite it.
+					else if (slot != null && (address == null || Math.abs(address - slot) < 8)) slot = null;
+				}
+				sp = sp == null || access.length == 0 || !sure ? null : sp + access[1];
+			}
+			else if (issueWrites(insn).stream().anyMatch(r -> overlaps(r, b15))) {
+				final long seed = 0x40000000L;
+				Long moved = sure ? constantWrite(insn, b15, Map.of(b15, new long[] { seed, FULL })) : null;
+				sp = sp == null || moved == null ? null : sp + (int) (moved - seed);
+			}
+			// B3's entry value copied to a register a call preserves (SPRAB89B 3.2: A10-A15, B10-B15) is saved
+			// there, as cl6x keeps it (issue #131); anything else written to that register loses it.
+			final long seed = 0x5ac3e971L;
+			if (holder != null && mayWrite(insn, holder)) holder = null;
+			if (entry && sure && !writes && holder == null && slot == null && reads(insn, b3)) {
+				for (Register r : issueWrites(insn)) {
+					Long copy = r.getName().matches("[AB]1[0-5]") ? constantWrite(insn, r, Map.of(b3, new long[] { seed, FULL })) : null;
+					if (copy != null && copy == seed) { holder = r; break; }
+				}
+			}
+			if (writes) {
+				Long back = holder != null && sure && load == null && reads(insn, holder) ? constantWrite(insn, b3, Map.of(holder, new long[] { seed, FULL })) : null;
+				if (load != null && sure && slot != null && slot.equals(address) || back != null && back == seed) { entry = true; link = null; }
+				else if (!(slot != null || holder != null)) return null;
+				else { entry = false; link = sure && load == null ? constantWrite(insn, b3, link == null ? Map.of() : Map.of(b3, new long[] { link, FULL })) : null; }
+			}
+			return new LinkState(state.at(), sp, slot, holder, entry, link);
+		}
+
+		/** {@code insn} names {@code register} among its operands. */
+		private static boolean reads(Instruction insn, Register register) {
+			for (int i = 0; i < insn.getNumOperands(); i++)
+				for (Object o : insn.getOpObjects(i)) if (o instanceof Register r && overlaps(r, register)) return true;
+			return false;
+		}
+
+		private static final java.util.regex.Pattern STACK_OPERAND =
+			java.util.regex.Pattern.compile("\\*(\\+\\+|--|\\+|-)?B15(\\+\\+|--)?(?:\\[(0x[0-9a-fA-F]+|[0-9]+)\\])?");
+
+		/**
+		 * For a load or store through B15: its address less B15 and how far it moves B15, in bytes; an
+		 * empty array when that is not known (a register offset); null when it does not go through B15.
+		 * The offset is in units of the access (SPRUFE8B 3.9.3, Table 3-11).
+		 */
+		private long[] stackAccess(Instruction insn) {
+			for (int i = 0; i < insn.getNumOperands(); i++) {
+				String text = insn.getDefaultOperandRepresentation(i);
+				if (text == null || !text.contains("*")) continue;
+				text = text.replaceAll("\\s", "");
+				if (!text.matches("\\*(\\+\\+|--|\\+|-)?B15(\\D.*)?")) return null;
+				var match = STACK_OPERAND.matcher(text);
+				String name = baseName(insn);
+				String op = name.substring(0, Math.max(0, name.indexOf('.')));
+				int unit = op.matches("(LD|ST)N?DW") ? 8 : op.matches("(LD|ST)N?W") ? 4 : op.matches("(LD|ST)HU?") ? 2 : op.matches("(LD|ST)BU?") ? 1 : 0;
+				if (!match.matches() || unit == 0) return new long[0];
+				String pre = match.group(1), post = match.group(2);
+				long k = (match.group(3) == null ? (pre != null && pre.length() == 2 || post != null ? 1 : 0) : Long.decode(match.group(3))) * unit;
+				if (post != null) return new long[] { 0, post.equals("++") ? k : -k };
+				long offset = "-".equals(pre) || "--".equals(pre) ? -k : k;
+				return new long[] { offset, pre != null && pre.length() == 2 ? offset : 0 };
+			}
+			return null;
 		}
 
 		private final Map<Address, Boolean> keepsLink = new HashMap<>();

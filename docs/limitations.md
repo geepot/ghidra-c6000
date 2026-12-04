@@ -214,6 +214,15 @@ refused and warned where lifting its later part alone would run as the hardware 
 where only returns land loses its fall-through only before other code (see
 [internals](internals.md#latched-branches)); code it gives up that no call, jump or pointer
 names is left in no function, and `C6000 Unowned Code` notes it.
+A call's link is taken as the callee's when the callee returns through B3 unwritten, or saves
+B3 on the stack or in a callee-saved register and gets it back from there before it returns.
+A callee that saves it some other way (a pair store, or a helper such as `__C6000_push_rts`,
+SPRAB89B 4.4.4.1), whose window holds a branch on another register than the one that opened
+it, or that leaves through another register (a far-call trampoline through B30/B31, SPRAB89B
+3.7) stays in its caller's body when the caller's function took it in along the native jump.
+A reload of B3 counts when it issues, though it lands in E5 (SPRUFE8B 4.2.5): a `B B3` issued
+within four cycles of it goes to the old value on the hardware, but is taken as a return through
+the reloaded link.
 
 Trace and activation contracts are documented for
 [closed calls](closed-call-traces.md),
