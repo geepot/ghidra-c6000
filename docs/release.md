@@ -68,6 +68,13 @@ desktop session, or prefix the GUI command with `xvfb-run -a` on Linux. CI runs 
 core suite and headed checks for every matrix row without the proprietary TI
 assembler.
 
+Before a release, also analyse at least one real firmware image and compare it with the
+previous release: functions found and lost, warnings by category, and decompile failures (a
+function that stops decompiling is easy to miss in a count of functions). Load an image whose
+parts come as separate files as one program, each part at its own address: a part that holds
+the addresses of another names functions that are found only when both are there, and
+analysed apart each misses them.
+
 Also run the focused checks for features outside the runner's registry:
 
 | Feature | Fixture | Ghidra test |
