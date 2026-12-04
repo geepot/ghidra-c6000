@@ -859,9 +859,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		 * no transfer into another function on the way. That is a subroutine, which returns to
 		 * whatever link B3 holds, even while it still lies in its caller's body; code that sets B3 or
 		 * issues a call of its own does not, unless it saved B3 on the stack first and reloads it from
-		 * there to return. Loops are followed once.
-		 * ponytail: a write counts when it issues, not when it lands; refine with issue cycles if a
-		 * subroutine ever loads B3 in the last cycles before it returns through the old value.
+		 * there to return. Loops are followed once. A write counts when it issues, except the reload
+		 * that gives B3 back, which counts once it has landed (SPRUFE8B 4.2.5).
 		 */
 		private boolean returnsThroughLink(Address target) {
 			return returnsThroughLink(target, null);
@@ -876,12 +875,14 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		 * call). Code that reloads B3 from somewhere it did not save it, such as its caller's frame, still does
 		 * not come back through the link it was entered with. A branch in another's window is followed only
 		 * where the predicate facts show it cannot go with that one, as with a call and a jump on opposite
-		 * predicates; a branch is a call only where its link is the address it lands in front of.
+		 * predicates; a branch is a call only where its link is the address it lands in front of. A branch
+		 * through another register that holds a constant, a far-call trampoline (SPRAB89B 3.7), is followed
+		 * to the code there, which must come back through B3 in turn.
 		 */
 		private boolean returnsThroughLink(Address target, Register kept) {
 			Register b3 = program.getRegister("B3");
 			Function mine = program.getFunctionManager().getFunctionContaining(target);
-			java.util.Deque<LinkState> work = new java.util.ArrayDeque<>(List.of(new LinkState(target, 0L, null, null, true, null)));
+			java.util.Deque<LinkState> work = new java.util.ArrayDeque<>(List.of(new LinkState(target, 0L, null, false, null, true, null, null, 0)));
 			Set<LinkState> seen = new HashSet<>();
 			boolean returns = false;
 			int budget = 8 * MAX_WINDOW;
@@ -906,7 +907,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					if (transfer(insn)) {
 						Register through = insn.getRegister(0);
 						if (b3.equals(through)) {
-							if (!state.entry()) return false;
+							if (!state.entry() || !settled(run, state)) return false;
 							returns = true;
 						}
 						// What issues in its delay cycles runs either way; past them only when it is not taken.
@@ -932,7 +933,12 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 						// that comes back there.
 						if (!b3.equals(through) && kept == null && after.saved() && !after.entry() && after.link() != null &&
 							second == null && returnsTo(insn, window, insn.getMinAddress().getNewAddress(after.link())))
-							work.push(new LinkState(insn.getMinAddress().getNewAddress(after.link()), after.sp(), after.slot(), after.holder(), false, null));
+							work.push(new LinkState(insn.getMinAddress().getNewAddress(after.link()), after.sp(), after.slot(), after.pair(), after.holder(), false, null, null, 0));
+						// A far-call trampoline: a branch through another register that holds a constant (SPRAB89B
+						// 3.7). The code there is walked on, to its own return through B3. Not a direct jump into
+						// another function, which is a way out of a local subroutine (issue #112).
+						else if (through != null && !b3.equals(through) && kept == null && predicate(insn) == null && trampoline(insn) != null)
+							work.push(landed(after.at(trampoline(insn)), run, window));
 						else if (through != null) {
 							if (!b3.equals(through) && (kept == null || mine == null || !mine.getEntryPoint().equals(target) || !copiesEntryLink(insn))) return false;
 							returns = true;
@@ -947,7 +953,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 							boolean leaves = kept != null && entered != null && !entered.equals(mine);
 							if (flows.length != 1 || (flow.isCall() && (!leaves || flow.hasFallthrough())) ||
 								(entered != null && !entered.equals(mine) && !leaves)) return false;
-							work.push(after.at(flows[0]));
+							work.push(landed(after.at(flows[0]), run, window));
 						}
 						if (predicate(insn) == null) break;
 						if (second != null) {
@@ -993,14 +999,54 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		}
 
 		/**
-		 * Where a walk from code entered with a link stands: its address; B15 less B15 at the entry, null
-		 * when not known; where B3's entry value was stored on the stack, the same way, null when nowhere;
-		 * the register that holds a copy of it, null when none;
-		 * whether B3 holds its entry value; and the constant last written to B3 when not.
+		 * The reload that gave B3 back has landed by the last of {@code run} (SPRUFE8B 4.2.5: a load writes
+		 * in E5, four delay slots on): before then B3 still holds what it held before the reload.
 		 */
-		private record LinkState(Address at, Long sp, Long slot, Register holder, boolean entry, Long link) {
-			LinkState at(Address to) { return new LinkState(to, sp, slot, holder, entry, link); }
-			LinkState key(Address to) { return new LinkState(to, null, slot, holder, entry, link); }
+		private boolean settled(List<Instruction> run, LinkState state) {
+			if (state.reload() != null) {
+				int at = run.size() - 1;
+				while (at >= 0 && !run.get(at).getMinAddress().equals(state.reload())) at--;
+				if (at < 0) return false;
+				int[] cycles = issueCycles(new ArrayList<>(run.subList(at, run.size())));
+				return cycles[cycles.length - 1] - cycles[0] > LOAD_DELAY;
+			}
+			return state.due() <= 0 || issueCycles(run)[run.size() - 1] >= state.due();
+		}
+
+		private static final int LOAD_DELAY = 4;
+
+		/** {@code state} where the last of {@code run}, with {@code window}, lands: a reload still in flight carries over. */
+		private LinkState landed(LinkState state, List<Instruction> run, List<Instruction> window) {
+			if (state.reload() == null && state.due() <= 0) return state;
+			List<Instruction> path = new ArrayList<>(run);
+			path.addAll(window);
+			int[] cycles = issueCycles(path);
+			int lands = cycles[run.size() - 1] + 1 + DELAY_CYCLES, due = state.due() - lands;
+			if (state.reload() != null) {
+				int at = path.size() - 1;
+				while (at >= 0 && !path.get(at).getMinAddress().equals(state.reload())) at--;
+				due = at < 0 ? 1 + LOAD_DELAY : cycles[at] + 1 + LOAD_DELAY - lands;
+			}
+			return new LinkState(state.at(), state.sp(), state.slot(), state.pair(), state.holder(), state.entry(), state.link(), null, Math.max(0, due));
+		}
+
+		/** Where {@code branch} goes through a register that holds a constant, or null. */
+		private Address trampoline(Instruction branch) {
+			Long to = issueTarget(branch);
+			return to == null ? null : branch.getMinAddress().getNewAddress(to);
+		}
+
+		/**
+		 * Where a walk from code entered with a link stands: its address; B15 less B15 at the entry, null
+		 * when not known; where B3's entry value was stored on the stack, the same way, null when nowhere,
+		 * and whether as the odd half of a pair (STDW); the register that holds a copy of it, null when
+		 * none; whether B3 holds its entry value; the constant last written to B3 when not; the reload that
+		 * gave it back, on this straight line, and the cycle of it from its start by which a reload before
+		 * a landing has landed.
+		 */
+		private record LinkState(Address at, Long sp, Long slot, boolean pair, Register holder, boolean entry, Long link, Address reload, int due) {
+			LinkState at(Address to) { return new LinkState(to, sp, slot, pair, holder, entry, link, reload, due); }
+			LinkState key(Address to) { return new LinkState(to, null, slot, pair, holder, entry, link, null, 0); }
 			boolean saved() { return slot != null || holder != null; }
 		}
 
@@ -1015,7 +1061,9 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			Register b15 = program.getRegister("B15");
 			Long sp = state.sp(), slot = state.slot(), link = state.link();
 			Register holder = state.holder();
-			boolean entry = state.entry();
+			boolean entry = state.entry(), pair = state.pair();
+			Address reload = state.reload();
+			int due = state.due();
 			boolean sure = predicate(insn) == null;
 			Register load = loadDestination(insn);
 			boolean writes = load != null ? overlaps(load, b3) : issueWrites(insn).stream().anyMatch(r -> overlaps(r, b3));
@@ -1025,8 +1073,9 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				address = sp == null || access.length == 0 ? null : sp + access[0];
 				String name = baseName(insn);
 				if (load == null && name.startsWith("ST")) {
-					boolean saves = name.startsWith("STW.") && b3.equals(insn.getRegister(0));
-					if (saves && entry && sure && address != null) slot = address;
+					boolean whole = name.startsWith("STW.") && b3.equals(insn.getRegister(0));
+					boolean half = name.startsWith("STDW.") && insn.getRegister(0) != null && overlaps(insn.getRegister(0), b3);
+					if ((whole || half) && entry && sure && address != null) { slot = address; pair = half; }
 					// Anything else written over the slot, or somewhere not known, may overwrite it.
 					else if (slot != null && (address == null || Math.abs(address - slot) < 8)) slot = null;
 				}
@@ -1049,11 +1098,18 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			}
 			if (writes) {
 				Long back = holder != null && sure && load == null && reads(insn, holder) ? constantWrite(insn, b3, Map.of(holder, new long[] { seed, FULL })) : null;
-				if (load != null && sure && slot != null && slot.equals(address) || back != null && back == seed) { entry = true; link = null; }
+				boolean reloads = load != null && sure && slot != null && slot.equals(address) &&
+					(pair ? baseName(insn).startsWith("LDDW.") : baseName(insn).startsWith("LDW."));
+				if (reloads || back != null && back == seed) { entry = true; link = null; reload = reloads ? insn.getMinAddress() : null; due = 0; }
 				else if (!(slot != null || holder != null)) return null;
-				else { entry = false; link = sure && load == null ? constantWrite(insn, b3, link == null ? Map.of() : Map.of(b3, new long[] { link, FULL })) : null; }
+				else {
+					entry = false;
+					link = sure && load == null ? constantWrite(insn, b3, link == null ? Map.of() : Map.of(b3, new long[] { link, FULL })) : null;
+					reload = null;
+					due = 0;
+				}
 			}
-			return new LinkState(state.at(), sp, slot, holder, entry, link);
+			return new LinkState(state.at(), sp, slot, pair, holder, entry, link, reload, due);
 		}
 
 		/** {@code insn} names {@code register} among its operands. */
