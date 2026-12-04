@@ -208,6 +208,12 @@
 
 ### Fixed
 
+* `C6000 Code Pointers` makes a function of a callback that starts where a return lands, with a
+  fetch packet header in the return's delay window. Walking back through code no function owns,
+  it counted the header as a cycle, so the window seemed to end one cycle late and the callback
+  was taken for code run on into (SPRUFE8B 3.10.1: the header replaces the packet's eighth word
+  and is no instruction). Fixture `callback-past-header`.
+
 * An entry point someone declared is disassembled. Ghidra decodes one only where the code from
   it looks like a subroutine, which a reset vector does not, and the entry of a raw image stayed
   undefined bytes.
