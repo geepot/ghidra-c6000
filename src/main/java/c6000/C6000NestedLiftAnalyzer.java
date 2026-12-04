@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
+import ghidra.app.cmd.function.CreateFunctionCmd;
 import ghidra.app.services.AbstractAnalyzer;
 import ghidra.app.services.AnalysisPriority;
 import ghidra.app.services.AnalyzerType;
@@ -107,6 +108,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		if (lifted > 0) Msg.info(this, getName() + "> latched " + lifted + " stretch(es)");
 		// Rows where a latched return lands and no way runs on past it.
 		int settled = 0;
+		Set<Function> cut = new java.util.TreeSet<>(java.util.Comparator.comparing(Function::getEntryPoint));
 		for (Function function : program.getFunctionManager().getFunctions(set, true)) {
 			monitor.checkCancelled();
 			if (C6000ProgramActions.hasActiveReview(program, function)) continue;
@@ -117,9 +119,16 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			Instruction prior = program.getListing().getInstructionBefore(function.getEntryPoint());
 			for (int n = 0; n < 16 && prior != null; n++, prior = program.getListing().getInstructionBefore(prior.getMinAddress()))
 				if (!walker.landingsAt(prior.getMinAddress()).isEmpty()) { rows.add(prior); break; }
-			for (Instruction row : rows) if (settle(program, walker, row, log)) settled++;
+			for (Instruction row : rows) if (settle(program, walker, row, cut, log)) settled++;
 		}
 		if (settled > 0) Msg.info(this, getName() + "> " + settled + " return landing(s) with no way on");
+		// Code that only such a row fell into is no longer the function's: give the body up, and a
+		// switch override there with it, which the decompiler cannot take for a branch it never reaches.
+		for (Function function : cut) {
+			monitor.checkCancelled();
+			CreateFunctionCmd.fixupFunctionBody(program, function, monitor);
+		}
+		if (!cut.isEmpty()) C6000JumpTableAnalyzer.repairDetachedOverrides(program, monitor, log);
 		return true;
 	}
 
@@ -133,17 +142,19 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 	 * sure, so {@code row} has no fall-through, and that is kept only where every branch that lands
 	 * there still runs what the hardware runs.
 	 */
-	private static boolean settle(Program program, C6000CallAnalyzer.Walker walker, Instruction row, MessageLog log) {
+	private static boolean settle(Program program, C6000CallAnalyzer.Walker walker, Instruction row, Set<Function> cut, MessageLog log) {
 		var listing = program.getListing();
 		Address site = row.getMinAddress();
 		var held = walker.landingsAt(site);
 		if (held.isEmpty() || held.size() > 2 || row.getFallThrough() == null) return false;
-		// Only where what follows is other code: a function's entry, another function's body, or
-		// code no function owns. Inside its own function the fall-through is left to the decompiler.
+		// Only where what follows is other code: a function's entry, another function's body, code no
+		// function owns, or code of its own body that no jump reaches, which only this fall-through
+		// entered. Where a jump of the function reaches it, the fall-through is left to the decompiler.
 		var functions = program.getFunctionManager();
 		Address next = row.getFallThrough();
 		Function own = functions.getFunctionContaining(site), behind = functions.getFunctionContaining(next);
-		if (functions.getFunctionAt(next) == null && behind != null && behind.equals(own)) return false;
+		boolean inside = functions.getFunctionAt(next) == null && behind != null && behind.equals(own);
+		if (inside && jumpedTo(program, next, row)) return false;
 		Set<Integer> slots = new HashSet<>();
 		for (var land : held) {
 			if (land.kind() != 3 || land.sure()) return false;
@@ -185,12 +196,20 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 				return false;
 			}
 			C6000DelaySlots.announce(program, new ghidra.program.model.address.AddressSet(site, row.getMaxAddress()));
+			if (inside) cut.add(own);
 			return true;
 		}
 		catch (Exception e) {
 			log.appendMsg("C6000 Nested Branch Lifting", "left the landing at " + site + " as it was: " + e.getMessage());
 			return false;
 		}
+	}
+
+	/** Whether a jump, a switch case or an override reaches {@code at} other than from {@code row}. */
+	private static boolean jumpedTo(Program program, Address at, Instruction row) {
+		for (Reference ref : program.getReferenceManager().getReferencesTo(at))
+			if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isCall() && !row.contains(ref.getFromAddress())) return true;
+		return false;
 	}
 
 	/**

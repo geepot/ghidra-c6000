@@ -3193,6 +3193,47 @@ CASES = [
         B       .S2     B3
         NOP             5
 """),
+    # eptail with no p, and g no function: nothing calls or jumps to g, so only the NOP 3 fell into
+    # it, and it is no code of this function. The taken way returns 7, which the other way overwrites with h's
+    # argument only after the jump has landed. g passes A4 on to h and returns h's result, so with g
+    # taken in no return of this function shows a value of its own and the decompiler makes it void.
+    # The C must return a ? 7 : h(b + 1), with g's code (+ 0x55) no part of it.
+    ("eptailr", True, """{n}:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .L1     A4,A0
+        MV      .L1X    B4,A4
+        NOP             1
+        NOP             1
+        LDW     .D1T1   *A6,A0
+        NOP             1
+        .word   0xe0000000
+  [ A0] B       .S1     {n}_tail
+{n}_in:
+  [!A0] B       .S1     {n}_h
+||[ A0] ADDK    .S2     8,B15
+  [ A0] B       .S2     B3
+        MVK     .S1     7,A4
+        NOP             2
+        ADDKPC  .S2     {n}_ret,B3,0
+||      ADD     .L1X    B4,1,A4
+{n}_ret:
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+{n}_tail:
+        NOP             3
+{n}_g:
+        STW     .D2T2   B3,*B15--[2]
+        B       .S1     {n}_h
+        ADDK    .S1     0x55,A4
+        ADDKPC  .S2     {n}_gret,B3,3
+{n}_gret:
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+"""),
 ]
 # Known-bads that native lifting now gets right by latching their branches (issue #73). What
 # their C must contain:
@@ -3203,7 +3244,7 @@ CASES = [
 #            lands in the first's target
 LIFTED = {"surert": ["+ 0x71", "+ 1"], 
     "callret": ["callret_h(param_2 + 1)"],
-    "ldhdr": ["ldhdr_h(param_2 + 1)"], "winhdr": ["winhdr_h(param_2 + 1)"], "eptail": ["eptail_h(param_2 + 1)", "param_2 + 1"], "hdrent": ["hdrent_h(param_2 + 1)"],
+    "ldhdr": ["ldhdr_h(param_2 + 1)"], "winhdr": ["winhdr_h(param_2 + 1)"], "eptail": ["eptail_h(param_2 + 1)", "param_2 + 1"], "eptailr": ["eptailr_h(param_2 + 1)", "return 7;"], "hdrent": ["hdrent_h(param_2 + 1)"],
     # both taken: the second jump lands behind the fourth instruction of the first's target
     "indep": ["0x11", "0x21", "0x101", "0x201", "+ 0x1000"],
     "tri": ["return 3;", "0x13", "0x43b"],
@@ -3268,7 +3309,7 @@ PLAIN = {"swmv": ["switch(", "+ 0x30", "+ 0x10", "+ 0x20"], "swcase": ["switch("
          "swtwo": ["switch(", "0x28"], "farlink": ["farlink_h(param_1 + 0x2d)", "+ 1;"], "twocall": ["(0,*param_1)", "(0,param_1[1])"],
          **{name: ["(*param_3)(param_2)", "+ 9"] for name in ("mjoin", "mjoinp", "mjoinu")},
          "mjoind": ["mjoind_h(param_2)", "+ 9"], "mjoinm": ["(*param_3)(param_2 + 1)", "+ 9"]}
-ABSENT = {"eptail": ["0x55", "param_5"], "hdrent": ["0x77"], "surert": ["0x3"], "lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] for name in ("lguard", "lguard0", "lafter")}, "lnewfn": ["lnewfn_h("], "cpyretp": ["return param_1 + 1;"], "a3arg": ["a3arg_h(7"], "mjoinf": ["+ 9"], "mjoinx": ["+ 9"], "mjoinj": ["+ 9"],
+ABSENT = {"eptail": ["0x55", "param_5"], "eptailr": ["0x55", "void eptailr("], "hdrent": ["0x77"], "surert": ["0x3"], "lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] for name in ("lguard", "lguard0", "lafter")}, "lnewfn": ["lnewfn_h("], "cpyretp": ["return param_1 + 1;"], "a3arg": ["a3arg_h(7"], "mjoinf": ["+ 9"], "mjoinx": ["+ 9"], "mjoinj": ["+ 9"],
           **{name: ["return iVar1 + 7;"] for name in ("cpyclob", "cpyclobs", "cpybdec", "cpydeep", "cpyunk", "cpytwo")}}
 # Labels declared as functions too, as a symbol table or a seed list would, and what the C of the
 # function at a label must hold.
