@@ -3161,6 +3161,54 @@ CASES = [
         B       .S2     B3
         NOP             5
 """),
+    # callret with a load into A1 four cycles before the return, and a fetch packet header (SPRUFE8B
+    # 3.10.2, no compact words) between them. The header issues nothing: both jumps read A1 before
+    # the load lands (SPRUFE8B 4.2.5), so they stay exclusive and the C is callret's.
+    ("ldhdr", True, """{n}:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .L1     A4,A1
+        MV      .L1X    B4,A4
+        NOP             1
+        LDW     .D1T1   *A6,A1
+        NOP             1
+        NOP             1
+        .word   0xe0000000
+  [ A1] B       .S1     {n}_h
+{n}_in:
+  [!A1] B       .S2     B3
+        MVKL    .S2     {n}_ret,B3
+        MVKH    .S2     {n}_ret,B3
+        ADD     .L1     A4,1,A4
+||      ADDK    .S2     8,B15
+        NOP             1
+        NOP             1
+{n}_ret:
+        LDW     .D2T2   *B15,B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+"""),
+    # callret with a fetch packet header in the windows of its jumps: the call still lands with its link.
+    ("winhdr", True, """{n}:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .L1     A4,A1
+        MV      .L1X    B4,A4
+  [ A1] B       .S1     {n}_h
+{n}_in:
+  [!A1] B       .S2     B3
+        MVKL    .S2     {n}_ret,B3
+        MVKH    .S2     {n}_ret,B3
+        .word   0xe0000000
+        ADD     .L1     A4,1,A4
+||      ADDK    .S2     8,B15
+        NOP             1
+        NOP             1
+{n}_ret:
+        LDW     .D2T2   *B15,B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+"""),
 ]
 # Known-bads that native lifting now gets right by latching their branches (issue #73). What
 # their C must contain:
@@ -3171,6 +3219,7 @@ CASES = [
 #            lands in the first's target
 LIFTED = {"surert": ["+ 0x71", "+ 1"], 
     "callret": ["callret_h(param_2 + 1)"],
+    "ldhdr": ["ldhdr_h(param_2 + 1)"], "winhdr": ["winhdr_h(param_2 + 1)"],
     # both taken: the second jump lands behind the fourth instruction of the first's target
     "indep": ["0x11", "0x21", "0x101", "0x201", "+ 0x1000"],
     "tri": ["return 3;", "0x13", "0x43b"],

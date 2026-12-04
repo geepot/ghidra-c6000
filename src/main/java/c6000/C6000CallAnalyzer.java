@@ -460,8 +460,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			while (prior.size() < MAX_WINDOW) {
 				Instruction previous = listing.getInstructionBefore(at.getMinAddress());
 				if (previous == null || (!adjacent(previous, at) && !headerBetween(previous, at))) break;
-				prior.add(0, previous);
 				at = previous;
+				// A fetch packet header decoded in the listing issues nothing: step over it, as next()
+				// does, or it takes a cycle (SPRUFE8B 3.10.2).
+				if (baseName(previous).equals("CPKT")) continue;
+				prior.add(0, previous);
 				List<Instruction> path = new ArrayList<>(prior);
 				path.add(insn);
 				int[] issue = issueCycles(path);
