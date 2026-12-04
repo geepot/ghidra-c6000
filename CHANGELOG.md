@@ -236,7 +236,6 @@
 * A latched call that lands on a way which wrote no link for it is not taken to come back to
   the listing's return point: the nest is warned, not lifted (a jump can leave a call's window
   before the link is written).
-
 * A function made at a switch's case, because a word of the jump table named it before the
   switch was recovered, is given back to the function whose switch jumps to it. Only a function
   nothing calls and no person or symbol table named.
@@ -249,7 +248,9 @@
   pointer. Every other `LDW` loads from its address as it is.
 * A latched landing is unconditional where nothing comes in between its branch and it, also in
   a stretch that code outside it reaches elsewhere: a return that always lands no longer falls
-  through, in the listing, into the code behind it.
+  through, in the listing, into the code behind it. A fetch packet header is no way in: it
+  replaces its packet's eighth word and is no instruction (SPRUFE8B 3.10.1), so what falls into
+  the word behind it is the instruction before it.
 * Code no function owns that a far jump through a register goes to is made a function.
 
 * Function bodies take in the code the function runs on into. A body is fitted when it is

@@ -183,7 +183,8 @@ and adds a landing wherever a branch lands outside its own stretch, in the code 
 taken branch went to. A transfer that lands with a constant written to `B3` since the last
 call is a call returning there, in the hardware model and so in the plan. `c_landN_sure`
 makes a landing unconditional where the plan's own runs always reach it with the latch
-set and nothing outside the plan enters the code they run; only landings inside the
+set and nothing outside the plan enters the code they run (a fetch packet header, which is
+no instruction, is no way in); only landings inside the
 stretch qualify, because a run stops outside it once nothing is in flight. The listing is
 then checked again and put back if it does not match.
 A latched branch reports no flow to Ghidra, and its landing instruction does, so every
