@@ -161,6 +161,7 @@ TI = [
     case("predicated-register-jump", "PredicatedRegisterJump", "C6000_PREDICATED_REGISTER_JUMP_OK", "json", analysis=True),
     case("same-packet-hazard", "SamePacketHazard", "C6000_SAME_PACKET_HAZARD_OK", "json", analysis=True),
     case("lost-fallthrough", "LostFallthrough", "C6000_LOST_FALLTHROUGH_OK", "json", analysis=True),
+    case("absorbed-callee", "AbsorbedCallee", "C6000_ABSORBED_CALLEE_OK", "json", analysis=True),
 ]
 
 
@@ -371,6 +372,8 @@ def main():
                     command += ["-preScript", "C6000SamePacketHazardTest.java", "prepare", directory / "cases.json"]
                 elif fixture == "lost-fallthrough":
                     command += ["-preScript", "C6000LostFallthroughTest.java", "prepare", directory / "cases.json"]
+                elif fixture == "absorbed-callee":
+                    command += ["-preScript", "C6000AbsorbedCalleeTest.java", "prepare", directory / "cases.json"]
                 elif fixture not in ELF:
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
                 for script, script_args, _ in scripts:
