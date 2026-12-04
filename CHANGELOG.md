@@ -4,6 +4,12 @@
 
 ### Changed
 
+* The analysis floating-point model's add, subtract, conversion and compare macros, the integer
+  compares (32- and 40-bit) and `SET` compute their results without p-code branches, with the
+  same semantics (SPRUFE8B 3.12). Their selector parameters are constants and their conditions
+  plain comparisons, so the decompiler removed a dead arm at each and warned "Removing
+  unreachable block" at the instruction itself. The exact model is unchanged.
+
 * A late-result `C6000 Same-Packet Hazard` warning says why the write could not be held back:
   another write to the register, control coming in (and where), or a transfer landing between
   the two (and which).
