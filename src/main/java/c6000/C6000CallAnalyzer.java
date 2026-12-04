@@ -1145,8 +1145,10 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				if (insn == null || externalEntry(insn)) return true;
 				for (Reference ref : program.getReferenceManager().getReferencesTo(at))
 					if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough() && !own.contains(ref.getFromAddress())) return true;
-				// Falling in from an instruction the plan does not run.
+				// Falling in from an instruction the plan does not run; a fetch packet's header runs
+				// nothing, and what falls in is the instruction before it.
 				Instruction prior = listing.getInstructionBefore(at);
+				if (prior != null && baseName(prior).equals("CPKT")) prior = listing.getInstructionBefore(prior.getMinAddress());
 				if (prior == null || walked.contains(prior.getMinAddress()) || !adjacent(prior, insn) && !headerBetween(prior, insn)) continue;
 				Instruction owner = C6000DelaySlots.unitOwner(program, prior);
 				if (walked.contains(owner.getMinAddress())) continue;
