@@ -949,7 +949,16 @@ taken, the `BNOP`'s delay cycle does nothing, so the hardware and the lifted lis
 the same instructions on every path and the C, `x == 0 ? 1 : x`, is exact), a jump and a
 return in one execute packet (`samepkt`), and issue #50's continued jump with its
 preempting return (`preempt`), which matches the lifted listing once the jump is
-continued. Both endians.
+continued. `zra` and `ztail` (known-bad on development, which warns and calls nothing) issue
+a jump and, a cycle later, a call on the same predicate: the jump lands at an `ADDKPC` that
+writes the call's link, the call lands behind it, and the call's own landing is one no run
+makes. Each must be latched, unwarned, with the call in its C (`c ? 2a + 64 : a` for `zra`).
+`aft3c` (a nest behind a `CALLP`), `comp` (a loop that leaves through a `CALLP`'s packet) and
+`tworet` (two returns that land behind a function's last instruction, with another function
+next, declared) are known-bad on development, which warns at each; latched, they must be
+unwarned, `aft3c` with the call to h on its taken path and `comp` with its loop and the
+`CALLP` behind it. `twostub` is `tworet` with a tail-call stub of no function behind the last
+row; its C must not hold the stub's call (`0x32`), which no run reaches. Both endians.
 
 `nested-window` now also has lifted cases: `callret`, `tri` and `bnop4` are no longer
 warned, because their branches are latched (issue #73), and the check requires a latched

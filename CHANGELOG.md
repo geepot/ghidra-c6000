@@ -313,6 +313,33 @@
   and with it only when that was refused; a function that compiled before keeps its
   schedule. `C6000PipelineCompiler.maxStates` holds the state cap (4096).
 
+* `C6000 Nested Branch Lifting` latches nests beside a `CALLP`. A `CALLP` has no latched
+  form, and its execute packet idles for its whole window: the callee comes back behind the
+  packet by the calling convention (SPRAB89B 3.1.1), and nothing of the `CALLP` is in flight
+  there (SPRUFE8B 3.12 CALLP: an implied NOP 5 in E2-E6). A stretch now ends before a
+  `CALLP`, a nest that starts directly behind one is not taken back into its window, and
+  the check that compares a plan with the hardware runs a `CALLP` natively, writing its link
+  in E1. Before, every nest near a `CALLP` was refused and
+  warned, and its C was wrong. A plan cut at a `CALLP` takes only a return to land on every
+  run; where two returns land on one instruction and every way there issues one of them,
+  that instruction has no fall-through. Before, the decompiler took in the code behind it,
+  another function's or a stub's, and lost the value returned.
+
+* `C6000 Nested Branch Lifting` latches a nest one of whose landings no run makes. A jump
+  and, a cycle later, a call on the same predicate: taken, the jump lands first and the call
+  lands in its target code; not taken, neither runs, so nothing lands the call behind its
+  own window. The plan put the call's return jump (kind 4) on that dead landing too, the row
+  then held three landings, and the nest was refused and warned though its C was wrong
+  without a warning anyway (no call). A return jump now goes only where a run lands the call,
+  and a sure return goes on at the next instruction when its latch is not set, so code that
+  comes in late runs on as the hardware does in p-code emulation (c6000.sinc `Land`); the
+  decompiler ignores a return's target, so its C still ends there. Where a plan with every
+  landing still does not run what the hardware runs, a second one leaves out a call's landing
+  that only code an earlier branch went to would take; the stretch then gets a `C6000 Late
+  Entry` note, as it does where an idle landing splits a multicycle NOP: code that comes in
+  between its branches and that nothing names would lose its call. In such a plan only a
+  return is taken to land on every run.
+
 * `LDW` loads from its address as it is. The alignment mask it had hid a pointer into the
   frame from the decompiler, which dropped the frame stores such a load reads (issue #162).
 * `C6000 Code Pointers` makes a function of code named by a pointer right behind a tail call

@@ -166,10 +166,27 @@ its predicate and target as it issues, and the instruction it lands behind trans
 branches that are both taken are covered: the second lands in the first one's target code.
 It does not cover a loop that comes round with a branch still in flight (software-pipelined
 loops), a landing behind an instruction in another branch's native delay slot, a call that
-lands with another branch still in flight, `CALLP`, `BDEC` or `BPOS`; those keep the
-`C6000 Nested Delay Windows` warning, which says why latching does not fix them. A landing
-at a latched register target in another branch's target code is left as an unresolved
-indirect jump.
+lands with another branch still in flight, a `CALLP` issued with a branch still pending, which
+SPRUFE8B says should not occur (3.12 CALLP: "no other branches should be pending"), `BDEC` or
+`BPOS`; those keep the `C6000 Nested Delay Windows` warning, which says why latching does
+not fix them. A landing at a latched register target in another branch's target code is left
+as an unresolved indirect jump. A `CALLP` stays native: a stretch ends before it, and
+nothing of it is in flight behind its packet. A branch that would land only past that cut, in code an earlier
+branch went to, gets no landing in the stretch, jump or return alike: code entering late with
+it in flight would reach the `CALLP` with a branch pending, which SPRUFE8B 3.12 says should
+not occur. A landing no run makes stays, for code that comes in late; where the plan with
+every landing does not run what the hardware runs, a call's landing that only code
+entered late would take is left out, and the stretch gets a `C6000 Late Entry` note.
+The note's plan was compared with the hardware from every way in the analysis knows: the
+stretch's first instruction, each label a jump from outside the stretch reaches, and each
+function entry, entry point and address referenced as data (one code holds a pointer to) in
+it. Code that comes in at another address in the stretch, one nothing names (an unresolved
+computed jump, a caller the analysis has not seen), may lose the left-out call in its C. If you
+know of such a way in, declare a function there before analysis, as a symbol table or a seed
+list does: the stretch is then compared from there too, and where the plan does not hold for
+it the nest is warned instead of latched (`nested-window` case `fnmid`). A stretch already
+latched is not planned again: a function made in it after analysis, though the analyzer runs
+again on it, leaves the stretch latched as it was.
 
 Native delay recovery remains conservative for nested transfers and BDEC/BPOS.
 Native lifting cannot place a
