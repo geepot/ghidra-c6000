@@ -20,7 +20,7 @@ public class C6000NestedWindowTest extends GhidraScript {
 		long entry, h, end;
 		long[] warn;
 		String[] c;
-		long[] functions, labels, declare, decode, named, entered, link, unowned, split;
+		long[] functions, labels, declare, decode, named, entered, link, unowned, split, sure;
 		@com.google.gson.annotations.SerializedName("plain_at") long plainAt;
 		String[] either, plain, absent;
 	}
@@ -113,6 +113,14 @@ public class C6000NestedWindowTest extends GhidraScript {
 			if (item.split != null) for (long at : item.split) splitWanted.add(at);
 			if (!splits.equals(splitWanted))
 				throw new AssertionError(item.name + ": split link warnings at " + hex(splits) + ", want " + hex(splitWanted));
+			// A branch that lands behind this instruction on every path the plan runs is not shown as
+			// conditional there: no way into its path, the plan's own branches included.
+			if (item.sure != null) for (long at : item.sure) {
+				var behind = getInstructionAt(toAddr(at));
+				var flow = behind == null ? null : behind.getFlowType();
+				if (flow == null || flow.isConditional() || !(flow.isJump() || flow.isCall() || flow.isTerminal()))
+					throw new AssertionError(item.name + ": the landing behind " + toAddr(at) + " is not sure: " + (flow == null ? "no instruction" : flow));
+			}
 			// Code that nothing names is noted where it starts and is no function (C6000 Unowned Code).
 			if (item.unowned != null) for (long at : item.unowned) {
 				boolean noted = false;

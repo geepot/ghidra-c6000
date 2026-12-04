@@ -718,6 +718,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			Lifting plan = new Lifting(first, last, latches);
 			Map<String, boolean[]> uses = null;
 			Map<String, Set<Address>> paths = null;
+			Map<String, Set<Address>> starts = null;
 			Set<Address> walked = null;
 			// As planned; and if that does not run what the hardware runs, with each call sent on to
 			// where it returns when that is not the next instruction (issues #105, #66).
@@ -728,6 +729,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				landingUse = new HashMap<>();
 				landingWalk = new HashSet<>();
 				landingPath = new HashMap<>();
+				landingStart = new HashMap<>();
 				try {
 					why = compare(first, outer, null, candidate);
 					for (int i = 0; why == null && i < entries.size(); i++) why = compare(entries.get(i)[0], entries.get(i)[1], null, candidate);
@@ -736,9 +738,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					uses = landingUse;
 					walked = landingWalk;
 					paths = landingPath;
+					starts = landingStart;
 					landingUse = null;
 					landingWalk = null;
 					landingPath = null;
+					landingStart = null;
 				}
 				if (why == null) {
 					latches = tried;
@@ -770,11 +774,19 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				for (int i = 0; i < sure.size(); i++) {
 					Latch latch = sure.get(i);
 					if (!latch.sure()) continue;
-					Set<Address> path = paths.get(latch.land().getMinAddress() + "/" + latch.slot());
+					String key = latch.land().getMinAddress() + "/" + latch.slot();
+					Set<Address> path = paths.get(key);
 					if (path != null) {
+						// The runs begin at this branch, or at one issued before it whose window was
+						// still open: a way in after that one skips it, and its landing with it. The starts
+						// are gathered over every run, the ones from a label too: a run's start is skipped
+						// here even where, in another run, a branch was in flight at it. That run, entered
+						// at the label, then does not set the latch, and marks the landing conditional itself.
+						Set<Address> begin = starts.getOrDefault(key, Set.of(latch.branch().getMinAddress()));
 						Set<Address> run = new HashSet<>(path);
 						run.add(latch.branch().getMinAddress());
-						if (!entered(run, latch.branch(), latches, exits)) continue;
+						run.addAll(begin);
+						if (!entered(run, begin, latches, exits)) continue;
 					}
 					sure.set(i, new Latch(latch.branch(), latch.slot(), latch.land(), latch.kind(), latch.target(), false));
 					changed = true;
@@ -1131,22 +1143,35 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		private Set<Address> landingWalk;
 		/** Set while planning: per landing, every instruction run between its branch's issue and it, the landing's own included. */
 		private Map<String, Set<Address>> landingPath;
+		/** Set while planning: per landing, where the runs that make its path begin: its own branch, or one issued before it whose window was still open. */
+		private Map<String, Set<Address>> landingStart;
 
 		/** True when code a plan runs, past its first instruction, is also reached from outside the plan. */
 		private boolean entered(Set<Address> walked, Instruction first, List<Latch> latches, Set<Address> exits) {
+			return entered(walked, Set.of(first.getMinAddress()), latches, exits);
+		}
+
+		/** The same, for a run that may begin at any of several instructions. */
+		private boolean entered(Set<Address> walked, Set<Address> begin, List<Latch> latches, Set<Address> exits) {
 			Set<Address> own = new HashSet<>();
+			// While planning, a latched branch may not stand in the listing yet: the plan's own is used.
+			Map<Address, Instruction> planned = new HashMap<>();
 			for (Latch latch : latches) {
 				own.add(latch.branch().getMinAddress());
 				own.add(latch.land().getMinAddress());
+				planned.put(latch.branch().getMinAddress(), latch.branch());
 			}
 			for (Address at : walked) {
-				if (at.equals(first.getMinAddress())) continue;
+				if (begin.contains(at)) continue;
 				Instruction insn = listing.getInstructionAt(at);
+				if (insn == null) insn = planned.get(at);
 				if (insn == null || externalEntry(insn)) return true;
 				for (Reference ref : program.getReferenceManager().getReferencesTo(at))
 					if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough() && !own.contains(ref.getFromAddress())) return true;
-				// Falling in from an instruction the plan does not run.
+				// Falling in from an instruction the plan does not run; a fetch packet's header runs
+				// nothing, and what falls in is the instruction before it.
 				Instruction prior = listing.getInstructionBefore(at);
+				if (prior != null && baseName(prior).equals("CPKT")) prior = listing.getInstructionBefore(prior.getMinAddress());
 				if (prior == null || walked.contains(prior.getMinAddress()) || !adjacent(prior, insn) && !headerBetween(prior, insn)) continue;
 				Instruction owner = C6000DelaySlots.unitOwner(program, prior);
 				if (walked.contains(owner.getMinAddress())) continue;
@@ -1294,6 +1319,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			Instruction[] set = new Instruction[8];
 			@SuppressWarnings("unchecked")
 			Set<Address>[] since = new Set[8];
+			@SuppressWarnings("unchecked")
+			Set<Address>[] from = new Set[8];
 			Instruction insn = first;
 			while (true) {
 				if (insn == null) return Run.unproven("the latched lifting runs into code that does not decode");
@@ -1306,7 +1333,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				}
 				if (seen.size() > MAX_ISSUED) return Run.unproven("the latched lifting runs too far to compare");
 				if (landingWalk != null) landingWalk.add(at);
-				for (int k = 0; k < set.length; k++) if (set[k] != null && since[k] != null) since[k].add(at);
+				for (int k = 0; k < set.length; k++) if (since[k] != null) since[k].add(at);
 				Instruction next = next(insn);
 				if (transfer(insn)) {
 					Instruction listed = lifting == LISTED ? listing.getInstructionAt(at) : null;
@@ -1315,8 +1342,20 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					if (slot == null) return Run.unproven(insn + " at " + at + " is not latched with the others");
 					Boolean go = predicate(insn) == null ? Boolean.TRUE : taken.get(at);
 					if (go == null) return Run.unproven(insn + " at " + at + " is latched on a predicate this check cannot follow");
+					// Whether this branch's landing is passed with its latch set may hang on a branch
+					// issued before it whose window is still open, taken here or not: then its path
+					// starts where that one issued, and holds this one. A window is followed until
+					// its landing, whether its branch is taken or not.
+					Set<Address> path = new HashSet<>();
+					Set<Address> begin = new HashSet<>();
+					for (int k = 0; k < set.length; k++) if (k != slot && since[k] != null) {
+						path.addAll(since[k]);
+						begin.addAll(from[k]);
+					}
+					if (begin.isEmpty()) begin.add(at);
 					set[slot] = go ? insn : null;
-					since[slot] = go ? new HashSet<>() : null;
+					since[slot] = path;
+					from[slot] = begin;
 				}
 				else if (!idle(insn) && runs(insn, region, facts)) trace.add(at.toString());
 				boolean called = false;
@@ -1332,10 +1371,18 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					Instruction branch = set[land.slot()];
 					if (landingUse != null) landingUse.computeIfAbsent(at + "/" + land.slot(), k -> new boolean[2])[branch != null ? 0 : 1] = true;
 					if (branch == null && land.sure()) return Run.unproven("the landing at " + at + " takes its latch as set, and it is not on this path");
-					if (branch == null) continue;
+					if (branch == null) {
+						since[land.slot()] = null;
+						from[land.slot()] = null;
+						continue;
+					}
 					set[land.slot()] = null;
-					if (landingPath != null && since[land.slot()] != null)
+					if (landingPath != null && since[land.slot()] != null) {
 						landingPath.computeIfAbsent(at + "/" + land.slot(), k -> new HashSet<>()).addAll(since[land.slot()]);
+						landingStart.computeIfAbsent(at + "/" + land.slot(), k -> new HashSet<>()).addAll(from[land.slot()]);
+					}
+					since[land.slot()] = null;
+					from[land.slot()] = null;
 					boolean others = java.util.Arrays.stream(set).anyMatch(java.util.Objects::nonNull);
 					if (land.target() == null && branch.getRegister(0) == null)
 						return Run.unproven("a landing at " + at + " reads a register target " + branch + " never latched");

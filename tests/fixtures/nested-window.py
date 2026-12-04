@@ -3075,6 +3075,92 @@ CASES = [
 """),
     # known-bad: f runs on into the call, and the return behind it is predicated, so that way into p is real
     ("splitlive", False, behindreturn(ret="  [ A2] BNOP    .S2     B3,0\n", split="{n}_split:\n", stop="")),
+    # A function entered between two returns of opposite predicates: entered there, only the
+    # second runs, so its landing is not sure. cb: !A0 ? a + 0x10 : a.
+    ("surecb", False, """{n}:
+        ADDK    .S1     1,A4
+  [!A0] B       .S2     B3
+        ADDK    .S1     5,A4
+        NOP
+{n}_cb:
+  [ A0] BNOP    .S2     B3,5
+        ADDK    .S1     0x10,A4
+        B       .S2     B3
+        NOP             5
+"""),
+    # The same with two jumps. cb: !A0 ? a + 0x10 : a + 9.
+    ("surecbj", False, """{n}:
+        ADDK    .S1     1,A4
+  [!A0] B       .S1     {n}_fw
+        ADDK    .S1     5,A4
+        NOP
+{n}_cb:
+  [ A0] B       .S1     {n}_q
+        NOP             5
+        ADDK    .S1     0x10,A4
+        B       .S2     B3
+        NOP             5
+{n}_fw:
+        ADDK    .S1     7,A4
+        NOP             5
+        B       .S2     B3
+        NOP             5
+{n}_q:
+        ADDK    .S1     9,A4
+        B       .S2     B3
+        NOP             5
+"""),
+    # A conditional jump issued in another jump's window (SPRUFE8B 3.6, 4.2.6), with the rest of the
+    # window decoded and the inner jump not: the planner decodes that one itself. It is the plan's
+    # own branch, no way in, and the outer jump lands whenever it issues. A1 ? a + 0x20 : a + 0x17.
+    ("nestown", False, """{n}:
+        MV      .L1X    B4,A1
+        ADDK    .S1     1,A4
+        B       .S1     {n}_t
+  [ A1] B       .S2     {n}_x
+{n}_rest:
+        NOP             1
+        ADDK    .S1     4,A4
+        ADDK    .S1     5,A4
+{n}_sure:
+        ADDK    .S1     6,A4
+{n}_t:
+        ADDK    .S1     7,A4
+        B       .S2     B3
+        NOP             5
+{n}_x:
+        ADDK    .S1     9,A4
+        B       .S2     B3
+        NOP             5
+"""),
+    # The same with a fetch packet header in the window (SPRUFE8B 3.10.1, Table 3-12: it replaces
+    # the packet's eighth word; 3.10.2.1: one with no compact words), and the window decoded: the
+    # header issues nothing, and what falls into the word behind it is the instruction before it,
+    # which the plan runs. A1 ? a + 0x25 : a + 0x1c.
+    ("hdrsure", False, """{n}:
+        MV      .L1X    B4,A1
+        ADDK    .S1     1,A4
+        ADDK    .S1     2,A4
+        ADDK    .S1     3,A4
+        B       .S1     {n}_t
+{n}_win:
+        ADDK    .S1     4,A4
+  [ A1] B       .S2     {n}_x
+        .word   0xe0000000
+        NOP             1
+        ADDK    .S1     5,A4
+{n}_sure:
+        ADDK    .S1     6,A4
+{n}_t:
+        ADDK    .S1     7,A4
+        NOP             1
+        B       .S2     B3
+        NOP             5
+{n}_x:
+        ADDK    .S1     9,A4
+        B       .S2     B3
+        NOP             5
+"""),
 ]
 # Known-bads that native lifting now gets right by latching their branches (issue #73). What
 # their C must contain:
@@ -3145,7 +3231,7 @@ LIFTED = {"surert": ["+ 0x71", "+ 1"],
     "callarml0": ["param_2 + 3;", "return param_2 + 100;"],
 }
 # What the C of a case that latches nothing must hold, and must not.
-PLAIN = {"swmv": ["switch(", "+ 0x30", "+ 0x10", "+ 0x20"], "swcase": ["switch("], "ldtop": ["return"], "lnkpath": ["if (param_2 == 0)", "lnkpath_h(", "*param_3 = ", "do {"], "jtn": ["switch("], "alb": ["= param_1;", "= param_3;"], "ldlat": ["param_3 + 1"], "ld54m": ["== 5"], "lnkpathc": ["lnkpathc_h(", "*param_3 = "], "kpre0": ["kpre0_h(", "+ 0x10"], "kwp0": ["kwp0_h(", "+ 0x10"], "cpyret": ["return param_1 + 1;"], "cpycall": ["return iVar1 + 7;"], "cpyfar": ["return iVar1 + 7;"], "cpyti": ["return param_2 + 1;"],
+PLAIN = {"nestown": ["+ 0x20", "+ 0x17"], "hdrsure": ["+ 0x25", "+ 0x1c"], "swmv": ["switch(", "+ 0x30", "+ 0x10", "+ 0x20"], "swcase": ["switch("], "ldtop": ["return"], "lnkpath": ["if (param_2 == 0)", "lnkpath_h(", "*param_3 = ", "do {"], "jtn": ["switch("], "alb": ["= param_1;", "= param_3;"], "ldlat": ["param_3 + 1"], "ld54m": ["== 5"], "lnkpathc": ["lnkpathc_h(", "*param_3 = "], "kpre0": ["kpre0_h(", "+ 0x10"], "kwp0": ["kwp0_h(", "+ 0x10"], "cpyret": ["return param_1 + 1;"], "cpycall": ["return iVar1 + 7;"], "cpyfar": ["return iVar1 + 7;"], "cpyti": ["return param_2 + 1;"],
          "swtwo": ["switch(", "0x28"], "farlink": ["farlink_h(param_1 + 0x2d)", "+ 1;"], "twocall": ["(0,*param_1)", "(0,param_1[1])"],
          **{name: ["(*param_3)(param_2)", "+ 9"] for name in ("mjoin", "mjoinp", "mjoinu")},
          "mjoind": ["mjoind_h(param_2)", "+ 9"], "mjoinm": ["(*param_3)(param_2 + 1)", "+ 9"]}
@@ -3154,10 +3240,10 @@ ABSENT = {"surert": ["0x3"], "lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{
 # Labels declared as functions too, as a symbol table or a seed list would, and what the C of the
 # function at a label must hold.
 # Labels that code holds the address of before the first check.
-NAMED = {"splitpast": ["lead", "ret"], "splitfirst": ["lead", "ret"]}
-DECODE = {"splitpast": ["lead"], "splitfirst": ["lead"], "splitdead": ["lead"], "splitlive": ["lead"]}
-DECLARE = {"surert": ["other"], "cbljmp0": ["cb"], "cbcret": ["k"], "cbcret0": ["cb", "k"], "jtn": ["f2"], "splitslot": ["g"], "splitvia": ["g"], "splitdeep": ["g"], "splitpast": ["g"], "splitfirst": ["g"], "splitdead": ["g"], "splitlive": ["g"], "lk3gc": ["g"], "lk3g0": ["g"], "armsame": ["g"], "lnkclob": ["g"], "lnkkept": ["g"], "cpylt": ["g"], "cpyltu": ["g"], "c2split": ["test", "exit"], "twocall": ["callee"], "cpyti": ["g"], "cpyclob": ["g"], "cpyclobs": ["g"], "cpybdec": ["g"], "cpydeep": ["g", "g2"], "cpytwo": ["g"]}
-PLAIN_AT = {"cbcretu": ("cb", ["+ 0x10"]), "cbljmp0": ("cb", ["param_2 + 7"]), "cbcret0": ("cb", ["+ 0x10"]), "cbljmp": ("cb", ["param_2 + 7"]), "cbcret": ("cb", ["+ 0x10"]), "c2split": ("test", ["c2split_h(param_1 + 7"]), "cbraw": ("cb", ["param_2 - param_1"]), "cbd": ("cb", ["+ 0x1f", "+ 0xf"])}
+NAMED = {"nestown": [], "hdrsure": [], "splitpast": ["lead", "ret"], "splitfirst": ["lead", "ret"]}
+DECODE = {"nestown": ["rest"], "hdrsure": ["win"], "splitpast": ["lead"], "splitfirst": ["lead"], "splitdead": ["lead"], "splitlive": ["lead"]}
+DECLARE = {"surecb": ["cb"], "surecbj": ["cb"], "surert": ["other"], "cbljmp0": ["cb"], "cbcret": ["k"], "cbcret0": ["cb", "k"], "jtn": ["f2"], "splitslot": ["g"], "splitvia": ["g"], "splitdeep": ["g"], "splitpast": ["g"], "splitfirst": ["g"], "splitdead": ["g"], "splitlive": ["g"], "lk3gc": ["g"], "lk3g0": ["g"], "armsame": ["g"], "lnkclob": ["g"], "lnkkept": ["g"], "cpylt": ["g"], "cpyltu": ["g"], "c2split": ["test", "exit"], "twocall": ["callee"], "cpyti": ["g"], "cpyclob": ["g"], "cpyclobs": ["g"], "cpybdec": ["g"], "cpydeep": ["g", "g2"], "cpytwo": ["g"]}
+PLAIN_AT = {"surecb": ("cb", ["+ 0x10"]), "surecbj": ("cb", ["+ 0x10", "+ 9"]), "cbcretu": ("cb", ["+ 0x10"]), "cbljmp0": ("cb", ["param_2 + 7"]), "cbcret0": ("cb", ["+ 0x10"]), "cbljmp": ("cb", ["param_2 + 7"]), "cbcret": ("cb", ["+ 0x10"]), "c2split": ("test", ["c2split_h(param_1 + 7"]), "cbraw": ("cb", ["param_2 - param_1"]), "cbd": ("cb", ["+ 0x1f", "+ 0xf"])}
 # Cases that are warned or lifted depending on the decompiler, and what their C holds when lifted.
 EITHER = {"entmany": ["0x101", "+ 0xae", "+ 0x50"], "samepred": ["+ 0xf) * 2", "param_2 + 1"]}
 LINK = re.compile(r"(MVK[LH]\s+\.S[12]\s+|\.word\s+|\*\+B14[(\[])([a-z]\w+)")
@@ -3227,6 +3313,7 @@ def main():
                              link=[a for label, a in addresses.items() if label == name + "_link"],
                              unowned=[a for label, a in addresses.items() if label == name + "_unowned"],
                              split=[a for label, a in addresses.items() if label == name + "_split"],
+                             sure=[a for label, a in addresses.items() if label == name + "_sure"],
                              named=[addresses[name + "_" + label] for label in NAMED.get(name, ["ret"] if name in DECODE else [])],
                              decode=[addresses[name + "_" + label] for label in DECODE.get(name, [])],
                              declare=[addresses[name + "_" + label] for label in DECLARE.get(name, [])],
