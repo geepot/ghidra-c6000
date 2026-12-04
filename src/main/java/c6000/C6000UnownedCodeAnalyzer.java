@@ -59,10 +59,15 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 	private static final java.util.Map<Program, java.util.Set<Address>> GIVEN_BACK =
 		java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
+	/** The code the refit below has given each function, by entry: given once, not again once taken away. */
+	private static final java.util.Map<Program, java.util.Map<Address, ghidra.program.model.address.AddressSet>> REFITTED =
+		java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
 	@Override
 	public void analysisEnded(Program program) {
 		GIVEN_BACK.remove(program);
 		TRIED.remove(program);
+		REFITTED.remove(program);
 	}
 
 	@Override
@@ -158,8 +163,17 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 			boolean kept = named == ghidra.program.model.symbol.SourceType.USER_DEFINED || named == ghidra.program.model.symbol.SourceType.IMPORTED;
 			var reached = kept ? C6000NestedLiftAnalyzer.reach(program, function) : C6000NestedLiftAnalyzer.fromEntry(program, function);
 			if (reached.equals(function.getBody())) continue;
+			// Once: code given here that another analyzer took away again stays away. Ghidra's
+			// Shared Return Calls makes a function of a jump target past a body's end, which cuts
+			// that code out; given back on every pass, the two would take turns for ever.
+			var given = REFITTED.computeIfAbsent(program, p -> new java.util.HashMap<>())
+				.computeIfAbsent(function.getEntryPoint(), e -> new ghidra.program.model.address.AddressSet());
+			var body = new ghidra.program.model.address.AddressSet(reached).subtract(given.subtract(function.getBody()));
+			if (body.equals(function.getBody()) || !body.contains(function.getEntryPoint())) continue;
+			var before = function.getBody();
 			try {
-				function.setBody(reached);
+				function.setBody(body);
+				given.add(body.subtract(before));
 			}
 			catch (ghidra.program.database.function.OverlappingFunctionException e) {
 				// Another function took some of it meanwhile: leave the body as it is.

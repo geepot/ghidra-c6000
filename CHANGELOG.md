@@ -4,6 +4,10 @@
 
 ### Changed
 
+* `tools/verify.py` fails a case whose headless log says the analysis timed out, and passes
+  `-analysisTimeoutPerFile 120` for `switch-case-past-end`, so an analysis that does not end
+  fails in about two minutes.
+
 * A late-result `C6000 Same-Packet Hazard` warning says why the write could not be held back:
   another write to the register, control coming in (and where), or a transfer landing between
   the two (and which).
@@ -205,6 +209,12 @@
   are skipped (issue #71).
 
 ### Fixed
+
+* `C6000 Unowned Code` gives a function the code it runs on into once: code it gave that
+  another analyzer took away again stays away. Ghidra's Shared Return Calls cut a switch case
+  past a function's end out of the body, failed to make a function of it, and the refit gave it
+  back on every pass, so analysis never ended. The case stays in no function. Fixture
+  `switch-case-past-end`.
 
 * An entry point someone declared is disassembled. Ghidra decodes one only where the code from
   it looks like a subroutine, which a reset vector does not, and the entry of a raw image stayed

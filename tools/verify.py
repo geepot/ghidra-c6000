@@ -80,6 +80,7 @@ CORE = [
     case("register-branch-tail", "RegisterBranchTail", "C6000_REGISTER_BRANCH_TAIL_OK", None, ["check"], analysis=True),
     case("upgrade-v1", "ElfCompact", "C6000_ELF_COMPACT_OK", None, ["upgraded"]),
     case("delay-window-forms", "DelayWindowForms", "C6000_DELAY_WINDOW_FORMS_OK", None, ["check"], analysis=True),
+    case("switch-case-past-end", "SwitchCasePastEnd", "C6000_SWITCH_CASE_PAST_END_OK", None, analysis=True),
     case("pipeline-schedule", "PipelineSemantics", "C6000_PIPELINE_SEMANTICS_OK", None, ["decompiler.xml"]),
     case("pipeline-c67x", "PipelineCpu", "C6000_PIPELINE_CPU_OK", "json"),
     case("pipeline-resources", "PipelineResources", "C6000_PIPELINE_RESOURCES_OK", "json"),
@@ -353,6 +354,9 @@ def main():
                     command += ["-preScript", "C6000FarCallPairTest.java", "prepare"]
                 elif fixture == "abi-pairs":
                     command += ["-preScript", "C6000AbiPairsTest.java", "prepare"]
+                elif fixture == "switch-case-past-end":
+                    # Known-bad analysis never ends: let Ghidra stop it, and fail below.
+                    command += ["-preScript", "C6000SetEntry.java", "1040", "-analysisTimeoutPerFile", "120"]
                 elif fixture == "saved-pairs":
                     command += ["-preScript", "C6000SavedPairsTest.java", "prepare"]
                 elif fixture == "tail-call-slots":
@@ -378,6 +382,8 @@ def main():
                                 *(directory / a if "." in a else a for a in script_args)]
                 record["command"] = list(map(str, command))
                 output = run(command, directory / "headless.log", local_env, args.timeout)
+                if "Analysis timed out" in output:
+                    raise RuntimeError("Analysis did not end; see " + str(directory / "headless.log"))
                 record["checks"] = [success_lines(output, marker) for _, _, marker in scripts]
                 if fixture == "smoke":
                     coverage = success_lines(output, "C6000_COVERAGE")
