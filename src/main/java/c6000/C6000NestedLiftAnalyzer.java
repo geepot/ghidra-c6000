@@ -124,8 +124,9 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 	}
 
 	/**
-	 * Only returns land behind {@code row}, and every way there either issues a branch that lands
-	 * there, or falls in from the window of an unpredicated jump or return of the listing's own whose
+	 * Only returns land behind {@code row}, the code behind it is other code (a function's entry,
+	 * another function's body, or code no function owns), and every way there either issues a
+	 * branch that lands there, or falls in from the window of an unpredicated jump or return of the listing's own whose
 	 * last delay cycle {@code row} issues: no way runs on past {@code row}. Each lifting sees only its
 	 * own stretch, so it cannot know that; the landing kept its fall-through, and the decompiler took
 	 * in the code behind, often another function's, that no run reaches. The last return is made
@@ -137,6 +138,12 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		Address site = row.getMinAddress();
 		var held = walker.landingsAt(site);
 		if (held.isEmpty() || held.size() > 2 || row.getFallThrough() == null) return false;
+		// Only where what follows is other code: a function's entry, another function's body, or
+		// code no function owns. Inside its own function the fall-through is left to the decompiler.
+		var functions = program.getFunctionManager();
+		Address next = row.getFallThrough();
+		Function own = functions.getFunctionContaining(site), behind = functions.getFunctionContaining(next);
+		if (functions.getFunctionAt(next) == null && behind != null && behind.equals(own)) return false;
 		Set<Integer> slots = new HashSet<>();
 		for (var land : held) {
 			if (land.kind() != 3 || land.sure()) return false;
