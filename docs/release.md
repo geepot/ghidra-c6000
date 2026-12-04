@@ -59,6 +59,7 @@ python3 tools/verify_gui.py --ghidra /path/to/ghidra --archive "$(cat build/rele
 ```
 
 The runner checks 123 core fixture/language imports (three through Ghidra's ELF loader and
+The runner checks 123 core fixture/language imports (four through Ghidra's ELF loader and
 one packed program) and eleven TI-assembled fixture imports per endian: 274 per Ghidra
 version, or 548
 across the matrix. The core
