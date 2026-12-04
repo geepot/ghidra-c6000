@@ -36,7 +36,7 @@ import ghidra.util.task.TaskMonitor;
  * subroutine. This is a guess, and off by default: nothing in the program calls, jumps to or names
  * such code, which is true of a routine reached only through a pointer the image does not hold as
  * a word, and also of dead code and of a piece of another function that no known flow reaches.
- * Against a hand-reviewed program of one firmware it made 93 functions, 85 of which the review
+ * Against a hand-reviewed program of one firmware it made 100 functions, 93 of which the review
  * has. Each function made is tagged {@link #TAG} and bookmarked, so the guesses can be
  * listed and undone.
  */
@@ -60,8 +60,10 @@ public class C6000UnreferencedCodeAnalyzer extends AbstractAnalyzer {
 		return C6000PacketContext.isC6000(program);
 	}
 
-	/** A return with nothing of its own behind it: BNOP B3,5 and its like, which have no delay-slot instruction. */
+	/** The end of a return: BNOP B3,5 and its like, which have no delay-slot instruction, or the last delay slot of one that has. */
 	private static boolean returns(Instruction insn) {
+		while (insn != null && insn.isInDelaySlot()) insn = insn.getPrevious();
+		if (insn == null) return false;
 		var flow = insn.getFlowType();
 		return flow.isTerminal() && !flow.isCall() && !flow.isConditional();
 	}

@@ -137,12 +137,12 @@ there become entry points, `vector_RESET` to `vector_INT15`. A table that `ISTP`
 by a constant, or one copied elsewhere at run time, is not followed.
 
 `C6000 Unreferenced Functions` is a guess, and off by default. Enabled, it first decodes what
-follows a return that has no delay-slot instruction (`BNOP B3,5`), where that passes for a
+follows a return (`BNOP B3,5`, or the last delay slot of `B B3`), where that passes for a
 subroutine and nothing refers to it: whether unreferenced code is decoded at all is otherwise
 an accident of how the routine before it ends. It then makes a function at the start of each
 run of decoded code that no function owns, nothing falls into and nothing jumps to, one at a
 time, tags it `C6000_UNREFERENCED` and bookmarks it. Against a hand-reviewed program of one
-firmware it made 93 functions, 85 of which the review has; a guess that another function
+firmware it made 100 functions, 93 of which the review has; a guess that another function
 later turns out to jump to is taken back. Code behind a tail call or a jump is never decoded
 for this: against the same review none of 109 such places started a function.
 
