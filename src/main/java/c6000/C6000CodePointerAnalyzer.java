@@ -257,12 +257,16 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 			// Decoded code no function owns yet: back to where that code starts, it must not run on
 			// into here, as a callback found later does into its own middle (issue #164).
 			java.util.LinkedList<Instruction> path = new java.util.LinkedList<>(java.util.List.of(here));
+			// A fetch packet's header decoded on the way issues nothing (SPRUFE8B 3.10): it is left
+			// out of the path, or the cycle count gives it one and a window seems to end a cycle late.
+			Address first = here.getMinAddress();
 			// ponytail: a bound on the look back; past it the code is taken for padding, as before.
 			for (Instruction back = prior; path.size() < 256; back = listing.getInstructionBefore(back.getMinAddress())) {
-				if (back == null || !back.getMaxAddress().next().equals(path.getFirst().getMinAddress()) ||
+				if (back == null || !back.getMaxAddress().next().equals(first) ||
 					functions.getFunctionContaining(back.getMinAddress()) != null)
 					return !new C6000CallAnalyzer.Walker(program).runsOn(path);
-				path.addFirst(back);
+				first = back.getMinAddress();
+				if (!C6000CallAnalyzer.baseName(back).equals("CPKT")) path.addFirst(back);
 			}
 			return true;
 		}
