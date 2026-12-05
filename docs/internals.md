@@ -196,7 +196,12 @@ unpredicated jump or return of the listing's own whose last delay cycle the row 
 reused: code that falls through a row has every latch landed there clear, and code that a
 landing's jump brings in has that landing's latch clear, so a branch beyond on the same latch
 does not land on this row. A way that comes in with none of the row's latches set keeps the
-fall-through. Only rows
+fall-through. The jumps into a row are taken from the landings, each of which says where it
+goes, and from the flow references whose instruction's p-code still jumps there (or jumps
+through a register, a switch): a lifting puts a stretch's references back after decoding it
+again, so a row whose landing has moved since keeps a reference to where it used to jump. The
+walk does not follow predicates: a way on which a landing could fire only if two jumps on the
+same condition went different ways still counts, and the row keeps its fall-through. Only rows
 before other code qualify: a function's entry, another function's body, code no function
 owns, or code of the row's own function that no jump reaches. That code is then given up
 (`CreateFunctionCmd.fixupFunctionBody`), and a switch override left in it is moved off the
