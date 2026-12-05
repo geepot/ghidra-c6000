@@ -215,6 +215,12 @@
 
 ### Fixed
 
+* `C6000 Auto-Init Tables` applies a COFF `cinit` list that an earlier pass decoded as code, as
+  happens behind a return: the stray code is cleared first, unless a function that starts
+  elsewhere runs into the list. Typing the first record failed on that code, nothing was
+  written, and the `cinit` label, set before the failure, kept the list from being looked for
+  again. The label is now set last.
+
 * An entry point someone declared is disassembled. Ghidra decodes one only where the code from
   it looks like a subroutine, which a reset vector does not, and the entry of a raw image stayed
   undefined bytes.
