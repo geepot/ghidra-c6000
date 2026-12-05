@@ -594,9 +594,6 @@ define pcodeop c6000_link_commit;
 define pcodeop c6000_tsc_start;
 define pcodeop c6000_tscl_read;
 define pcodeop c6000_tsch_read;
-@if FP_MODEL == "analysis"
-define pcodeop c6000_fp_status;
-@endif
 @include "c6000_stage.sinc"
 
 # The staged write of a packet member.  StagePre and StagePost bracket the
