@@ -55,6 +55,7 @@ CORE = [
     case("interrupt-table", "InterruptTable", "C6000_INTERRUPT_TABLE_OK", None, analysis=True),
     case("auto-init", "AutoInit", "C6000_AUTO_INIT_OK", None, analysis=True),
     case("auto-init-coff", "AutoInitCoff", "C6000_AUTO_INIT_COFF_OK", None, analysis=True),
+    case("auto-init-coff-decoded", "AutoInitCoff", "C6000_AUTO_INIT_COFF_OK", None, ["decoded"], analysis=True),
     case("unreferenced", "Unreferenced", "C6000_UNREFERENCED_OFF_OK", None, ["off"], analysis=True),
     case("unreferenced-on", "Unreferenced", "C6000_UNREFERENCED_ON_OK", None, ["on"], analysis=True),
     case("wide-call-window", "WideCallWindow", "C6000_WIDE_CALL_WINDOW_OK", None, analysis=True),
@@ -142,6 +143,9 @@ CORE = [
     case("elf-local-label", "ElfLocalLabel", "C6000_ELF_LOCAL_LABEL_OK", None, analysis=True),
     case("elf-asm-label", "ElfAsmLabel", "C6000_ELF_ASM_LABEL_OK", None, analysis=True),
     case("elf-compact", "ElfCompact", "C6000_ELF_COMPACT_OK", None, analysis=True),
+    case("data-page", "DataPage", "C6000_DATA_PAGE_OK", None, ["one"], analysis=True),
+    case("data-page-two", "DataPage", "C6000_DATA_PAGE_OK", None, ["none"], analysis=True),
+    case("data-page-other", "DataPage", "C6000_DATA_PAGE_OK", None, ["none"], analysis=True),
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact"}
@@ -325,8 +329,12 @@ def main():
                     command += ["-preScript", "C6000UnreferencedTest.java", "prepare", "on" if fixture.endswith("-on") else "off"]
                 elif fixture in ("auto-init", "auto-init-coff", "interrupt-table"):
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
+                elif fixture == "auto-init-coff-decoded":
+                    command += ["-preScript", "C6000AutoInitCoffTest.java", "prepare"]
                 elif fixture == "entry-call":
                     command += ["-preScript", "C6000EntryCallTest.java", "prepare"]
+                elif fixture in ("data-page", "data-page-two", "data-page-other"):
+                    command += ["-preScript", "C6000SetEntry.java", "1000"]
                 elif fixture == "register-branch-tail":
                     command += ["-preScript", "C6000RegisterBranchTailTest.java", "prepare"]
                 elif fixture == "register-call":

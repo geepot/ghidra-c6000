@@ -33,6 +33,7 @@ import ghidra.program.model.data.ByteDataType;
 import ghidra.program.model.data.DataUtilities;
 import ghidra.program.model.data.PointerDataType;
 import ghidra.program.model.listing.BookmarkType;
+import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Program;
 import ghidra.program.model.mem.Memory;
 import ghidra.program.model.mem.MemoryBlock;
@@ -381,7 +382,20 @@ public class C6000AutoInitAnalyzer extends AbstractAnalyzer {
 	private void applyCoff(Program program, Address blockStart, Image image, List<long[]> records) throws Exception {
 		Memory memory = program.getMemory();
 		var space = blockStart.getAddressSpace();
-		program.getSymbolTable().createLabel(space.getAddress(records.get(0)[0]), CINIT, SourceType.ANALYSIS);
+		long[] last = records.get(records.size() - 1);
+		Address first = space.getAddress(records.get(0)[0]), end = space.getAddress(((last[0] + 8 + last[1] + 7) & ~7L) + 3);
+		// The list is data. Code decoded in it before (behind a return, say) is no code, unless a
+		// function that starts elsewhere runs into it: then the list is left alone.
+		var listing = program.getListing();
+		var functions = program.getFunctionManager();
+		var range = new ghidra.program.model.address.AddressSet(first, end);
+		for (var insn : listing.getInstructions(range, true)) {
+			Function owner = functions.getFunctionContaining(insn.getMinAddress());
+			if (owner != null && !range.contains(owner.getEntryPoint()))
+				throw new IllegalStateException("code of " + owner.getName() + " at " + insn.getMinAddress() + " lies in the list");
+		}
+		for (var inside = functions.getFunctions(range, true); inside.hasNext();) functions.removeFunction(inside.next().getEntryPoint());
+		listing.clearCodeUnits(first, end, false);
 		int applied = 0, kept = 0;
 		long bytes = 0;
 		for (long[] record : records) {
@@ -396,6 +410,8 @@ public class C6000AutoInitAnalyzer extends AbstractAnalyzer {
 			}
 			else kept++;
 		}
+		// Labelled last: the label says the list is done, and a list that failed is looked for again.
+		program.getSymbolTable().createLabel(first, CINIT, SourceType.ANALYSIS);
 		program.getBookmarkManager().setBookmark(space.getAddress(records.get(0)[0]), BookmarkType.INFO, CATEGORY,
 			"TI auto-initialisation (COFF cinit): " + records.size() + " record(s), " + applied + " applied (" + bytes + " bytes of initial values)" +
 			(kept > 0 ? ", " + kept + " left as they were: their run addresses hold other bytes already" : ""));

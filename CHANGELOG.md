@@ -110,6 +110,13 @@
 
 ### Added
 
+* `C6000 Data Page`: B14, the data page pointer, gets the value the start-up code loads into it
+  at every function but the one that loads it, so B14-relative accesses to near data read as
+  the globals they address instead of offsets from `unaff_B14`. The value is taken only where
+  every write of B14 in the program keeps it: the same constant load, a dispatcher's copy of DP
+  from a constant address that holds the value, or a restore from the stack after a save.
+  Otherwise B14 gets no value, and the analysis log says why.
+
 * `C6000 Auto-Init Tables`: the TI EABI auto-initialisation tables of a raw image are found,
   checked and applied. `__TI_Handler_Table_Base`, `__TI_CINIT_Base` and `__TI_CINIT_Limit` are
   labelled, each handler is named for its format (`__TI_decompress_rle24`, `__TI_decompress_lzss`,
@@ -207,6 +214,12 @@
   are skipped (issue #71).
 
 ### Fixed
+
+* `C6000 Auto-Init Tables` applies a COFF `cinit` list that an earlier pass decoded as code, as
+  happens behind a return: the stray code is cleared first, unless a function that starts
+  elsewhere runs into the list. Typing the first record failed on that code, nothing was
+  written, and the `cinit` label, set before the failure, kept the list from being looked for
+  again. The label is now set last.
 
 * An entry point someone declared is disassembled. Ghidra decodes one only where the code from
   it looks like a subroutine, which a reset vector does not, and the entry of a raw image stayed
