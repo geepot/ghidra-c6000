@@ -208,6 +208,16 @@
 
 ### Fixed
 
+* A call issued while a jump on a copy of its predicate is in flight keeps its callee when the
+  callee saves its link and makes calls of its own: on the stack or in a callee-saved register
+  (SPRAB89B 3.1.3, 3.2; also an `STDW` pair), got back from the same place before it returns
+  through B3, or when it is a far-call trampoline through another register to such code
+  (SPRAB89B 3.7). The
+  link was vetoed as for code that sets B3 (issues #112, #113), and the callee stayed in its
+  caller's body. A call and a jump on opposite predicates in one window are followed where the
+  predicate facts show only one goes. A reload of B3 counts once it has landed, four delay
+  slots after it issues (SPRUFE8B 4.2.5).
+
 * An entry point someone declared is disassembled. Ghidra decodes one only where the code from
   it looks like a subroutine, which a reset vector does not, and the entry of a raw image stayed
   undefined bytes.

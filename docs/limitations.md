@@ -203,6 +203,16 @@ recovery corrects conditional jumps' fall-throughs and function bodies, but sele
 code across such a window and disassembling it, or re-disassembling a whole program, can
 skip the instruction after it.
 
+A call's link is taken as the callee's when the callee returns through B3 unwritten, saves B3
+on the stack (also as the odd half of an `STDW` pair) or in a callee-saved register and gets it
+back from there before it returns, or leaves through a far-call trampoline, a constant built in
+another register (SPRAB89B 3.7), to code that does so in turn. A callee that saves B3 through a
+helper such as `__C6000_push_rts` (SPRAB89B 4.4.4.1), or one with a branch in another branch's
+window that the predicate facts do not show to stay put when the first goes (two registers
+neither of which is a copy of the other, say), stays in its caller's body when the caller's
+function took it in along the native jump. A direct jump from such code into another function
+is still a way out of it (issue #112), not a return.
+
 Trace and activation contracts are documented for
 [closed calls](closed-call-traces.md),
 [caller continuations](caller-continuation-traces.md) and
