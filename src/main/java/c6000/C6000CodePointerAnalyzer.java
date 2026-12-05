@@ -121,8 +121,9 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 					if (program.getMemory().contains(target) && entry(program, pseudo, target) && found.add(target))
 						make(program, analysis, target);
 				}
-				// Anything else that writes a register ends what its low half is known to be.
-				for (Object result : insn.getResultObjects()) if (result instanceof Register r) low.keySet().removeIf(k -> k.equals(r) || k.getBaseRegister().equals(r.getBaseRegister()));
+				// Anything else that writes a register ends what its low half is known to be: the register,
+				// or a pair holding it. The other register of its pair keeps its own.
+				for (Object result : insn.getResultObjects()) if (result instanceof Register r) low.keySet().removeIf(k -> k.equals(r) || k.contains(r) || r.contains(k));
 				if (plain && (name.equals("MVK") || name.equals("MVKL"))) low.put(dst, value.getUnsignedValue());
 				// A callee may change every register the ABI does not make it preserve.
 				if (listed.getFlowType().isCall() && !C6000PacketStagingAnalyzer.inert(listed)) low.keySet().removeIf(k -> !preserved(k));
