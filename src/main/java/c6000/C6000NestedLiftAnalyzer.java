@@ -160,14 +160,20 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			if (land.kind() != 3 || land.sure()) return false;
 			slots.add(land.slot());
 		}
+		// Each way back carries the latches that would still land here. Latches are reused: a branch
+		// beyond a row that lands the same latch lands there, not here. Code that falls through a row
+		// has every latch landed there clear; code a landing's jump brings here only that landing's.
+		record Way(Instruction at, Set<Integer> live) {}
 		List<Instruction> branches = new ArrayList<>();
-		java.util.Deque<Instruction> work = new java.util.ArrayDeque<>(List.of(row));
-		Set<Address> seen = new HashSet<>();
+		java.util.Deque<Way> work = new java.util.ArrayDeque<>(List.of(new Way(row, slots)));
+		Set<Way> seen = new HashSet<>();
 		while (!work.isEmpty()) {
-			Instruction at = work.pop();
-			if (!seen.add(at.getMinAddress())) continue;
+			Way way = work.pop();
+			Instruction at = way.at();
+			Set<Integer> live = way.live();
+			if (!seen.add(new Way(at, live))) continue;
 			if (seen.size() > 4 * C6000CallAnalyzer.MAX_WINDOW) return false;
-			if (C6000PacketStagingAnalyzer.inert(at) && slots.contains(C6000PacketStagingAnalyzer.field(at, "c_latch_t"))) {
+			if (C6000PacketStagingAnalyzer.inert(at) && live.contains(C6000PacketStagingAnalyzer.field(at, "c_latch_t"))) {
 				branches.add(at);
 				continue;
 			}
@@ -177,12 +183,22 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 				if (!ref.getReferenceType().isFlow() || ref.getReferenceType().isCall()) continue;
 				Instruction from = listing.getInstructionContaining(ref.getFromAddress());
 				if (from == null) return false;
-				work.add(from);
+				Set<Integer> left = new HashSet<>(live);
+				for (var land : walker.landingsAt(from.getMinAddress()))
+					if (at.getMinAddress().equals(land.target())) left.remove(land.slot());
+				// A way on which every such latch is cleared comes in with none of them set.
+				if (left.isEmpty()) return false;
+				work.add(new Way(from, left));
 			}
 			Address fell = at.getFallFrom();
 			Instruction from = fell == null ? null : listing.getInstructionContaining(fell);
 			// What falls in from a window that ends at row leaves there.
-			if (from != null && !walker.windowEndsIn(from, row)) work.add(from);
+			if (from != null && !walker.windowEndsIn(from, row)) {
+				Set<Integer> left = new HashSet<>(live);
+				for (var land : walker.landingsAt(from.getMinAddress())) left.remove(land.slot());
+				if (left.isEmpty()) return false;
+				work.add(new Way(from, left));
+			}
 		}
 		if (branches.isEmpty()) return false;
 		Map<Register, BigInteger> fields = new HashMap<>();
