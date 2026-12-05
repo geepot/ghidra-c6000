@@ -108,6 +108,13 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		if (lifted > 0) Msg.info(this, getName() + "> latched " + lifted + " stretch(es)");
 		// Rows where a latched return lands and no way runs on past it.
 		int settled = 0;
+		// Where each latched jump lands and goes. A row's flow references can be left from an earlier
+		// lifting of its stretch, and miss a jump landed there since, so the landings say where they go.
+		Map<Address, List<Address>> jumps = new HashMap<>();
+		for (Instruction insn : program.getListing().getInstructions(true))
+			for (var land : walker.landingsAt(insn.getMinAddress()))
+				if (land.kind() != 2 && land.target() != null)
+					jumps.computeIfAbsent(land.target(), k -> new ArrayList<>()).add(insn.getMinAddress());
 		Set<Function> cut = new java.util.TreeSet<>(java.util.Comparator.comparing(Function::getEntryPoint));
 		for (Function function : program.getFunctionManager().getFunctions(set, true)) {
 			monitor.checkCancelled();
@@ -119,7 +126,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			Instruction prior = program.getListing().getInstructionBefore(function.getEntryPoint());
 			for (int n = 0; n < 16 && prior != null; n++, prior = program.getListing().getInstructionBefore(prior.getMinAddress()))
 				if (!walker.landingsAt(prior.getMinAddress()).isEmpty()) { rows.add(prior); break; }
-			for (Instruction row : rows) if (settle(program, walker, row, cut, log)) settled++;
+			for (Instruction row : rows) if (settle(program, walker, row, jumps, cut, log)) settled++;
 		}
 		if (settled > 0) Msg.info(this, getName() + "> " + settled + " return landing(s) with no way on");
 		// Code that only such a row fell into is no longer the function's: give the body up, and a
@@ -143,7 +150,8 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 	 * sure, so {@code row} has no fall-through, and that is kept only where every branch that lands
 	 * there still runs what the hardware runs.
 	 */
-	private static boolean settle(Program program, C6000CallAnalyzer.Walker walker, Instruction row, Set<Function> cut, MessageLog log) {
+	private static boolean settle(Program program, C6000CallAnalyzer.Walker walker, Instruction row,
+			Map<Address, List<Address>> jumps, Set<Function> cut, MessageLog log) {
 		var listing = program.getListing();
 		Address site = row.getMinAddress();
 		var held = walker.landingsAt(site);
@@ -180,10 +188,15 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			}
 			// A way in the planner knows too: a function or program entry, or an address held as data.
 			if (walker.externalEntry(at)) return false;
+			Set<Address> ways = new java.util.LinkedHashSet<>(jumps.getOrDefault(at.getMinAddress(), List.of()));
 			for (Reference ref : program.getReferenceManager().getReferencesTo(at.getMinAddress())) {
 				if (!ref.getReferenceType().isFlow() || ref.getReferenceType().isCall()) continue;
 				Instruction from = listing.getInstructionContaining(ref.getFromAddress());
 				if (from == null) return false;
+				if (ref.getReferenceType().isOverride() || jumpsTo(from, at.getMinAddress())) ways.add(from.getMinAddress());
+			}
+			for (Address source : ways) {
+				Instruction from = listing.getInstructionAt(source);
 				Set<Integer> left = new HashSet<>(live);
 				for (var land : walker.landingsAt(from.getMinAddress()))
 					if (at.getMinAddress().equals(land.target())) left.remove(land.slot());
@@ -220,6 +233,20 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			log.appendMsg("C6000 Nested Branch Lifting", "left the landing at " + site + " as it was: " + e.getMessage());
 			return false;
 		}
+	}
+
+	/**
+	 * Whether {@code from} still jumps to {@code at}: its p-code branches there, or it jumps through a
+	 * register (a switch, whose cases only the references name).
+	 */
+	private static boolean jumpsTo(Instruction from, Address at) {
+		for (PcodeOp op : from.getPcode()) {
+			int code = op.getOpcode();
+			if (code == PcodeOp.BRANCHIND) return true;
+			if ((code == PcodeOp.BRANCH || code == PcodeOp.CBRANCH) && op.getInput(0).isAddress() &&
+				op.getInput(0).getAddress().equals(at)) return true;
+		}
+		return false;
 	}
 
 	/** Whether a jump, a switch case or an override reaches {@code at} other than from {@code row}. */
