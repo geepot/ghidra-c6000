@@ -208,6 +208,25 @@
 
 ### Fixed
 
+* The look-back of `C6000 Nested Branch Lifting` before a stretch steps over a compact fetch
+  packet header, as the walk forward does. Decoded as `CPKT`, the header took a cycle, so all
+  that issued before it seemed to issue a cycle early: a load seemed to land between two jumps
+  on opposite outcomes of its register and the nest was refused, or a branch in an earlier
+  branch's last delay slot seemed to issue after it landed and its stretch was latched as if
+  nothing were in flight. A header issues nothing (SPRUFE8B 3.10.2).
+
+* A row where only latched returns land, and where every way in issues one of them with its
+  latch still set or falls in from the end of an unpredicated jump's or return's window, has no
+  fall-through. Each lifting
+  sees only its own stretch, so the landing kept one, and the decompiler took the code behind
+  into the function: another function's body as dead code and its registers as parameters, or a
+  routine nothing names, whose value then hid the function's return (`void`). The last return
+  on such a row is made sure where the code behind is a function's entry, another function's
+  body, code no function owns, or code of its own function that nothing but that fall-through
+  enters; the function's body is then fitted again, and a switch override left in the code it
+  gives up is moved off it. Where a branch that lands there no longer runs what the hardware
+  runs, the row is put back.
+
 * An entry point someone declared is disassembled. Ghidra decodes one only where the code from
   it looks like a subroutine, which a reset vector does not, and the entry of a raw image stayed
   undefined bytes.

@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
+import ghidra.app.cmd.function.CreateFunctionCmd;
 import ghidra.app.services.AbstractAnalyzer;
 import ghidra.app.services.AnalysisPriority;
 import ghidra.app.services.AnalyzerType;
@@ -105,7 +106,154 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			}
 		}
 		if (lifted > 0) Msg.info(this, getName() + "> latched " + lifted + " stretch(es)");
+		// Rows where a latched return lands and no way runs on past it.
+		int settled = 0;
+		// Where each latched jump lands and goes. A row's flow references can be left from an earlier
+		// lifting of its stretch, and miss a jump landed there since, so the landings say where they go.
+		Map<Address, List<Address>> jumps = new HashMap<>();
+		for (Instruction insn : program.getListing().getInstructions(true))
+			for (var land : walker.landingsAt(insn.getMinAddress()))
+				if (land.kind() != 2 && land.target() != null)
+					jumps.computeIfAbsent(land.target(), k -> new ArrayList<>()).add(insn.getMinAddress());
+		Set<Function> cut = new java.util.TreeSet<>(java.util.Comparator.comparing(Function::getEntryPoint));
+		for (Function function : program.getFunctionManager().getFunctions(set, true)) {
+			monitor.checkCancelled();
+			if (C6000ProgramActions.hasActiveReview(program, function)) continue;
+			List<Instruction> rows = new ArrayList<>();
+			for (Instruction insn : program.getListing().getInstructions(reach(program, function), true))
+				if (!walker.landingsAt(insn.getMinAddress()).isEmpty()) rows.add(insn);
+			// A return may land in the code just before a function, another one's last packet.
+			Instruction prior = program.getListing().getInstructionBefore(function.getEntryPoint());
+			for (int n = 0; n < 16 && prior != null; n++, prior = program.getListing().getInstructionBefore(prior.getMinAddress()))
+				if (!walker.landingsAt(prior.getMinAddress()).isEmpty()) { rows.add(prior); break; }
+			for (Instruction row : rows) if (settle(program, walker, row, jumps, cut, log)) settled++;
+		}
+		if (settled > 0) Msg.info(this, getName() + "> " + settled + " return landing(s) with no way on");
+		// Code that only such a row fell into is no longer the function's: give the body up, and a
+		// switch override there with it, which the decompiler cannot take for a branch it never reaches.
+		for (Function function : cut) {
+			monitor.checkCancelled();
+			CreateFunctionCmd.fixupFunctionBody(program, function, monitor);
+		}
+		if (!cut.isEmpty()) C6000JumpTableAnalyzer.repairDetachedOverrides(program, monitor, log);
 		return true;
+	}
+
+	/**
+	 * Only returns land behind {@code row}, the code behind it is other code (a function's entry,
+	 * another function's body, code no function owns, or code of its own function that no jump
+	 * reaches, which {@code cut} then gives up), and every way there either issues a
+	 * branch that lands there, or falls in from the window of an unpredicated jump or return of the listing's own whose
+	 * last delay cycle {@code row} issues: no way runs on past {@code row}. Each lifting sees only its
+	 * own stretch, so it cannot know that; the landing kept its fall-through, and the decompiler took
+	 * in the code behind, often another function's, that no run reaches. The last return is made
+	 * sure, so {@code row} has no fall-through, and that is kept only where every branch that lands
+	 * there still runs what the hardware runs.
+	 */
+	private static boolean settle(Program program, C6000CallAnalyzer.Walker walker, Instruction row,
+			Map<Address, List<Address>> jumps, Set<Function> cut, MessageLog log) {
+		var listing = program.getListing();
+		Address site = row.getMinAddress();
+		var held = walker.landingsAt(site);
+		if (held.isEmpty() || held.size() > 2 || row.getFallThrough() == null) return false;
+		// Only where what follows is other code: a function's entry, another function's body, code no
+		// function owns, or code of its own body that no jump reaches, which only this fall-through
+		// entered. Where a jump of the function reaches it, the fall-through is left to the decompiler.
+		var functions = program.getFunctionManager();
+		Address next = row.getFallThrough();
+		Function own = functions.getFunctionContaining(site), behind = functions.getFunctionContaining(next);
+		boolean inside = functions.getFunctionAt(next) == null && behind != null && behind.equals(own);
+		if (inside && jumpedTo(program, next, row)) return false;
+		Set<Integer> slots = new HashSet<>();
+		for (var land : held) {
+			if (land.kind() != 3 || land.sure()) return false;
+			slots.add(land.slot());
+		}
+		// Each way back carries the latches that would still land here. Latches are reused: a branch
+		// beyond a row that lands the same latch lands there, not here. Code that falls through a row
+		// has every latch landed there clear; code a landing's jump brings here only that landing's.
+		record Way(Instruction at, Set<Integer> live) {}
+		List<Instruction> branches = new ArrayList<>();
+		java.util.Deque<Way> work = new java.util.ArrayDeque<>(List.of(new Way(row, slots)));
+		Set<Way> seen = new HashSet<>();
+		while (!work.isEmpty()) {
+			Way way = work.pop();
+			Instruction at = way.at();
+			Set<Integer> live = way.live();
+			if (!seen.add(new Way(at, live))) continue;
+			if (seen.size() > 4 * C6000CallAnalyzer.MAX_WINDOW) return false;
+			if (C6000PacketStagingAnalyzer.inert(at) && live.contains(C6000PacketStagingAnalyzer.field(at, "c_latch_t"))) {
+				branches.add(at);
+				continue;
+			}
+			// A way in the planner knows too: a function or program entry, or an address held as data.
+			if (walker.externalEntry(at)) return false;
+			Set<Address> ways = new java.util.LinkedHashSet<>(jumps.getOrDefault(at.getMinAddress(), List.of()));
+			for (Reference ref : program.getReferenceManager().getReferencesTo(at.getMinAddress())) {
+				if (!ref.getReferenceType().isFlow() || ref.getReferenceType().isCall()) continue;
+				Instruction from = listing.getInstructionContaining(ref.getFromAddress());
+				if (from == null) return false;
+				if (ref.getReferenceType().isOverride() || jumpsTo(from, at.getMinAddress())) ways.add(from.getMinAddress());
+			}
+			for (Address source : ways) {
+				Instruction from = listing.getInstructionAt(source);
+				Set<Integer> left = new HashSet<>(live);
+				for (var land : walker.landingsAt(from.getMinAddress()))
+					if (at.getMinAddress().equals(land.target())) left.remove(land.slot());
+				// A way on which every such latch is cleared comes in with none of them set.
+				if (left.isEmpty()) return false;
+				work.add(new Way(from, left));
+			}
+			Address fell = at.getFallFrom();
+			Instruction from = fell == null ? null : listing.getInstructionContaining(fell);
+			// What falls in from a window that ends at row leaves there.
+			if (from != null && !walker.windowEndsIn(from, row)) {
+				Set<Integer> left = new HashSet<>(live);
+				for (var land : walker.landingsAt(from.getMinAddress())) left.remove(land.slot());
+				if (left.isEmpty()) return false;
+				work.add(new Way(from, left));
+			}
+		}
+		if (branches.isEmpty()) return false;
+		Map<Register, BigInteger> fields = new HashMap<>();
+		put(program, fields, "c_land" + held.size() + "_sure", 1);
+		try {
+			var undo = C6000DelaySlots.relift(program, site, row.getMaxAddress(), Map.of(site, fields));
+			for (Instruction branch : branches) {
+				Instruction now = listing.getInstructionAt(branch.getMinAddress());
+				if (now != null && walker.nativeMismatch(now) == null) continue;
+				undo.putBack();
+				return false;
+			}
+			C6000DelaySlots.announce(program, new ghidra.program.model.address.AddressSet(site, row.getMaxAddress()));
+			if (inside) cut.add(own);
+			return true;
+		}
+		catch (Exception e) {
+			log.appendMsg("C6000 Nested Branch Lifting", "left the landing at " + site + " as it was: " + e.getMessage());
+			return false;
+		}
+	}
+
+	/**
+	 * Whether {@code from} still jumps to {@code at}: its p-code branches there, or it jumps through a
+	 * register (a switch, whose cases only the references name).
+	 */
+	private static boolean jumpsTo(Instruction from, Address at) {
+		for (PcodeOp op : from.getPcode()) {
+			int code = op.getOpcode();
+			if (code == PcodeOp.BRANCHIND) return true;
+			if ((code == PcodeOp.BRANCH || code == PcodeOp.CBRANCH) && op.getInput(0).isAddress() &&
+				op.getInput(0).getAddress().equals(at)) return true;
+		}
+		return false;
+	}
+
+	/** Whether a jump, a switch case or an override reaches {@code at} other than from {@code row}. */
+	private static boolean jumpedTo(Program program, Address at, Instruction row) {
+		for (Reference ref : program.getReferenceManager().getReferencesTo(at))
+			if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isCall() && !row.contains(ref.getFromAddress())) return true;
+		return false;
 	}
 
 	/**

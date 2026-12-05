@@ -3075,6 +3075,204 @@ CASES = [
 """),
     # known-bad: f runs on into the call, and the return behind it is predicated, so that way into p is real
     ("splitlive", False, behindreturn(ret="  [ A2] BNOP    .S2     B3,0\n", split="{n}_split:\n", stop="")),
+    # callret with a load into A1 four cycles before the return, and a fetch packet header (SPRUFE8B
+    # 3.10.2, no compact words) between them. The header issues nothing: both jumps read A1 before
+    # the load lands (SPRUFE8B 4.2.5), so they stay exclusive and the C is callret's.
+    ("ldhdr", True, """{n}:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .L1     A4,A1
+        MV      .L1X    B4,A4
+        NOP             1
+        LDW     .D1T1   *A6,A1
+        NOP             1
+        NOP             1
+        .word   0xe0000000
+  [ A1] B       .S1     {n}_h
+{n}_in:
+  [!A1] B       .S2     B3
+        MVKL    .S2     {n}_ret,B3
+        MVKH    .S2     {n}_ret,B3
+        ADD     .L1     A4,1,A4
+||      ADDK    .S2     8,B15
+        NOP             1
+        NOP             1
+{n}_ret:
+        LDW     .D2T2   *B15,B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+"""),
+    # callret laid so that a fetch packet header falls behind the jump's window and before the
+    # return's last delay slot: the stretch runs across it, and nothing comes in there, so the return
+    # always leaves behind the NOP and the code after it (+ 0x77) is no part of the C.
+    ("hdrent", True, """{n}:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .S1     A4,A1
+||      MV      .L1X    B4,A4
+        NOP             1
+        NOP             1
+        NOP             1
+        NOP             1
+        NOP             1
+        NOP             1
+        NOP             1
+  [ A1] B       .S1     {n}_h
+{n}_in:
+  [!A1] B       .S2     B3
+        ADD     .L1     A4,1,A4
+||      ADDAW   .D2     B15,2,B15
+        ADDKPC  .S2     {n}_ret,B3,2
+        .word   0xe0000000
+        NOP             1
+        ADDK    .S1     0x77,A4
+        B       .S2     B3
+        NOP             5
+{n}_ret:
+        LDW     .D2T2   *B15,B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+"""),
+    # ldhdr's shape with a jump into the last packet of another function's epilogue: taken, the jump
+    # lands on the NOP 3 that ends the epilogue's own return window, and the return issued behind it
+    # lands there too, so nothing falls through into g, which follows. a ? b + 1 : h(b + 1); g's
+    # code (+ 0x55, its fifth argument) is no part of the C.
+    ("eptail", True, """{n}:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .L1     A4,A0
+        MV      .L1X    B4,A4
+        NOP             1
+        NOP             1
+        LDW     .D1T1   *A6,A0
+        NOP             1
+        .word   0xe0000000
+  [ A0] B       .S1     {n}_tail
+{n}_in:
+  [!A0] B       .S1     {n}_h
+||[ A0] ADDK    .S2     8,B15
+  [ A0] B       .S2     B3
+        ADD     .L1     A4,1,A4
+        NOP             2
+        ADDKPC  .S2     {n}_ret,B3,0
+{n}_ret:
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+{n}_p:
+        ADDK    .S1     3,A4
+        B       .S2     B3
+        ADDK    .S1     2,A4
+        NOP             1
+{n}_tail:
+        NOP             3
+{n}_g:
+        ADD     .L1     A8,A4,A4
+        ADDK    .S1     0x55,A4
+        B       .S2     B3
+        NOP             5
+"""),
+    # callret with a fetch packet header in the windows of its jumps: the call still lands with its link.
+    ("winhdr", True, """{n}:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .L1     A4,A1
+        MV      .L1X    B4,A4
+  [ A1] B       .S1     {n}_h
+{n}_in:
+  [!A1] B       .S2     B3
+        MVKL    .S2     {n}_ret,B3
+        MVKH    .S2     {n}_ret,B3
+        .word   0xe0000000
+        ADD     .L1     A4,1,A4
+||      ADDK    .S2     8,B15
+        NOP             1
+        NOP             1
+{n}_ret:
+        LDW     .D2T2   *B15,B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+"""),
+    # eptail with no p, and g no function: nothing calls or jumps to g, so only the NOP 3 fell into
+    # it, and it is no code of this function. The taken way returns 7, which the other way overwrites with h's
+    # argument only after the jump has landed. g passes A4 on to h and returns h's result, so with g
+    # taken in no return of this function shows a value of its own and the decompiler makes it void.
+    # The C must return a ? 7 : h(b + 1), with g's code (+ 0x55) no part of it.
+    ("eptailr", True, """{n}:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .L1     A4,A0
+        MV      .L1X    B4,A4
+        NOP             1
+        NOP             1
+        LDW     .D1T1   *A6,A0
+        NOP             1
+        .word   0xe0000000
+  [ A0] B       .S1     {n}_tail
+{n}_in:
+  [!A0] B       .S1     {n}_h
+||[ A0] ADDK    .S2     8,B15
+  [ A0] B       .S2     B3
+        MVK     .S1     7,A4
+        NOP             2
+        ADDKPC  .S2     {n}_ret,B3,0
+||      ADD     .L1X    B4,1,A4
+{n}_ret:
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+{n}_tail:
+        NOP             3
+{n}_g:
+        STW     .D2T2   B3,*B15--[2]
+        B       .S1     {n}_h
+        ADDK    .S1     0x55,A4
+        ADDKPC  .S2     {n}_gret,B3,3
+{n}_gret:
+        LDW     .D2T2   *++B15[2],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+"""),
+    # A latched jump to row, and a latched return of another stretch that lands on row, on the same
+    # latch: each is the second branch of its stretch. The jump's own landing clears the latch, so
+    # it comes to row with no return in flight, and row falls through: *a == 0 returns 6. Otherwise
+    # k runs: with b, its jump lands first and the return lands in end's code (2); without, the
+    # return lands behind row (5). Row must keep its fall-through.
+    ("slotrow", True, """{n}:
+        LDW     .D1T1   *A4,A0
+        MV      .L1X    B4,A1
+        NOP             3
+  [ A1] B       .S1     {n}_k
+{n}_in:
+  [!A0] B       .S1     {n}_row
+        NOP             1
+        NOP             1
+        NOP             1
+        NOP             1
+        NOP             1
+        NOP             1
+{n}_k:
+        NOP             1
+  [ A1] B       .S1     {n}_end
+        MVK     .S1     2,A4
+        B       .S2     B3
+        NOP             1
+        NOP             1
+        NOP             1
+        NOP             1
+{n}_row:
+        MVK     .S1     5,A4
+        ADDK    .S1     1,A4
+        B       .S2     B3
+        NOP             5
+{n}_end:
+        NOP             1
+        NOP             1
+        NOP             1
+        NOP             1
+        NOP             1
+"""),
 ]
 # Known-bads that native lifting now gets right by latching their branches (issue #73). What
 # their C must contain:
@@ -3085,6 +3283,7 @@ CASES = [
 #            lands in the first's target
 LIFTED = {"surert": ["+ 0x71", "+ 1"], 
     "callret": ["callret_h(param_2 + 1)"],
+    "ldhdr": ["ldhdr_h(param_2 + 1)"], "winhdr": ["winhdr_h(param_2 + 1)"], "eptail": ["eptail_h(param_2 + 1)", "param_2 + 1"], "eptailr": ["eptailr_h(param_2 + 1)", "return 7;"], "slotrow": ["return 6;", "return 5;", "return 2;"], "hdrent": ["hdrent_h(param_2 + 1)"],
     # both taken: the second jump lands behind the fourth instruction of the first's target
     "indep": ["0x11", "0x21", "0x101", "0x201", "+ 0x1000"],
     "tri": ["return 3;", "0x13", "0x43b"],
@@ -3149,14 +3348,14 @@ PLAIN = {"swmv": ["switch(", "+ 0x30", "+ 0x10", "+ 0x20"], "swcase": ["switch("
          "swtwo": ["switch(", "0x28"], "farlink": ["farlink_h(param_1 + 0x2d)", "+ 1;"], "twocall": ["(0,*param_1)", "(0,param_1[1])"],
          **{name: ["(*param_3)(param_2)", "+ 9"] for name in ("mjoin", "mjoinp", "mjoinu")},
          "mjoind": ["mjoind_h(param_2)", "+ 9"], "mjoinm": ["(*param_3)(param_2 + 1)", "+ 9"]}
-ABSENT = {"surert": ["0x3"], "lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] for name in ("lguard", "lguard0", "lafter")}, "lnewfn": ["lnewfn_h("], "cpyretp": ["return param_1 + 1;"], "a3arg": ["a3arg_h(7"], "mjoinf": ["+ 9"], "mjoinx": ["+ 9"], "mjoinj": ["+ 9"],
+ABSENT = {"eptail": ["0x55", "param_5"], "eptailr": ["0x55", "void eptailr("], "hdrent": ["0x77"], "surert": ["0x3"], "lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] for name in ("lguard", "lguard0", "lafter")}, "lnewfn": ["lnewfn_h("], "cpyretp": ["return param_1 + 1;"], "a3arg": ["a3arg_h(7"], "mjoinf": ["+ 9"], "mjoinx": ["+ 9"], "mjoinj": ["+ 9"],
           **{name: ["return iVar1 + 7;"] for name in ("cpyclob", "cpyclobs", "cpybdec", "cpydeep", "cpyunk", "cpytwo")}}
 # Labels declared as functions too, as a symbol table or a seed list would, and what the C of the
 # function at a label must hold.
 # Labels that code holds the address of before the first check.
 NAMED = {"splitpast": ["lead", "ret"], "splitfirst": ["lead", "ret"]}
 DECODE = {"splitpast": ["lead"], "splitfirst": ["lead"], "splitdead": ["lead"], "splitlive": ["lead"]}
-DECLARE = {"surert": ["other"], "cbljmp0": ["cb"], "cbcret": ["k"], "cbcret0": ["cb", "k"], "jtn": ["f2"], "splitslot": ["g"], "splitvia": ["g"], "splitdeep": ["g"], "splitpast": ["g"], "splitfirst": ["g"], "splitdead": ["g"], "splitlive": ["g"], "lk3gc": ["g"], "lk3g0": ["g"], "armsame": ["g"], "lnkclob": ["g"], "lnkkept": ["g"], "cpylt": ["g"], "cpyltu": ["g"], "c2split": ["test", "exit"], "twocall": ["callee"], "cpyti": ["g"], "cpyclob": ["g"], "cpyclobs": ["g"], "cpybdec": ["g"], "cpydeep": ["g", "g2"], "cpytwo": ["g"]}
+DECLARE = {"eptail": ["p", "g"], "surert": ["other"], "cbljmp0": ["cb"], "cbcret": ["k"], "cbcret0": ["cb", "k"], "jtn": ["f2"], "splitslot": ["g"], "splitvia": ["g"], "splitdeep": ["g"], "splitpast": ["g"], "splitfirst": ["g"], "splitdead": ["g"], "splitlive": ["g"], "lk3gc": ["g"], "lk3g0": ["g"], "armsame": ["g"], "lnkclob": ["g"], "lnkkept": ["g"], "cpylt": ["g"], "cpyltu": ["g"], "c2split": ["test", "exit"], "twocall": ["callee"], "cpyti": ["g"], "cpyclob": ["g"], "cpyclobs": ["g"], "cpybdec": ["g"], "cpydeep": ["g", "g2"], "cpytwo": ["g"]}
 PLAIN_AT = {"cbcretu": ("cb", ["+ 0x10"]), "cbljmp0": ("cb", ["param_2 + 7"]), "cbcret0": ("cb", ["+ 0x10"]), "cbljmp": ("cb", ["param_2 + 7"]), "cbcret": ("cb", ["+ 0x10"]), "c2split": ("test", ["c2split_h(param_1 + 7"]), "cbraw": ("cb", ["param_2 - param_1"]), "cbd": ("cb", ["+ 0x1f", "+ 0xf"])}
 # Cases that are warned or lifted depending on the decompiler, and what their C holds when lifted.
 EITHER = {"entmany": ["0x101", "+ 0xae", "+ 0x50"], "samepred": ["+ 0xf) * 2", "param_2 + 1"]}

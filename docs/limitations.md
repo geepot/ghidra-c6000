@@ -203,6 +203,14 @@ recovery corrects conditional jumps' fall-throughs and function bodies, but sele
 code across such a window and disassembling it, or re-disassembling a whole program, can
 skip the instruction after it.
 
+`C6000 Nested Branch Lifting` plans a stretch from where nothing is in flight. Where an
+earlier branch is still in flight, the stretch takes it in. The planner does not use that the
+later branches are false whenever the earlier one is taken, so such a longer chain can be
+refused and warned where lifting its later part alone would run as the hardware does. A row
+where only returns land loses its fall-through only before other code (see
+[internals](internals.md#latched-branches)); code it gives up that no call, jump or pointer
+names is left in no function, and `C6000 Unowned Code` notes it.
+
 Trace and activation contracts are documented for
 [closed calls](closed-call-traces.md),
 [caller continuations](caller-continuation-traces.md) and
