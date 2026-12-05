@@ -149,6 +149,9 @@ CORE = [
     case("elf-compact", "ElfCompact", "C6000_ELF_COMPACT_OK", None, analysis=True),
     case("elf-code-pointer", "ElfCodePointer", "C6000_ELF_CODE_POINTER_OK", None, analysis=True),
     case("elf-code-pointer-callp", "ElfCodePointer", "C6000_ELF_CODE_POINTER_OK", None, ["80008080"], analysis=True),
+    case("data-page", "DataPage", "C6000_DATA_PAGE_OK", None, ["one"], analysis=True),
+    case("data-page-two", "DataPage", "C6000_DATA_PAGE_OK", None, ["none"], analysis=True),
+    case("data-page-other", "DataPage", "C6000_DATA_PAGE_OK", None, ["none"], analysis=True),
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact", "elf-code-pointer", "elf-code-pointer-callp"}
@@ -336,6 +339,8 @@ def main():
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
                 elif fixture == "entry-call":
                     command += ["-preScript", "C6000EntryCallTest.java", "prepare"]
+                elif fixture in ("data-page", "data-page-two", "data-page-other"):
+                    command += ["-preScript", "C6000SetEntry.java", "1000"]
                 elif fixture == "register-branch-tail":
                     command += ["-preScript", "C6000RegisterBranchTailTest.java", "prepare"]
                 elif fixture == "register-call":

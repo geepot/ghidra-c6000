@@ -70,7 +70,7 @@ public final class C6000LowHalfReferenceAnalyzer extends AbstractAnalyzer {
     }
 
     // dst after an unpredicated MVKH within WINDOW cycles, or null if dst is read or written first or a branch may land before it.
-    private static Long completed(Program program, Instruction mvk, Register dst, long low) throws MemoryAccessException {
+    static Long completed(Program program, Instruction mvk, Register dst, long low) throws MemoryAccessException {
         var listing = program.getListing();
         Instruction first = mvk;
         int span = 1;
@@ -157,7 +157,7 @@ public final class C6000LowHalfReferenceAnalyzer extends AbstractAnalyzer {
         return false;
     }
 
-    private static String op(Instruction i) {
+    static String op(Instruction i) {
         return C6000CallAnalyzer.baseName(i).split("\\.")[0];
     }
 
@@ -168,7 +168,7 @@ public final class C6000LowHalfReferenceAnalyzer extends AbstractAnalyzer {
         return cycles;
     }
 
-    private static boolean writes(Instruction i, Register r) {
+    static boolean writes(Instruction i, Register r) {
         for (Object o : C6000PacketStagingAnalyzer.hardware(i).getResultObjects()) if (o instanceof Register w && overlaps(w, r)) return true;
         return false;
     }
