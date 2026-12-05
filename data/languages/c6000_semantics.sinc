@@ -622,17 +622,11 @@ macro c6000_sem_unpkhu4(a, d) {
 }
 # SEM: ABSDP
 # Reading aid: in the analysis language floating point is plain p-code, rounding to nearest
-# (halfway cases of SPINT/DPINT round away from zero), as compiled C runs. Status effects go
-# through the opaque c6000_fp_status userop, as for the single-precision arithmetic; the
-# bit-exact models below stay in the default language (SPRUFE8B 2.10.1-2.10.3, 3.12).
-@if FP_MODEL == "analysis"
-macro c6000_sem_absdp(a, d, side) {
-  local sideShift:4 = side;
-  d = abs(a);
-  FAUCR = c6000_fp_status(FAUCR, a, sideShift);
-}
-@else
-macro c6000_sem_absdp(a, d, side) {
+# (halfway cases of SPINT/DPINT round away from zero), as compiled C runs. The status bits are
+# the bit-exact model's (the *_exact macros, which the default language uses whole), computed
+# from a scratch result: plain p-code that the decompiler drops where nothing reads the status
+# register (SPRUFE8B 2.10.1-2.10.3, 3.12).
+macro c6000_sem_absdp_exact(a, d, side) {
   local raw:8 = a;
   local exponent:8 = (raw >> 52) & 2047;
   local fraction:8 = raw & 0xfffffffffffff;
@@ -657,6 +651,24 @@ macro c6000_sem_absdp(a, d, side) {
   flags = 0x12;
   <done> FAUCR = FAUCR | (flags << sideShift);
 }
+@if FP_MODEL == "analysis"
+macro c6000_sem_absdp(a, d, side) {
+  # FAUCR: the exact model's status bits (c6000_sem_absdp_exact) without a branch; see SPINT.
+  local stRaw:8 = a;
+  local stExp:8 = (stRaw >> 52) & 2047;
+  local stFrac:8 = stRaw & 0xfffffffffffff;
+  local stNaN:1 = (stExp == 2047) && (stFrac != 0);
+  local stSignaling:1 = stNaN && ((stFrac & 0x8000000000000) == 0);
+  local stInf:1 = (stExp == 2047) && (stFrac == 0);
+  local stDen:1 = (stExp == 0) && (stFrac != 0);
+  local stFlags:4 = zext(stDen) * 0x88 | zext(stInf) * 0x20 | zext(stNaN) * 2 | zext(stSignaling) * 0x10;
+  local stShift:4 = side;
+  FAUCR = FAUCR | (stFlags << stShift);
+  local sideShift:4 = side;
+  d = abs(a);
+}
+@else
+macro c6000_sem_absdp(a, d, side) { c6000_sem_absdp_exact(a, d, side); }
 @endif
 
 # SEM: MV
@@ -1494,14 +1506,7 @@ macro c6000_sem_set_r(s, v, d) {
 # ---------------------------------------------------------------------------
 
 # SEM: ABSSP
-@if FP_MODEL == "analysis"
-macro c6000_sem_abssp(a, d, side) {
-  local sideShift:4 = side;
-  d = abs(a);
-  FAUCR = c6000_fp_status(FAUCR, a, sideShift);
-}
-@else
-macro c6000_sem_abssp(a, d, side) {
+macro c6000_sem_abssp_exact(a, d, side) {
   local raw:4 = a;
   local exponent:4 = (raw >> 23) & 255;
   local fraction:4 = raw & 0x7fffff;
@@ -1526,6 +1531,24 @@ macro c6000_sem_abssp(a, d, side) {
   flags = 0x12; # INVAL | NAN2
   <done> FAUCR = FAUCR | (flags << sideShift);
 }
+@if FP_MODEL == "analysis"
+macro c6000_sem_abssp(a, d, side) {
+  # FAUCR: the exact model's status bits (c6000_sem_abssp_exact) without a branch; see SPINT.
+  local stRaw:4 = a;
+  local stExp:4 = (stRaw >> 23) & 255;
+  local stFrac:4 = stRaw & 0x7fffff;
+  local stNaN:1 = (stExp == 255) && (stFrac != 0);
+  local stSignaling:1 = stNaN && ((stFrac & 0x400000) == 0);
+  local stInf:1 = (stExp == 255) && (stFrac == 0);
+  local stDen:1 = (stExp == 0) && (stFrac != 0);
+  local stFlags:4 = zext(stDen) * 0x88 | zext(stInf) * 0x20 | zext(stNaN) * 2 | zext(stSignaling) * 0x10;
+  local stShift:4 = side;
+  FAUCR = FAUCR | (stFlags << stShift);
+  local sideShift:4 = side;
+  d = abs(a);
+}
+@else
+macro c6000_sem_abssp(a, d, side) { c6000_sem_abssp_exact(a, d, side); }
 @endif
 # Round a finite quad-precision intermediate to a C6000 DP result.  A quad
 # significand retains the exact product of two DP significands and all but
@@ -1596,26 +1619,47 @@ macro c6000_sem_round_qp_to_dp(exact, d, mode, flags) {
   <smallest> d = sign | 0x0010000000000000;
   <done>
 }
+# The status bits and result of c6000_sem_round_qp_to_dp without a branch, for the analysis
+# language's flag models: a constant operand must leave no branch for the decompiler to fold.
+# fp-status-parity checks the bits against the exact models.
+macro c6000_sem_round_qp_to_dp_flat(exact, d, mode, flags) {
+  local stHigh:16 = exact >> 64;
+  local stSign:8 = stHigh:8 & 0x8000000000000000;
+  local stNegative:1 = stSign != 0;
+  local stMagHigh:8 = stHigh:8 & 0x7fffffffffffffff;
+  local stMagnitude:16 = (zext(stMagHigh) << 64) | zext(exact:8);
+  local stMode:4 = mode;
+  local stZeroDP:8 = 0;
+  local stZeroQP:16 = float2float(stZeroDP);
+  local stMinDP:8 = 0x0010000000000000;
+  local stMinQP:16 = float2float(stMinDP);
+  local stHalfDP:8 = 0x7fe0000000000000;
+  local stHalfLimit:16 = float2float(stHalfDP);
+  local stHuge:1 = stMagnitude f>= stHalfLimit f+ stHalfLimit;
+  local stTiny:1 = (!stHuge) && (stMagnitude f< stMinQP) && (stMagnitude f!= stZeroQP);
+  local stRegular:1 = !(stHuge || stTiny);
+  local stNearest:8 = float2float(exact);
+  local stRounded:16 = float2float(stNearest);
+  local stAbove:1 = stRounded f> exact;
+  local stBelow:1 = stRounded f< exact;
+  local stUp:1 = ((stMode == 2) && stBelow) || ((stMode == 1) && stNegative && stBelow);
+  local stDown:1 = ((stMode == 3) && stAbove) || ((stMode == 1) && (!stNegative) && stAbove);
+  local stIncrement:1 = (stUp && (!stNegative)) || (stDown && stNegative);
+  local stDecrement:1 = (stUp && stNegative) || (stDown && (!stNegative));
+  local stResult:8 = stNearest + zext(stIncrement) - zext(stDecrement);
+  local stRoundedOver:1 = stRegular && ((stResult & 0x7fffffffffffffff) == 0x7ff0000000000000);
+  local stInexact:1 = stRegular && (stRounded f!= exact);
+  local stClamp:1 = (stMode == 1) || ((stMode == 2) && stNegative) || ((stMode == 3) && (!stNegative));
+  local stOverResult:8 = (stSign | 0x7ff0000000000000) - zext(stClamp);
+  local stMinNormal:1 = ((stMode == 2) && (!stNegative)) || ((stMode == 3) && stNegative);
+  local stTinyResult:8 = stSign | (zext(stMinNormal) << 52);
+  d = stResult * zext(stRegular) + stOverResult * zext(stHuge) + stTinyResult * zext(stTiny);
+  flags = flags | (zext(stInexact) << 7) | (zext(stHuge || stRoundedOver) * 0xc0) | (zext(stTiny) * 0x180);
+}
 # SEM: ADDDP
 # SEM: SUBDP
 # a and b are the encoded source ports.  Reverse SUBDP forms compute b-a.
-@if FP_MODEL == "analysis"
-macro c6000_sem_addsub_dp(a, b, d, side, subtract, reverse) {
-  local sideShift:4 = side;
-  local subtracting:4 = subtract;
-  local reversed:4 = reverse;
-  # The variant is a constant of the opcode: chosen without a branch, which the decompiler would
-  # otherwise remove on every instruction as an unreachable block.
-  local sum:8 = a f+ b;
-  local difference:8 = a f- b;
-  local backward:8 = b f- a;
-  local isSub:8 = zext(subtracting != 0);
-  local isRev:8 = zext(reversed != 0);
-  d = sum * (1 - isSub) + difference * isSub * (1 - isRev) + backward * isSub * isRev;
-  FADCR = c6000_fp_status(FADCR, a, b, sideShift);
-}
-@else
-macro c6000_sem_addsub_dp(a, b, d, side, subtract, reverse) {
+macro c6000_sem_addsub_dp_exact(a, b, d, side, subtract, reverse) {
   local aRaw:8 = a;
   local bRaw:8 = b;
   local aExp:8 = (aRaw >> 52) & 2047;
@@ -1749,16 +1793,86 @@ macro c6000_sem_addsub_dp(a, b, d, side, subtract, reverse) {
   <canceledNegative> d = 0x8000000000000000;
   <done> FADCR = FADCR | (flags << sideShift);
 }
-@endif
-# SEM: MPYDP
 @if FP_MODEL == "analysis"
-macro c6000_sem_mpydp(a, b, d, side) {
+macro c6000_sem_addsub_dp(a, b, d, side, subtract, reverse) {
+  # FADCR: the exact model's status bits (c6000_sem_addsub_dp_exact) without a branch; see SPINT.
+  local stA:8 = a;
+  local stAExp:8 = (stA >> 52) & 2047;
+  local stAFrac:8 = stA & 0xfffffffffffff;
+  local stANaN:1 = (stAExp == 2047) && (stAFrac != 0);
+  local stASig:1 = stANaN && ((stAFrac & 0x8000000000000) == 0);
+  local stAInfExp:1 = stAExp == 2047;
+  local stADen:1 = (stAExp == 0) && (stAFrac != 0);
+  local stAMag:8 = stA & 0x7fffffffffffffff;
+  local stAClean:8 = stA & (0x8000000000000000 | (0x7fffffffffffffff * zext(!stADen)));
+  local stACleanZero:1 = (stAClean & 0x7fffffffffffffff) == 0;
+  local stASign:8 = stA & 0x8000000000000000;
+  local stB:8 = b;
+  local stBExp:8 = (stB >> 52) & 2047;
+  local stBFrac:8 = stB & 0xfffffffffffff;
+  local stBNaN:1 = (stBExp == 2047) && (stBFrac != 0);
+  local stBSig:1 = stBNaN && ((stBFrac & 0x8000000000000) == 0);
+  local stBInfExp:1 = stBExp == 2047;
+  local stBDen:1 = (stBExp == 0) && (stBFrac != 0);
+  local stBMag:8 = stB & 0x7fffffffffffffff;
+  local stBClean:8 = stB & (0x8000000000000000 | (0x7fffffffffffffff * zext(!stBDen)));
+  local stBCleanZero:1 = (stBClean & 0x7fffffffffffffff) == 0;
+  local stNaNIn:1 = stANaN || stBNaN;
+  local stShift:4 = side;
+  local stMode:4 = (FADCR >> (9 + stShift)) & 3;
+  local stInexactIn:1 = (stADen && (!stBInfExp)) || (stBDen && (!stAInfExp));
+  local stReversed:4 = reverse;
+  local stSubtracting:4 = subtract;
+  local stSwap:8 = zext(stReversed != 0);
+  local stLeftRaw:8 = stAClean * (1 - stSwap) + stBClean * stSwap;
+  local stRightRaw:8 = (stBClean * (1 - stSwap) + stAClean * stSwap) ^ (zext(stSubtracting != 0) << 63);
+  local stLeftExp:8 = (stLeftRaw >> 52) & 2047;
+  local stRightExp:8 = (stRightRaw >> 52) & 2047;
+  local stOpposite:1 = ((stLeftRaw ^ stRightRaw) & 0x8000000000000000) != 0;
+  local stLeftInf:1 = (!stNaNIn) && (stLeftExp == 2047);
+  local stRightInf:1 = (!stNaNIn) && (!stLeftInf) && (stRightExp == 2047);
+  local stInvalid:1 = stLeftInf && (stRightExp == 2047) && stOpposite;
+  local stInfinite:1 = (stLeftInf && (!stInvalid)) || stRightInf;
+  local stLeftNonzero:1 = (stLeftRaw & 0x7fffffffffffffff) != 0;
+  local stRightNonzero:1 = (stRightRaw & 0x7fffffffffffffff) != 0;
+  local stFinite:1 = !(stNaNIn || stLeftInf || stRightInf) && (stLeftNonzero || stRightNonzero);
+  local stLeft:16 = float2float(stLeftRaw);
+  local stRight:16 = float2float(stRightRaw);
+  local stSum:16 = stLeft f+ stRight;
+  local stZeroDP:8 = 0;
+  local stZeroQP:16 = float2float(stZeroDP);
+  local stRounding:1 = stFinite && (stSum f!= stZeroQP);
+  local stLostRight:1 = stSum f== stLeft;
+  local stLost:1 = stRounding && stLeftNonzero && stRightNonzero && (stLostRight || (stSum f== stRight));
+  local stLostSign:8 = (stRightRaw & 0x8000000000000000) * zext(stLostRight) +
+    (stLeftRaw & 0x8000000000000000) * zext(!stLostRight);
+  local stRoundFlags:4 = 0;
+  local stResult:8 = 0;
+  c6000_sem_round_qp_to_dp_flat(stSum, stResult, stMode, stRoundFlags);
+  local stResultSign:8 = stResult & 0x8000000000000000;
+  local stLostOverflow:1 = stLost && ((stResult & 0x7fffffffffffffff) == 0x7fefffffffffffff) &&
+    (stResultSign == stLostSign) && (((stMode == 2) && (stResultSign == 0)) || ((stMode == 3) && (stResultSign != 0)));
+  local stFlags:4 = zext(stANaN) | zext(stBNaN) << 1 | zext(stADen) << 2 | zext(stBDen) << 3 |
+    zext(stASig || stBSig || stInvalid) * 0x10 | zext(stInexactIn || stLost) * 0x80 | zext(stInfinite) * 0x20 |
+    zext(stLostOverflow) * 0xc0 | (stRoundFlags & (0 - zext(stRounding)));
+  FADCR = FADCR | (stFlags << stShift);
   local sideShift:4 = side;
-  d = a f* b;
-  FMCR = c6000_fp_status(FMCR, a, b, sideShift);
+  local subtracting:4 = subtract;
+  local reversed:4 = reverse;
+  # The variant is a constant of the opcode: chosen without a branch, which the decompiler would
+  # otherwise remove on every instruction as an unreachable block.
+  local sum:8 = a f+ b;
+  local difference:8 = a f- b;
+  local backward:8 = b f- a;
+  local isSub:8 = zext(subtracting != 0);
+  local isRev:8 = zext(reversed != 0);
+  d = sum * (1 - isSub) + difference * isSub * (1 - isRev) + backward * isSub * isRev;
 }
 @else
-macro c6000_sem_mpydp(a, b, d, side) {
+macro c6000_sem_addsub_dp(a, b, d, side, subtract, reverse) { c6000_sem_addsub_dp_exact(a, b, d, side, subtract, reverse); }
+@endif
+# SEM: MPYDP
+macro c6000_sem_mpydp_exact(a, b, d, side) {
   local aRaw:8 = a;
   local bRaw:8 = b;
   local aExp:8 = (aRaw >> 52) & 2047;
@@ -1823,17 +1937,58 @@ macro c6000_sem_mpydp(a, b, d, side) {
   <zero> d = sign;
   <done> FMCR = FMCR | (flags << sideShift);
 }
-@endif
-# SEM: MPYSPDP
 @if FP_MODEL == "analysis"
-macro c6000_sem_mpyspdp(a, b, d, side) {
+macro c6000_sem_mpydp(a, b, d, side) {
+  # FMCR: the exact model's status bits (c6000_sem_mpydp_exact) without a branch; see SPINT.
+  local stA:8 = a;
+  local stAExp:8 = (stA >> 52) & 2047;
+  local stAFrac:8 = stA & 0xfffffffffffff;
+  local stANaN:1 = (stAExp == 2047) && (stAFrac != 0);
+  local stASig:1 = stANaN && ((stAFrac & 0x8000000000000) == 0);
+  local stAInfExp:1 = stAExp == 2047;
+  local stADen:1 = (stAExp == 0) && (stAFrac != 0);
+  local stAMag:8 = stA & 0x7fffffffffffffff;
+  local stAClean:8 = stA & (0x8000000000000000 | (0x7fffffffffffffff * zext(!stADen)));
+  local stACleanZero:1 = (stAClean & 0x7fffffffffffffff) == 0;
+  local stASign:8 = stA & 0x8000000000000000;
+  local stB:8 = b;
+  local stBExp:8 = (stB >> 52) & 2047;
+  local stBFrac:8 = stB & 0xfffffffffffff;
+  local stBNaN:1 = (stBExp == 2047) && (stBFrac != 0);
+  local stBSig:1 = stBNaN && ((stBFrac & 0x8000000000000) == 0);
+  local stBInfExp:1 = stBExp == 2047;
+  local stBDen:1 = (stBExp == 0) && (stBFrac != 0);
+  local stBMag:8 = stB & 0x7fffffffffffffff;
+  local stBClean:8 = stB & (0x8000000000000000 | (0x7fffffffffffffff * zext(!stBDen)));
+  local stBCleanZero:1 = (stBClean & 0x7fffffffffffffff) == 0;
+  local stNaNIn:1 = stANaN || stBNaN;
+  local stShift:4 = side;
+  local stMode:4 = (FMCR >> (9 + stShift)) & 3;
+  # a denormal source makes the product inexact unless the other is infinite or zero
+  local stInexactIn:1 = (stADen && (!stBInfExp) && (stBMag != 0)) || (stBDen && (!stAInfExp) && (stAMag != 0));
+  local stAInf:1 = (!stNaNIn) && stAInfExp;
+  local stBInf:1 = (!stNaNIn) && (!stAInf) && stBInfExp;
+  local stInvalid:1 = (stAInf && stBCleanZero) || (stBInf && stACleanZero);
+  local stInfinite:1 = (stAInf || stBInf) && (!stInvalid);
+  local stFinite:1 = !(stNaNIn || stAInf || stBInf || stACleanZero || stBCleanZero);
+  local stLeft:16 = float2float(stAClean);
+  local stRight:16 = float2float(stBClean);
+  local stProduct:16 = stLeft f* stRight;
+  local stRoundFlags:4 = 0;
+  local stResult:8 = 0;
+  c6000_sem_round_qp_to_dp_flat(stProduct, stResult, stMode, stRoundFlags);
+  local stFlags:4 = zext(stANaN) | zext(stBNaN) << 1 | zext(stADen) << 2 | zext(stBDen) << 3 |
+    zext(stASig || stBSig || stInvalid) * 0x10 | zext(stInexactIn) * 0x80 | zext(stInfinite) * 0x20 |
+    (stRoundFlags & (0 - zext(stFinite)));
+  FMCR = FMCR | (stFlags << stShift);
   local sideShift:4 = side;
-  local wide:8 = float2float(a);
-  d = wide f* b;
-  FMCR = c6000_fp_status(FMCR, a, b, sideShift);
+  d = a f* b;
 }
 @else
-macro c6000_sem_mpyspdp(a, b, d, side) {
+macro c6000_sem_mpydp(a, b, d, side) { c6000_sem_mpydp_exact(a, b, d, side); }
+@endif
+# SEM: MPYSPDP
+macro c6000_sem_mpyspdp_exact(a, b, d, side) {
   local aRaw:4 = a;
   local bRaw:8 = b;
   local aExp:4 = (aRaw >> 23) & 255;
@@ -1902,6 +2057,57 @@ macro c6000_sem_mpyspdp(a, b, d, side) {
   <zero> d = sign;
   <done> FMCR = FMCR | (flags << sideShift);
 }
+@if FP_MODEL == "analysis"
+macro c6000_sem_mpyspdp(a, b, d, side) {
+  # FMCR: the exact model's status bits (c6000_sem_mpyspdp_exact) without a branch; see SPINT.
+  local stA:4 = a;
+  local stAExp:4 = (stA >> 23) & 255;
+  local stAFrac:4 = stA & 0x7fffff;
+  local stANaN:1 = (stAExp == 255) && (stAFrac != 0);
+  local stASig:1 = stANaN && ((stAFrac & 0x400000) == 0);
+  local stAInfExp:1 = stAExp == 255;
+  local stADen:1 = (stAExp == 0) && (stAFrac != 0);
+  local stAMag:4 = stA & 0x7fffffff;
+  local stAClean:4 = stA & (0x80000000 | (0x7fffffff * zext(!stADen)));
+  local stACleanZero:1 = (stAClean & 0x7fffffff) == 0;
+  local stASign:8 = zext(stA & 0x80000000) << 32;
+  local stB:8 = b;
+  local stBExp:8 = (stB >> 52) & 2047;
+  local stBFrac:8 = stB & 0xfffffffffffff;
+  local stBNaN:1 = (stBExp == 2047) && (stBFrac != 0);
+  local stBSig:1 = stBNaN && ((stBFrac & 0x8000000000000) == 0);
+  local stBInfExp:1 = stBExp == 2047;
+  local stBDen:1 = (stBExp == 0) && (stBFrac != 0);
+  local stBMag:8 = stB & 0x7fffffffffffffff;
+  local stBClean:8 = stB & (0x8000000000000000 | (0x7fffffffffffffff * zext(!stBDen)));
+  local stBCleanZero:1 = (stBClean & 0x7fffffffffffffff) == 0;
+  local stNaNIn:1 = stANaN || stBNaN;
+  local stShift:4 = side;
+  local stMode:4 = (FMCR >> (9 + stShift)) & 3;
+  # a denormal source makes the product inexact unless the other is infinite or zero
+  local stInexactIn:1 = (stADen && (!stBInfExp) && (stBMag != 0)) || (stBDen && (!stAInfExp) && (stAMag != 0));
+  local stAInf:1 = (!stNaNIn) && stAInfExp;
+  local stBInf:1 = (!stNaNIn) && (!stAInf) && stBInfExp;
+  local stInvalid:1 = (stAInf && stBCleanZero) || (stBInf && stACleanZero);
+  local stInfinite:1 = (stAInf || stBInf) && (!stInvalid);
+  local stFinite:1 = !(stNaNIn || stAInf || stBInf || stACleanZero || stBCleanZero);
+  local stAWide:8 = float2float(stAClean);
+  local stLeft:16 = float2float(stAWide);
+  local stRight:16 = float2float(stBClean);
+  local stProduct:16 = stLeft f* stRight;
+  local stRoundFlags:4 = 0;
+  local stResult:8 = 0;
+  c6000_sem_round_qp_to_dp_flat(stProduct, stResult, stMode, stRoundFlags);
+  local stFlags:4 = zext(stANaN) | zext(stBNaN) << 1 | zext(stADen) << 2 | zext(stBDen) << 3 |
+    zext(stASig || stBSig || stInvalid) * 0x10 | zext(stInexactIn) * 0x80 | zext(stInfinite) * 0x20 |
+    (stRoundFlags & (0 - zext(stFinite)));
+  FMCR = FMCR | (stFlags << stShift);
+  local sideShift:4 = side;
+  local wide:8 = float2float(a);
+  d = wide f* b;
+}
+@else
+macro c6000_sem_mpyspdp(a, b, d, side) { c6000_sem_mpyspdp_exact(a, b, d, side); }
 @endif
 # SEM: MPYSP2DP
 # A product of two normalized 24-bit SP significands fits exactly in the
@@ -1919,16 +2125,7 @@ macro c6000_sem_fp_select64(condition, yes, no, out) {
   local mask:8 = 0 - zext(condition);
   out = (yes & mask) | (no & ~mask);
 }
-@if FP_MODEL == "analysis"
-macro c6000_sem_mpysp2dp(a, b, d, side) {
-  local sideShift:4 = side;
-  local left:8 = float2float(a);
-  local right:8 = float2float(b);
-  d = left f* right;
-  FMCR = c6000_fp_status(FMCR, a, b, sideShift);
-}
-@else
-macro c6000_sem_mpysp2dp(a, b, d, side) {
+macro c6000_sem_mpysp2dp_exact(a, b, d, side) {
   local leftRaw:4 = a;
   local rightRaw:4 = b;
   local leftExp:4 = (leftRaw >> 23) & 255;
@@ -1970,6 +2167,19 @@ macro c6000_sem_mpysp2dp(a, b, d, side) {
   d = result;
   FMCR = FMCR | (flags << sideShift);
 }
+@if FP_MODEL == "analysis"
+macro c6000_sem_mpysp2dp(a, b, d, side) {
+  # FMCR: the exact model's status bits, from a scratch result. Plain p-code, so the decompiler
+  # drops it where nothing reads FMCR; the result below is the reading aid.
+  local status:8 = 0;
+  c6000_sem_mpysp2dp_exact(a, b, status, side);
+  local sideShift:4 = side;
+  local left:8 = float2float(a);
+  local right:8 = float2float(b);
+  d = left f* right;
+}
+@else
+macro c6000_sem_mpysp2dp(a, b, d, side) { c6000_sem_mpysp2dp_exact(a, b, d, side); }
 @endif
 # SPRUFE8B RCPSP/RSQRSP/RCPDP/RSQRDP: special values and FAUCR status
 # are specified exactly. The ordinary seed is guaranteed only through the
@@ -2100,14 +2310,7 @@ macro c6000_sem_intdp(a, d) { d = int2float(a); }
 # SEM: INTDPU
 macro c6000_sem_intdpu(a, d) { local unsigned:8 = zext(a); d = int2float(unsigned); }
 # SEM: SPDP
-@if FP_MODEL == "analysis"
-macro c6000_sem_spdp(a, d, side) {
-  local sideShift:4 = side;
-  d = float2float(a);
-  FAUCR = c6000_fp_status(FAUCR, a, sideShift);
-}
-@else
-macro c6000_sem_spdp(a, d, side) {
+macro c6000_sem_spdp_exact(a, d, side) {
   local raw:4 = a;
   local sign:4 = raw & 0x80000000;
   local exponent:4 = (raw >> 23) & 255;
@@ -2134,6 +2337,24 @@ macro c6000_sem_spdp(a, d, side) {
   flags = 0x12; # INVAL | NAN2
   <done> FAUCR = FAUCR | (flags << sideShift);
 }
+@if FP_MODEL == "analysis"
+macro c6000_sem_spdp(a, d, side) {
+  # FAUCR: the exact model's status bits (c6000_sem_spdp_exact) without a branch; see SPINT.
+  local stRaw:4 = a;
+  local stExp:4 = (stRaw >> 23) & 255;
+  local stFrac:4 = stRaw & 0x7fffff;
+  local stNaN:1 = (stExp == 255) && (stFrac != 0);
+  local stSignaling:1 = stNaN && ((stFrac & 0x400000) == 0);
+  local stInf:1 = (stExp == 255) && (stFrac == 0);
+  local stDen:1 = (stExp == 0) && (stFrac != 0);
+  local stFlags:4 = zext(stDen) * 0x88 | zext(stInf) * 0x20 | zext(stNaN) * 2 | zext(stSignaling) * 0x10;
+  local stShift:4 = side;
+  FAUCR = FAUCR | (stFlags << stShift);
+  local sideShift:4 = side;
+  d = float2float(a);
+}
+@else
+macro c6000_sem_spdp(a, d, side) { c6000_sem_spdp_exact(a, d, side); }
 @endif
 # Convert a finite, non-denormal DP value to SP using the selected rounding
 # mode. The caller accumulates its warning bits in flags and writes the
@@ -2183,14 +2404,7 @@ macro c6000_sem_round_dp_to_sp(a, d, mode, flags) {
   d = result;
 }
 # SEM: DPSP
-@if FP_MODEL == "analysis"
-macro c6000_sem_dpsp(a, d, side) {
-  local sideShift:4 = side;
-  d = float2float(a);
-  FADCR = c6000_fp_status(FADCR, a, sideShift);
-}
-@else
-macro c6000_sem_dpsp(a, d, side) {
+macro c6000_sem_dpsp_exact(a, d, side) {
   local raw:8 = a;
   local exponent:8 = (raw >> 52) & 2047;
   local fraction:8 = raw & 0xfffffffffffff;
@@ -2218,18 +2432,35 @@ macro c6000_sem_dpsp(a, d, side) {
   <finite> c6000_sem_round_dp_to_sp(raw, d, roundMode, flags);
   <done> FADCR = FADCR | (flags << sideShift);
 }
-@endif
-# SEM: MPYSP
 @if FP_MODEL == "analysis"
-macro c6000_sem_mpysp(a, b, d, side) {
+macro c6000_sem_dpsp(a, d, side) {
+  # FADCR: the exact model's status bits (c6000_sem_dpsp_exact) without a branch; see SPINT.
+  local stRaw:8 = a;
+  local stExp:8 = (stRaw >> 52) & 2047;
+  local stFrac:8 = stRaw & 0xfffffffffffff;
+  local stNaN:1 = (stExp == 2047) && (stFrac != 0);
+  local stSignaling:1 = stNaN && ((stFrac & 0x8000000000000) == 0);
+  local stInf:1 = (stExp == 2047) && (stFrac == 0);
+  local stDen:1 = (stExp == 0) && (stFrac != 0);
+  local stFinite:1 = !(stNaN || stInf || stDen);
+  local stShift:4 = side;
+  local stMode:4 = (FADCR >> (9 + stShift)) & 3;
+  local stRoundFlags:4 = 0;
+  local stResult:4 = 0;
+  c6000_sem_round_dp_to_sp(stRaw, stResult, stMode, stRoundFlags);
+  local stFlags:4 = zext(stDen) * 0x88 | zext(stInf) * 0x20 | zext(stNaN) * 2 | zext(stSignaling) * 0x10 |
+    (stRoundFlags & (0 - zext(stFinite)));
+  FADCR = FADCR | (stFlags << stShift);
   local sideShift:4 = side;
-  d = a f* b;
-  FMCR = c6000_fp_status(FMCR, a, b, sideShift);
+  d = float2float(a);
 }
 @else
-macro c6000_sem_mpysp(a, b, d, side) {
+macro c6000_sem_dpsp(a, d, side) { c6000_sem_dpsp_exact(a, d, side); }
+@endif
+# SEM: MPYSP
+macro c6000_sem_mpysp_exact(a, b, d, side) {
   local product:8 = 0;
-  c6000_sem_mpysp2dp(a, b, product, side);
+  c6000_sem_mpysp2dp_exact(a, b, product, side);
   local exponent:8 = (product >> 52) & 2047;
   local fraction:8 = product & 0xfffffffffffff;
   local high:8 = product >> 32;
@@ -2249,32 +2480,27 @@ macro c6000_sem_mpysp(a, b, d, side) {
   FMCR = FMCR | ((flags & finiteMask) << sideShift);
   d = result;
 }
+@if FP_MODEL == "analysis"
+macro c6000_sem_mpysp(a, b, d, side) {
+  # FMCR: the exact model's status bits, from a scratch result. Plain p-code, so the decompiler
+  # drops it where nothing reads FMCR; the result below is the reading aid.
+  local status:4 = 0;
+  c6000_sem_mpysp_exact(a, b, status, side);
+  local sideShift:4 = side;
+  d = a f* b;
+}
+@else
+macro c6000_sem_mpysp(a, b, d, side) { c6000_sem_mpysp_exact(a, b, d, side); }
 @endif
 # SEM: ADDSP
 # SEM: SUBSP
 # reverse selects SUBSP's machine src2 - src1 encoding. Warning bits still
 # refer to the encoded src1/src2 ports, regardless of displayed operand order.
-@if FP_MODEL == "analysis"
-macro c6000_sem_addsub_sp(a, b, d, side, subtract, reverse) {
-  local sideShift:4 = side;
-  local subtracting:4 = subtract;
-  local reversed:4 = reverse;
-  # The variant is a constant of the opcode: chosen without a branch, which the decompiler would
-  # otherwise remove on every instruction as an unreachable block.
-  local sum:4 = a f+ b;
-  local difference:4 = a f- b;
-  local backward:4 = b f- a;
-  local isSub:4 = zext(subtracting != 0);
-  local isRev:4 = zext(reversed != 0);
-  d = sum * (1 - isSub) + difference * isSub * (1 - isRev) + backward * isSub * isRev;
-  FADCR = c6000_fp_status(FADCR, a, b, sideShift);
-}
-@else
 # SPRUFE8B 3.12 ADDSP/SUBSP execution and 2.10.1 FADCR.
 # Keep classification, signed zeros, all rounding modes and the sticky bit for
 # a source smaller than DP addition can retain. Pure speculative arithmetic is
 # selected away for special inputs; only the selected flags reach FADCR.
-macro c6000_sem_addsub_sp(a, b, d, side, subtract, reverse) {
+macro c6000_sem_addsub_sp_exact(a, b, d, side, subtract, reverse) {
   local aRaw:4 = a;
   local bRaw:4 = b;
   local aExp:4 = (aRaw >> 23) & 255;
@@ -2370,11 +2596,49 @@ macro c6000_sem_addsub_sp(a, b, d, side, subtract, reverse) {
   d = result;
   FADCR = FADCR | (flags << sideShift);
 }
+@if FP_MODEL == "analysis"
+macro c6000_sem_addsub_sp(a, b, d, side, subtract, reverse) {
+  # FADCR: the exact model's status bits, from a scratch result. Plain p-code, so the decompiler
+  # drops it where nothing reads FADCR; the result below is the reading aid.
+  local status:4 = 0;
+  c6000_sem_addsub_sp_exact(a, b, status, side, subtract, reverse);
+  local sideShift:4 = side;
+  local subtracting:4 = subtract;
+  local reversed:4 = reverse;
+  # The variant is a constant of the opcode: chosen without a branch, which the decompiler would
+  # otherwise remove on every instruction as an unreachable block.
+  local sum:4 = a f+ b;
+  local difference:4 = a f- b;
+  local backward:4 = b f- a;
+  local isSub:4 = zext(subtracting != 0);
+  local isRev:4 = zext(reversed != 0);
+  d = sum * (1 - isSub) + difference * isSub * (1 - isRev) + backward * isSub * isRev;
+}
+@else
+macro c6000_sem_addsub_sp(a, b, d, side, subtract, reverse) { c6000_sem_addsub_sp_exact(a, b, d, side, subtract, reverse); }
 @endif
 # SEM: INTSP
 # SEM: INTSPU
+macro c6000_sem_int_to_sp_exact(a, d, side, unsignedMode) {
+  local useUnsigned:4 = unsignedMode;
+  # Signedness is a constant of the opcode: chosen without a branch (see ADDDP).
+  local isUnsigned:8 = zext(useUnsigned != 0);
+  local signedWide:8 = sext(a);
+  local unsignedWide:8 = zext(a);
+  local wide:8 = signedWide * (1 - isUnsigned) + unsignedWide * isUnsigned;
+  local exact:8 = int2float(wide);
+  local sideShift:4 = side;
+  local roundMode:4 = (FADCR >> (9 + sideShift)) & 3;
+  local flags:4 = 0;
+  c6000_sem_round_dp_to_sp(exact, d, roundMode, flags);
+  FADCR = FADCR | (flags << sideShift);
+}
 @if FP_MODEL == "analysis"
 macro c6000_sem_int_to_sp(a, d, side, unsignedMode) {
+  # FADCR: the exact model's status bits, from a scratch result. Plain p-code, so the decompiler
+  # drops it where nothing reads FADCR; the result below is the reading aid.
+  local status:4 = 0;
+  c6000_sem_int_to_sp_exact(a, status, side, unsignedMode);
   local sideShift:4 = side;
   local useUnsigned:4 = unsignedMode;
   # The variant is a constant of the opcode: chosen without a branch, which the decompiler would
@@ -2385,43 +2649,16 @@ macro c6000_sem_int_to_sp(a, d, side, unsignedMode) {
   local unsignedValue:4 = float2float(converted);
   local isUnsigned:4 = zext(useUnsigned != 0);
   d = signedValue * (1 - isUnsigned) + unsignedValue * isUnsigned;
-  FADCR = c6000_fp_status(FADCR, a, sideShift, useUnsigned);
 }
 @else
-macro c6000_sem_int_to_sp(a, d, side, unsignedMode) {
-  local wide:8 = sext(a);
-  local useUnsigned:4 = unsignedMode;
-  if (useUnsigned == 0) goto <convert>;
-  wide = zext(a);
-  <convert>
-  local exact:8 = int2float(wide);
-  local sideShift:4 = side;
-  local roundMode:4 = (FADCR >> (9 + sideShift)) & 3;
-  local flags:4 = 0;
-  c6000_sem_round_dp_to_sp(exact, d, roundMode, flags);
-  FADCR = FADCR | (flags << sideShift);
-}
+macro c6000_sem_int_to_sp(a, d, side, unsignedMode) { c6000_sem_int_to_sp_exact(a, d, side, unsignedMode); }
 @endif
 # The .L1 and .L2 conversion units use separate FADCR halves.  RMODE is at
 # bits 10:9/26:25; source flags are in the corresponding low/high half.
 # SPRUFE8B sections 2.10.1 and 3.12, SPINT/SPTRUNC execution blocks.
 # SEM: SPINT
 # SEM: SPTRUNC
-@if FP_MODEL == "analysis"
-macro c6000_sem_sp_to_int(a, d, side, forceTrunc) {
-  local sideShift:4 = side;
-  local forced:4 = forceTrunc;
-  # The variant is a constant of the opcode: chosen without a branch, which the decompiler would
-  # otherwise remove on every instruction as an unreachable block.
-  local rounded:4 = round(a);
-  local nearest:4 = trunc(rounded);
-  local truncated:4 = trunc(a);
-  local isForced:4 = zext(forced != 0);
-  d = nearest * (1 - isForced) + truncated * isForced;
-  FADCR = c6000_fp_status(FADCR, a, sideShift);
-}
-@else
-macro c6000_sem_sp_to_int(a, d, side, forceTrunc) {
+macro c6000_sem_sp_to_int_exact(a, d, side, forceTrunc) {
   local sideShift:4 = side;
   local forced:4 = forceTrunc;
   local raw:4 = a;
@@ -2494,24 +2731,44 @@ macro c6000_sem_sp_to_int(a, d, side, forceTrunc) {
   <done>
   FADCR = FADCR | (flags << sideShift);
 }
-@endif
-# SEM: DPINT
-# SEM: DPTRUNC
 @if FP_MODEL == "analysis"
-macro c6000_sem_dp_to_int(a, d, side, forceTrunc) {
+macro c6000_sem_sp_to_int(a, d, side, forceTrunc) {
+  # FADCR: the exact model's status bits (c6000_sem_sp_to_int_exact) without a branch, so the
+  # decompiler neither keeps them where nothing reads FADCR nor folds a branch for a constant
+  # operand. The bits do not depend on the rounding mode: in range, the rounded value is an
+  # integer, inexact exactly when src2 is not one. fp-status-parity checks them against the model.
+  local raw:4 = a;
+  local exponent:4 = (raw >> 23) & 0xff;
+  local fraction:4 = raw & 0x7fffff;
+  local special:1 = exponent == 255;
+  local nanIn:1 = special && (fraction != 0);
+  local infIn:1 = special && (fraction == 0);
+  local denIn:1 = (exponent == 0) && (fraction != 0);
+  local overflow:1 = (!special) && ((exponent > 158) ||
+    ((exponent == 158) && !(((raw >> 31) == 1) && (fraction == 0))));
+  local inRange:1 = !(special || denIn || overflow);
+  local whole:4 = trunc(a);
+  local back:4 = int2float(whole);
+  local inexact:1 = inRange && (back f!= a);
+  local flags:4 = zext(nanIn) * 0x12 | zext(infIn || overflow) * 0xc0 | zext(denIn) * 0x88 | zext(inexact) * 0x80;
+  local flagShift:4 = side;
+  FADCR = FADCR | (flags << flagShift);
   local sideShift:4 = side;
   local forced:4 = forceTrunc;
   # The variant is a constant of the opcode: chosen without a branch, which the decompiler would
   # otherwise remove on every instruction as an unreachable block.
-  local rounded:8 = round(a);
+  local rounded:4 = round(a);
   local nearest:4 = trunc(rounded);
   local truncated:4 = trunc(a);
   local isForced:4 = zext(forced != 0);
   d = nearest * (1 - isForced) + truncated * isForced;
-  FADCR = c6000_fp_status(FADCR, a, sideShift);
 }
 @else
-macro c6000_sem_dp_to_int(a, d, side, forceTrunc) {
+macro c6000_sem_sp_to_int(a, d, side, forceTrunc) { c6000_sem_sp_to_int_exact(a, d, side, forceTrunc); }
+@endif
+# SEM: DPINT
+# SEM: DPTRUNC
+macro c6000_sem_dp_to_int_exact(a, d, side, forceTrunc) {
   local sideShift:4 = side;
   local forced:4 = forceTrunc;
   local raw:8 = a;
@@ -2586,26 +2843,46 @@ macro c6000_sem_dp_to_int(a, d, side, forceTrunc) {
   <done>
   FADCR = FADCR | (flags << sideShift);
 }
+@if FP_MODEL == "analysis"
+macro c6000_sem_dp_to_int(a, d, side, forceTrunc) {
+  # FADCR: the exact model's status bits (c6000_sem_dp_to_int_exact) without a branch; see SPINT.
+  # src2 above 2^31 - 1 overflows before any rounding (DPINT/DPTRUNC note 2).
+  local raw:8 = a;
+  local exponent:8 = (raw >> 52) & 0x7ff;
+  local fraction:8 = raw & 0xfffffffffffff;
+  local special:1 = exponent == 2047;
+  local nanIn:1 = special && (fraction != 0);
+  local infIn:1 = special && (fraction == 0);
+  local denIn:1 = (exponent == 0) && (fraction != 0);
+  local intMax:8 = 0x41dfffffffc00000;
+  local overflow:1 = (!special) && ((exponent > 1054) ||
+    ((exponent == 1054) && !(((raw >> 63) == 1) && (fraction == 0))) || (a f> intMax));
+  local inRange:1 = !(special || denIn || overflow);
+  local whole:4 = trunc(a);
+  local back:8 = int2float(whole);
+  local inexact:1 = inRange && (back f!= a);
+  local flags:4 = zext(nanIn) * 0x12 | zext(infIn || overflow) * 0xc0 | zext(denIn) * 0x88 | zext(inexact) * 0x80;
+  local flagShift:4 = side;
+  FADCR = FADCR | (flags << flagShift);
+  local sideShift:4 = side;
+  local forced:4 = forceTrunc;
+  # The variant is a constant of the opcode: chosen without a branch, which the decompiler would
+  # otherwise remove on every instruction as an unreachable block.
+  local rounded:8 = round(a);
+  local nearest:4 = trunc(rounded);
+  local truncated:4 = trunc(a);
+  local isForced:4 = zext(forced != 0);
+  d = nearest * (1 - isForced) + truncated * isForced;
+}
+@else
+macro c6000_sem_dp_to_int(a, d, side, forceTrunc) { c6000_sem_dp_to_int_exact(a, d, side, forceTrunc); }
 @endif
 # SEM: CMPEQSP
 # SEM: CMPGTSP
 # SEM: CMPLTSP
 # kind: equality=0, greater-than=1, less-than=2. Denormals compare as
 # signed zero; NaN comparisons are unordered, with INVAL for ordered tests.
-@if FP_MODEL == "analysis"
-macro c6000_sem_compare_sp(a, b, d, side, kind) {
-  local sideShift:4 = side;
-  local operation:4 = kind;
-  # The variant is a constant of the opcode: chosen without a branch, which the decompiler would
-  # otherwise remove on every instruction as an unreachable block.
-  local isEqual:4 = zext(operation == 0);
-  local isGreater:4 = zext(operation == 1);
-  local isLess:4 = zext(operation != 0 && operation != 1);
-  d = zext(a f== b) * isEqual + zext(a f> b) * isGreater + zext(a f< b) * isLess;
-  FAUCR = c6000_fp_status(FAUCR, a, b, sideShift);
-}
-@else
-macro c6000_sem_compare_sp(a, b, d, side, kind) {
+macro c6000_sem_compare_sp_exact(a, b, d, side, kind) {
   local left:4 = a;
   local right:4 = b;
   local lexp:4 = (left >> 23) & 255;
@@ -2646,12 +2923,25 @@ macro c6000_sem_compare_sp(a, b, d, side, kind) {
   flags = flags | 0x10;
   <done> FAUCR = FAUCR | (flags << sideShift);
 }
-@endif
-# SEM: CMPEQDP
-# SEM: CMPGTDP
-# SEM: CMPLTDP
 @if FP_MODEL == "analysis"
-macro c6000_sem_compare_dp(a, b, d, side, kind) {
+macro c6000_sem_compare_sp(a, b, d, side, kind) {
+  # FAUCR: the exact model's status bits (c6000_sem_compare_sp_exact) without a branch; see SPINT.
+  local left:4 = a;
+  local right:4 = b;
+  local lexp:4 = (left >> 23) & 255;
+  local rexp:4 = (right >> 23) & 255;
+  local lfrac:4 = left & 0x7fffff;
+  local rfrac:4 = right & 0x7fffff;
+  local lnan:1 = (lexp == 255) && (lfrac != 0);
+  local rnan:1 = (rexp == 255) && (rfrac != 0);
+  local lden:1 = (lexp == 0) && (lfrac != 0);
+  local rden:1 = (rexp == 0) && (rfrac != 0);
+  local unordered:1 = lnan || rnan;
+  local flagKind:4 = kind;
+  local flags:4 = zext(lnan) | zext(rnan) << 1 | zext(lden) << 2 | zext(rden) << 3 |
+    zext(unordered) * 0x200 | zext(unordered && (flagKind != 0)) * 0x10;
+  local flagShift:4 = side;
+  FAUCR = FAUCR | (flags << flagShift);
   local sideShift:4 = side;
   local operation:4 = kind;
   # The variant is a constant of the opcode: chosen without a branch, which the decompiler would
@@ -2660,10 +2950,14 @@ macro c6000_sem_compare_dp(a, b, d, side, kind) {
   local isGreater:4 = zext(operation == 1);
   local isLess:4 = zext(operation != 0 && operation != 1);
   d = zext(a f== b) * isEqual + zext(a f> b) * isGreater + zext(a f< b) * isLess;
-  FAUCR = c6000_fp_status(FAUCR, a, b, sideShift);
 }
 @else
-macro c6000_sem_compare_dp(a, b, d, side, kind) {
+macro c6000_sem_compare_sp(a, b, d, side, kind) { c6000_sem_compare_sp_exact(a, b, d, side, kind); }
+@endif
+# SEM: CMPEQDP
+# SEM: CMPGTDP
+# SEM: CMPLTDP
+macro c6000_sem_compare_dp_exact(a, b, d, side, kind) {
   local left:8 = a;
   local right:8 = b;
   local lexp:8 = (left >> 52) & 2047;
@@ -2704,6 +2998,36 @@ macro c6000_sem_compare_dp(a, b, d, side, kind) {
   flags = flags | 0x10;
   <done> FAUCR = FAUCR | (flags << sideShift);
 }
+@if FP_MODEL == "analysis"
+macro c6000_sem_compare_dp(a, b, d, side, kind) {
+  # FAUCR: the exact model's status bits (c6000_sem_compare_dp_exact) without a branch; see SPINT.
+  local left:8 = a;
+  local right:8 = b;
+  local lexp:8 = (left >> 52) & 2047;
+  local rexp:8 = (right >> 52) & 2047;
+  local lfrac:8 = left & 0xfffffffffffff;
+  local rfrac:8 = right & 0xfffffffffffff;
+  local lnan:1 = (lexp == 2047) && (lfrac != 0);
+  local rnan:1 = (rexp == 2047) && (rfrac != 0);
+  local lden:1 = (lexp == 0) && (lfrac != 0);
+  local rden:1 = (rexp == 0) && (rfrac != 0);
+  local unordered:1 = lnan || rnan;
+  local flagKind:4 = kind;
+  local flags:4 = zext(lnan) | zext(rnan) << 1 | zext(lden) << 2 | zext(rden) << 3 |
+    zext(unordered) * 0x200 | zext(unordered && (flagKind != 0)) * 0x10;
+  local flagShift:4 = side;
+  FAUCR = FAUCR | (flags << flagShift);
+  local sideShift:4 = side;
+  local operation:4 = kind;
+  # The variant is a constant of the opcode: chosen without a branch, which the decompiler would
+  # otherwise remove on every instruction as an unreachable block.
+  local isEqual:4 = zext(operation == 0);
+  local isGreater:4 = zext(operation == 1);
+  local isLess:4 = zext(operation != 0 && operation != 1);
+  d = zext(a f== b) * isEqual + zext(a f> b) * isGreater + zext(a f< b) * isLess;
+}
+@else
+macro c6000_sem_compare_dp(a, b, d, side, kind) { c6000_sem_compare_dp_exact(a, b, d, side, kind); }
 @endif
 
 # ---------------------------------------------------------------------------
