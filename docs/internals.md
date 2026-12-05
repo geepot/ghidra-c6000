@@ -189,6 +189,22 @@ instruction, is no way in, and nor is a branch of the plan's own that the listin
 show yet); only landings inside the
 stretch qualify, because a run stops outside it once nothing is in flight. The listing is
 then checked again and put back if it does not match.
+After the liftings, a row where only returns land is made sure as well when no way runs
+on past it: every way in issues a latched branch that lands there, or falls in from an
+unpredicated jump or return of the listing's own whose last delay cycle the row issues
+(`Walker.windowEndsIn`; a multicycle NOP is cut short there, SPRUFE8B 4.4.2). Latches are
+reused: code that falls through a row has every latch landed there clear, and code that a
+landing's jump brings in has that landing's latch clear, so a branch beyond on the same latch
+does not land on this row. A way that comes in with none of the row's latches set keeps the
+fall-through. Only rows
+before other code qualify: a function's entry, another function's body, code no function
+owns, or code of the row's own function that no jump reaches. That code is then given up
+(`CreateFunctionCmd.fixupFunctionBody`), and a switch override left in it is moved off the
+function (`C6000JumpTableAnalyzer.repairDetachedOverrides`). Where code of the function is
+still jumped to behind the row, the fall-through stays and the decompiler settles it. Every
+branch that lands on a settled row is compared with the hardware again, and the row is put
+back if one no longer matches. The look-back that finds what is in flight before a stretch
+(`Walker.before`, `linkReach`) steps over a `CPKT` header, which issues nothing.
 A latched branch reports no flow to Ghidra, and its landing instruction does, so every
 analysis that models the hardware asks `C6000PacketStagingAnalyzer.hardware`, `flow` and
 `inert` instead of the listing. The constant-reference analyzer accepts a register

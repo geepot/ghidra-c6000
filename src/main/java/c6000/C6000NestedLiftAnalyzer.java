@@ -134,7 +134,8 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 
 	/**
 	 * Only returns land behind {@code row}, the code behind it is other code (a function's entry,
-	 * another function's body, or code no function owns), and every way there either issues a
+	 * another function's body, code no function owns, or code of its own function that no jump
+	 * reaches, which {@code cut} then gives up), and every way there either issues a
 	 * branch that lands there, or falls in from the window of an unpredicated jump or return of the listing's own whose
 	 * last delay cycle {@code row} issues: no way runs on past {@code row}. Each lifting sees only its
 	 * own stretch, so it cannot know that; the landing kept its fall-through, and the decompiler took
