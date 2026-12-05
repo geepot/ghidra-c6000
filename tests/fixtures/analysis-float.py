@@ -10,7 +10,7 @@ SPINT/DPINT input is a halfway case, so the default languages' bit-exact models
 and the analysis languages' plain p-code give the same result.
 C6000AnalysisFloatTest.java checks the results in all four language variants,
 emulated and through the exact schedule, and that the analysis variants use
-floating-point p-code and one status userop.
+floating-point p-code and no userop (the status bits are the exact p-code).
 """
 import json
 from pathlib import Path
