@@ -4,6 +4,12 @@
 
 ### Changed
 
+* In the analysis languages (`analysis`, `c67x-analysis`), floating-point instructions compute
+  their status bits (FADCR, FAUCR, FMCR) in plain p-code, from the bit-exact models, instead of
+  through the userop `c6000_fp_status`. The decompiler never removes a userop call, so every
+  float instruction left one in the C, with an input variable for the status register, even
+  where nothing reads it. The bits now drop out of the C wherever nothing reads the register.
+
 * The analysis floating-point model's add, subtract, conversion and compare macros, the integer
   compares (32- and 40-bit) and `SET` compute their results without p-code branches, with the
   same semantics (SPRUFE8B 3.12). Their selector parameters are constants and their conditions
