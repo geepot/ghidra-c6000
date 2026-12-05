@@ -3234,6 +3234,45 @@ CASES = [
         B       .S2     B3
         NOP             5
 """),
+    # A latched jump to row, and a latched return of another stretch that lands on row, on the same
+    # latch: each is the second branch of its stretch. The jump's own landing clears the latch, so
+    # it comes to row with no return in flight, and row falls through: *a == 0 returns 6. Otherwise
+    # k runs: with b, its jump lands first and the return lands in end's code (2); without, the
+    # return lands behind row (5). Row must keep its fall-through.
+    ("slotrow", True, """{n}:
+        LDW     .D1T1   *A4,A0
+        MV      .L1X    B4,A1
+        NOP             3
+  [ A1] B       .S1     {n}_k
+{n}_in:
+  [!A0] B       .S1     {n}_row
+        NOP             1
+        NOP             1
+        NOP             1
+        NOP             1
+        NOP             1
+        NOP             1
+{n}_k:
+        NOP             1
+  [ A1] B       .S1     {n}_end
+        MVK     .S1     2,A4
+        B       .S2     B3
+        NOP             1
+        NOP             1
+        NOP             1
+        NOP             1
+{n}_row:
+        MVK     .S1     5,A4
+        ADDK    .S1     1,A4
+        B       .S2     B3
+        NOP             5
+{n}_end:
+        NOP             1
+        NOP             1
+        NOP             1
+        NOP             1
+        NOP             1
+"""),
 ]
 # Known-bads that native lifting now gets right by latching their branches (issue #73). What
 # their C must contain:
@@ -3244,7 +3283,7 @@ CASES = [
 #            lands in the first's target
 LIFTED = {"surert": ["+ 0x71", "+ 1"], 
     "callret": ["callret_h(param_2 + 1)"],
-    "ldhdr": ["ldhdr_h(param_2 + 1)"], "winhdr": ["winhdr_h(param_2 + 1)"], "eptail": ["eptail_h(param_2 + 1)", "param_2 + 1"], "eptailr": ["eptailr_h(param_2 + 1)", "return 7;"], "hdrent": ["hdrent_h(param_2 + 1)"],
+    "ldhdr": ["ldhdr_h(param_2 + 1)"], "winhdr": ["winhdr_h(param_2 + 1)"], "eptail": ["eptail_h(param_2 + 1)", "param_2 + 1"], "eptailr": ["eptailr_h(param_2 + 1)", "return 7;"], "slotrow": ["return 6;", "return 5;", "return 2;"], "hdrent": ["hdrent_h(param_2 + 1)"],
     # both taken: the second jump lands behind the fourth instruction of the first's target
     "indep": ["0x11", "0x21", "0x101", "0x201", "+ 0x1000"],
     "tri": ["return 3;", "0x13", "0x43b"],
