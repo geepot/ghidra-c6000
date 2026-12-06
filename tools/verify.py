@@ -65,6 +65,7 @@ CORE = [
     case("abi-pairs", "AbiPairs", "C6000_ABI_PAIRS_OK", None, analysis=True),
     case("circular-mask-switch", "CircularMaskSwitch", "C6000_CIRCULAR_MASK_SWITCH_OK", None, []),
     case("saved-pairs", "SavedPairs", "C6000_SAVED_PAIRS_OK", None, analysis=True),
+    case("abi-stack-ilc", "AbiStackIlc", "C6000_ABI_STACK_ILC_OK", None, analysis=True),
     ("jump-table", [], [("JumpTable", [], "C6000_JUMP_TABLE_OK"),
                         ("SwitchOwnership", [], "C6000_SWITCH_OWNERSHIP_OK")], True),
     case("constant-branch-target", "ConstantBranchTarget", "C6000_CONSTANT_BRANCH_TARGET_OK",
@@ -372,6 +373,8 @@ def main():
                     command += ["-preScript", "C6000SetEntry.java", "1040", "-analysisTimeoutPerFile", "120"]
                 elif fixture == "saved-pairs":
                     command += ["-preScript", "C6000SavedPairsTest.java", "prepare"]
+                elif fixture == "abi-stack-ilc":
+                    command += ["-preScript", "C6000AbiStackIlcTest.java", "prepare"]
                 elif fixture == "tail-call-slots":
                     command += ["-preScript", "C6000TailCallSlotsTest.java", "prepare"]
                 elif fixture == "packet-window-fallthrough":

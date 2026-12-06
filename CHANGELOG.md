@@ -18,6 +18,12 @@
   same semantics (SPRUFE8B 3.12). Their selector parameters are constants and their conditions
   plain comparisons, so the decompiler removed a dead arm at each and warned "Removing
   unreachable block" at the instruction itself. The exact model is unchanged.
+* The calling conventions follow the C6000 ABI for stack arguments and the loop counters.
+  Arguments after the tenth are on the stack from SP+4 (SPRAB89B 3.3; SPRU187U 7.4.1), so a
+  function that reads one gets it as a parameter instead of `in_stack_00000004`. The stack
+  entry is in `__c6000` only: in `__c6000_unknown`, assumed for callees without a committed
+  prototype, it took a caller's locals at SP+4 for arguments (SPRAB89B 4.4). ILC and RILC are
+  callee-saved (SPRAB89B 3.2; SPRU187U Table 7-2). New fixture `abi-stack-ilc`.
 
 * A late-result `C6000 Same-Packet Hazard` warning says why the write could not be held back:
   another write to the register, control coming in (and where), or a transfer landing between
