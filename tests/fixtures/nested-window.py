@@ -3133,6 +3133,40 @@ CASES = [
         B       .S2     B3
         NOP             5
 """),
+    # hdrent with a jump reference from a NOP of the straight way to the ADDKPC in the return's window,
+    # as a lifting that decoded the stretch again leaves where a jump used to land: no instruction
+    # jumps there, so the way back from the return's landing does not run through the NOP to the
+    # entry, and the code after it (+ 0x77) is still no part of the C.
+    ("hdrstale", True, """{n}:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .S1     A4,A1
+||      MV      .L1X    B4,A4
+        NOP             1
+        NOP             1
+{n}_stalefrom:
+        NOP             1
+        NOP             1
+        NOP             1
+        NOP             1
+        NOP             1
+  [ A1] B       .S1     {n}_h
+{n}_in:
+  [!A1] B       .S2     B3
+        ADD     .L1     A4,1,A4
+||      ADDAW   .D2     B15,2,B15
+{n}_staleto:
+        ADDKPC  .S2     {n}_ret,B3,2
+        .word   0xe0000000
+        NOP             1
+        ADDK    .S1     0x77,A4
+        B       .S2     B3
+        NOP             5
+{n}_ret:
+        LDW     .D2T2   *B15,B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+"""),
     # ldhdr's shape with a jump into the last packet of another function's epilogue: taken, the jump
     # lands on the NOP 3 that ends the epilogue's own return window, and the return issued behind it
     # lands there too, so nothing falls through into g, which follows. a ? b + 1 : h(b + 1); g's
@@ -3283,7 +3317,7 @@ CASES = [
 #            lands in the first's target
 LIFTED = {"surert": ["+ 0x71", "+ 1"], 
     "callret": ["callret_h(param_2 + 1)"],
-    "ldhdr": ["ldhdr_h(param_2 + 1)"], "winhdr": ["winhdr_h(param_2 + 1)"], "eptail": ["eptail_h(param_2 + 1)", "param_2 + 1"], "eptailr": ["eptailr_h(param_2 + 1)", "return 7;"], "slotrow": ["return 6;", "return 5;", "return 2;"], "hdrent": ["hdrent_h(param_2 + 1)"],
+    "ldhdr": ["ldhdr_h(param_2 + 1)"], "winhdr": ["winhdr_h(param_2 + 1)"], "eptail": ["eptail_h(param_2 + 1)", "param_2 + 1"], "eptailr": ["eptailr_h(param_2 + 1)", "return 7;"], "slotrow": ["return 6;", "return 5;", "return 2;"], "hdrent": ["hdrent_h(param_2 + 1)"], "hdrstale": ["hdrstale_h(param_2 + 1)"],
     # both taken: the second jump lands behind the fourth instruction of the first's target
     "indep": ["0x11", "0x21", "0x101", "0x201", "+ 0x1000"],
     "tri": ["return 3;", "0x13", "0x43b"],
@@ -3348,7 +3382,7 @@ PLAIN = {"swmv": ["switch(", "+ 0x30", "+ 0x10", "+ 0x20"], "swcase": ["switch("
          "swtwo": ["switch(", "0x28"], "farlink": ["farlink_h(param_1 + 0x2d)", "+ 1;"], "twocall": ["(0,*param_1)", "(0,param_1[1])"],
          **{name: ["(*param_3)(param_2)", "+ 9"] for name in ("mjoin", "mjoinp", "mjoinu")},
          "mjoind": ["mjoind_h(param_2)", "+ 9"], "mjoinm": ["(*param_3)(param_2 + 1)", "+ 9"]}
-ABSENT = {"eptail": ["0x55", "param_5"], "eptailr": ["0x55", "void eptailr("], "hdrent": ["0x77"], "surert": ["0x3"], "lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] for name in ("lguard", "lguard0", "lafter")}, "lnewfn": ["lnewfn_h("], "cpyretp": ["return param_1 + 1;"], "a3arg": ["a3arg_h(7"], "mjoinf": ["+ 9"], "mjoinx": ["+ 9"], "mjoinj": ["+ 9"],
+ABSENT = {"eptail": ["0x55", "param_5"], "eptailr": ["0x55", "void eptailr("], "hdrent": ["0x77"], "hdrstale": ["0x77"], "surert": ["0x3"], "lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] for name in ("lguard", "lguard0", "lafter")}, "lnewfn": ["lnewfn_h("], "cpyretp": ["return param_1 + 1;"], "a3arg": ["a3arg_h(7"], "mjoinf": ["+ 9"], "mjoinx": ["+ 9"], "mjoinj": ["+ 9"],
           **{name: ["return iVar1 + 7;"] for name in ("cpyclob", "cpyclobs", "cpybdec", "cpydeep", "cpyunk", "cpytwo")}}
 # Labels declared as functions too, as a symbol table or a seed list would, and what the C of the
 # function at a label must hold.
@@ -3430,7 +3464,9 @@ def main():
                              decode=[addresses[name + "_" + label] for label in DECODE.get(name, [])],
                              declare=[addresses[name + "_" + label] for label in DECLARE.get(name, [])],
                              functions=[a for label, a in addresses.items() if re.fullmatch(name + "_cb\\d*", label)],
-                             labels=[a for label, a in addresses.items() if re.fullmatch(name + "_notcb\\d*", label)]))
+                             labels=[a for label, a in addresses.items() if re.fullmatch(name + "_notcb\\d*", label)],
+                             # A jump reference that no instruction makes, as a lifting leaves one.
+                             stale=[addresses[name + "_" + label] for label in ("stalefrom", "staleto") if name + "_" + label in addresses]))
     if len(sys.argv) == 4:
         image = b"".join(image[index:index + 4][::-1] for index in range(0, len(image), 4))
     image_path.write_bytes(image)
