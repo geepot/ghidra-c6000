@@ -160,6 +160,15 @@ BPOS and ADDKPC. Full32 BNOP displacement counts words in ordinary packets and h
 in header-based packets. The primed `c_hdrpkt` context selects that scale. Targets are
 exported in RAM so Ghidra can follow them as code references.
 
+### Code in address tables
+
+Ghidra's Create Address Tables reads words that are not yet decoded and makes a table of
+consecutive words whose values fall in memory. Two code words can pass for one; when the flow
+reaches them, the decoder stops at the table ("conflicting data") and the routine ends there.
+`C6000TableFallAnalyzer` clears such a table and decodes it as code where the instruction before
+it falls into it, the decoder failed there on the table, and nothing but a flow names it: data is
+never run into. The function containing the instruction before it gets its body made again.
+
 ### Latched branches
 
 `C6000NestedLiftAnalyzer` takes each branch the nested-window comparison would warn about

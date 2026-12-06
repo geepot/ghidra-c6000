@@ -208,6 +208,13 @@
 
 ### Fixed
 
+* `C6000 Code in Address Tables` decodes an address table that the code before it falls into.
+  Ghidra's Create Address Tables reads words not yet decoded, and two code words whose values
+  fall in memory passed for a table; the decoder then stopped there, and the rest of the
+  routine was lost. Where the instruction before a table falls into it, decoding failed there
+  on the table, and nothing else names it, the table is cleared, the code decoded and the
+  function's body made again.
+
 * An entry point someone declared is disassembled. Ghidra decodes one only where the code from
   it looks like a subroutine, which a reset vector does not, and the entry of a raw image stayed
   undefined bytes.
