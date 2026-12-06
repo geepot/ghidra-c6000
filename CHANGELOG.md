@@ -208,6 +208,10 @@
 
 ### Fixed
 
+* `C6000 Code Pointers` no longer makes a function at a branch's own target. A latched branch
+  issues no flow of its own, and its target operand is left as a data reference, which was
+  taken for an address the code holds: the block it jumps to became a function.
+
 * An entry point someone declared is disassembled. Ghidra decodes one only where the code from
   it looks like a subroutine, which a reset vector does not, and the entry of a raw image stayed
   undefined bytes.
