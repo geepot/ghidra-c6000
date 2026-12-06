@@ -367,13 +367,21 @@ comparison copy.
 
 | ABI role | Registers |
 |---|---|
-| arguments | A4, B4, A6, B6, A8, B8, A10, B10, A12, B12, then the stack |
+| arguments | A4, B4, A6, B6, A8, B8, A10, B10, A12, B12, then the stack from SP+4 |
 | 32-bit return | A4 |
 | return address | B3 |
 | stack pointer | B15 |
 | frame pointer | A15 |
 | data pointer | B14 |
-| callee-saved | A10–A15, B10–B15 |
+| callee-saved | A10–A15, B10–B15, ILC, RILC |
+
+Stack arguments follow SPRAB89B 3.3 and SPRU187U 7.4.1. Only the function's own
+convention, `__c6000`, has the stack entry. `__c6000_unknown`, which the decompiler assumes
+for a callee without a committed prototype, has none: a function whose calls need no stack
+arguments has an empty outgoing-argument area, so its locals start at SP+4 (SPRAB89B 4.4),
+and a store there before such a call is no sign of an argument. Ghidra places a stack slot
+relative to SP+4, so a typed 8-byte argument that comes first on the stack is shown at SP+4,
+where the compilers use SP+8.
 
 ## Function ID
 
