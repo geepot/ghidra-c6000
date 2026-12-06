@@ -20,7 +20,7 @@ public class C6000NestedWindowTest extends GhidraScript {
 		long entry, h, end;
 		long[] warn;
 		String[] c;
-		long[] functions, labels, declare, decode, named, entered, link, unowned, split, sure;
+		long[] functions, labels, declare, decode, named, entered, link, unowned, split, sure, stale;
 		@com.google.gson.annotations.SerializedName("plain_at") long plainAt;
 		String[] either, plain, absent;
 	}
@@ -43,6 +43,11 @@ public class C6000NestedWindowTest extends GhidraScript {
 				if (item.named != null) for (long at : item.named)
 					currentProgram.getReferenceManager().addMemoryReference(toAddr(at).subtract(4), toAddr(at),
 						ghidra.program.model.symbol.RefType.DATA, ghidra.program.model.symbol.SourceType.ANALYSIS, 0);
+				// A jump reference that no instruction makes, as one is left where a jump landed before a
+				// lifting decoded the stretch again.
+				if (item.stale != null && item.stale.length == 2)
+					currentProgram.getReferenceManager().addMemoryReference(toAddr(item.stale[0]), toAddr(item.stale[1]),
+						ghidra.program.model.symbol.RefType.CONDITIONAL_JUMP, ghidra.program.model.symbol.SourceType.ANALYSIS, 0);
 				// Code that is decoded and in no function.
 				if (item.decode != null) for (long at : item.decode) disassemble(toAddr(at));
 				// More entries a symbol table or a seed list would give.
