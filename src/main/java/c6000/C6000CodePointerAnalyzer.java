@@ -109,7 +109,9 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 		// have a call landing between them: join MVK/MVKL and MVKH on one register here.
 		for (java.util.List<Instruction> body : code) {
 			java.util.Map<Register, Long> low = new java.util.HashMap<>();
-			for (Instruction listed : body) {
+			boolean called = false;
+			for (int index = 0; index < body.size(); index++) {
+				Instruction listed = body.get(index);
 				monitor.checkCancelled();
 				// Another path may come in here with another half.
 				for (Reference ref : listed.getReferenceIteratorTo()) if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough()) low.clear();
@@ -126,10 +128,22 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 				}
 				// Anything else that writes a register ends what its low half is known to be: the register,
 				// or a pair holding it. The other register of its pair keeps its own.
-				for (Object result : insn.getResultObjects()) if (result instanceof Register r) low.keySet().removeIf(k -> k.equals(r) || k.contains(r) || r.contains(k));
+				// A call's row also carries what the rest of its execute packet writes (packet staging); those
+				// rows end or set a half themselves.
+				java.util.Set<Object> later = new java.util.HashSet<>();
+				for (int next = index; next + 1 < body.size() && parallelWithNext(program, body.get(next)); next++)
+					later.addAll(java.util.Arrays.asList(C6000PacketStagingAnalyzer.hardware(body.get(next + 1)).getResultObjects()));
+				for (Object result : insn.getResultObjects())
+					if (result instanceof Register r && !later.contains(r)) low.keySet().removeIf(k -> k.equals(r) || k.contains(r) || r.contains(k));
 				if (plain && (name.equals("MVK") || name.equals("MVKL"))) low.put(dst, value.getUnsignedValue());
-				// A callee may change every register the ABI does not make it preserve.
-				if (listed.getFlowType().isCall() && !C6000PacketStagingAnalyzer.inert(listed)) low.keySet().removeIf(k -> !preserved(k));
+				// A callee may change every register the ABI does not make it preserve (SPRAB89 3.2), but only
+				// after the call's execute packet: an instruction in parallel with the call runs in its cycle,
+				// before the callee does (SPRUFE8B 3.8), and may put together a half the callee is given.
+				if (listed.getFlowType().isCall() && !C6000PacketStagingAnalyzer.inert(listed)) called = true;
+				if (called && !parallelWithNext(program, listed)) {
+					low.keySet().removeIf(k -> !preserved(k));
+					called = false;
+				}
 			}
 		}
 		// A word of data that holds the address: a table of handlers, a pointer a structure keeps.
@@ -211,6 +225,16 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 	private static void make(Program program, AutoAnalysisManager analysis, Address target) {
 		if (program.getListing().getInstructionAt(target) == null) analysis.disassemble(target);
 		analysis.createFunction(target, false);
+	}
+
+	/** Whether the next instruction is in {@code insn}'s execute packet; not where its packet cannot be read. */
+	private static boolean parallelWithNext(Program program, Instruction insn) {
+		try {
+			return C6000ExecutionPackets.parallelWithNext(program, insn);
+		}
+		catch (ghidra.program.model.mem.MemoryAccessException e) {
+			return false;
+		}
 	}
 
 	/** A10-A15 and B10-B15 survive a call (SPRAB89 3.2). */

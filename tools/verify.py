@@ -146,9 +146,10 @@ CORE = [
     case("elf-asm-label", "ElfAsmLabel", "C6000_ELF_ASM_LABEL_OK", None, analysis=True),
     case("elf-compact", "ElfCompact", "C6000_ELF_COMPACT_OK", None, analysis=True),
     case("elf-code-pointer", "ElfCodePointer", "C6000_ELF_CODE_POINTER_OK", None, analysis=True),
+    case("elf-code-pointer-callp", "ElfCodePointer", "C6000_ELF_CODE_POINTER_OK", None, ["80008080"], analysis=True),
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
-ELF = {"elf-local-label", "elf-asm-label", "elf-compact", "elf-code-pointer"}
+ELF = {"elf-local-label", "elf-asm-label", "elf-compact", "elf-code-pointer", "elf-code-pointer-callp"}
 GZF = {"upgrade-v1"}
 TI = [
     case("pipeline-store-tail", "PipelineStoreTail", "C6000_PIPELINE_STORE_TAIL_OK", "json", ["cases.json", "results.json"]),
@@ -335,6 +336,8 @@ def main():
                     command += ["-preScript", "C6000RegisterBranchTailTest.java", "prepare"]
                 elif fixture == "register-call":
                     command += ["-preScript", "C6000RegisterCallTest.java", "prepare"]
+                elif fixture == "elf-code-pointer-callp":
+                    command += ["-preScript", "C6000ElfCodePointerTest.java", "prepare"]
                 elif fixture == "b3-call":
                     command += ["-preScript", "C6000B3CallTest.java", "prepare"]
                 elif fixture == "low-half-reference":

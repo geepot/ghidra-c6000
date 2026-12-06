@@ -229,7 +229,9 @@
   is written between them: `MVKL x,B5; MVK y,B4; MVKH x,B5`, as compiled code does when it
   registers a callback. A write ended the low half of every register on the same base register,
   so the pair's other register lost its own, and a callback named only that way stayed in no
-  function. A write now ends the register itself and a pair that holds it.
+  function. A write now ends the register itself and a pair that holds it. A half put together
+  in a call's execute packet is kept too (`MVK x,A6; CALLP g || MVKH x,A6`): it issues with the
+  call, before the callee may change the register, where the join forgot it at the call.
 
 * An entry point someone declared is disassembled. Ghidra decodes one only where the code from
   it looks like a subroutine, which a reset vector does not, and the entry of a raw image stayed
