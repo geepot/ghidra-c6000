@@ -42,11 +42,13 @@ import ghidra.util.task.TaskMonitor;
  * undecoded words, and two code words whose values fall in memory pass for a table; when the flow
  * gets there, the decoder finds the table in the way and stops, and the rest of the routine is
  * lost. A table is code where the instruction before it falls into it and the decoder failed there
- * on the table: data is never run into, and nothing else names the table. The table is cleared,
- * the code decoded, and the function's body made again.
+ * on the table (at its start, or earlier in its fetch packet, where an execute packet runs into
+ * it): data is never run into, and nothing else names the table. The table is cleared, the code
+ * decoded, and the function's body made again.
  */
 public class C6000TableFallAnalyzer extends AbstractAnalyzer {
 	private static final String TABLE = "Address Table";
+	private static final java.util.regex.Pattern CONFLICT = java.util.regex.Pattern.compile("conflicting data at ([0-9A-Fa-fx:]+)");
 	private static final java.util.regex.Pattern COUNT = java.util.regex.Pattern.compile("\\[(\\d+)\\]");
 
 	public C6000TableFallAnalyzer() {
@@ -67,31 +69,36 @@ public class C6000TableFallAnalyzer extends AbstractAnalyzer {
 			throws CancelledException {
 		var bookmarks = program.getBookmarkManager();
 		var listing = program.getListing();
-		List<Address> found = new ArrayList<>();
+		// Where decoding failed, and the table it failed on: the same address, or later in the same
+		// fetch packet, where the execute packet decoded from there runs into the table.
+		List<Address[]> found = new ArrayList<>();
 		var errors = bookmarks.getBookmarksIterator(BookmarkType.ERROR);
 		while (errors.hasNext()) {
 			monitor.checkCancelled();
 			Bookmark error = errors.next();
-			if (!error.getComment().contains("conflicting data")) continue;
+			var conflict = CONFLICT.matcher(error.getComment());
+			if (!conflict.find()) continue;
 			Address at = error.getAddress();
-			Data table = listing.getDataAt(at);
-			if (table == null || !table.isPointer()) continue;
-			Bookmark made = bookmarks.getBookmark(at, BookmarkType.ANALYSIS, TABLE);
-			if (made == null) continue;
+			Address start = program.getAddressFactory().getAddress(conflict.group(1));
+			if (start == null || start.compareTo(at) < 0 || (start.getOffset() & ~31L) != (at.getOffset() & ~31L)) continue;
+			Data table = listing.getDataAt(start);
+			if (table == null || !table.isPointer() || bookmarks.getBookmark(start, BookmarkType.ANALYSIS, TABLE) == null) continue;
 			Instruction before = listing.getInstructionBefore(at);
 			if (before == null || !at.equals(before.getFallThrough())) continue;
-			found.add(at);
+			found.add(new Address[] { at, start });
 		}
 		int fixed = 0;
-		for (Address at : found) {
+		for (Address[] pair : found) {
 			monitor.checkCancelled();
-			Bookmark made = bookmarks.getBookmark(at, BookmarkType.ANALYSIS, TABLE);
+			Address at = pair[0], start = pair[1];
+			Bookmark made = bookmarks.getBookmark(start, BookmarkType.ANALYSIS, TABLE);
+			if (made == null) continue;
 			var count = COUNT.matcher(made.getComment());
 			int entries = count.find() ? Integer.parseInt(count.group(1)) : 1;
-			Address end = at;
+			Address end = start;
 			boolean named = false;
 			for (int i = 0; i < entries; i++) {
-				Data entry = listing.getDataAt(at.add(4L * i));
+				Data entry = listing.getDataAt(start.add(4L * i));
 				if (entry == null || !entry.isPointer()) break;
 				end = entry.getMaxAddress();
 				// Another way to the table: code that loads from it, or a pointer to it.
@@ -100,9 +107,10 @@ public class C6000TableFallAnalyzer extends AbstractAnalyzer {
 			}
 			if (named) continue;
 			Function function = program.getFunctionManager().getFunctionContaining(listing.getInstructionBefore(at).getMinAddress());
-			listing.clearCodeUnits(at, end, false);
+			listing.clearCodeUnits(start, end, false);
 			bookmarks.removeBookmark(made);
-			for (Bookmark error : bookmarks.getBookmarks(at, BookmarkType.ERROR)) bookmarks.removeBookmark(error);
+			for (Address errorAt : new Address[] { at, start })
+				for (Bookmark error : bookmarks.getBookmarks(errorAt, BookmarkType.ERROR)) bookmarks.removeBookmark(error);
 			new DisassembleCommand(new AddressSet(at), null, true).applyTo(program, monitor);
 			if (function != null) CreateFunctionCmd.fixupFunctionBody(program, function, monitor);
 			fixed++;
