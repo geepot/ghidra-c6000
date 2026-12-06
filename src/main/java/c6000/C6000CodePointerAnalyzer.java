@@ -94,6 +94,9 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 					Address target = ref.getToAddress();
 					// The index of a load or store, *+B14[target], which Scalar Operand References takes for an address.
 					if (index(insn, ref.getOperandIndex(), target)) continue;
+					// A transfer's own target is where it goes, not an address it holds; a call there is made by the
+					// call recovery. A latched branch has no flow of its own, and its target operand is left as data.
+					if (java.util.Arrays.asList(C6000PacketStagingAnalyzer.hardware(insn).getDefaultFlows()).contains(target)) continue;
 					// B3 holds the return address (SPRAB89 3.3): an address put there is a return point, not a callee.
 					if (java.util.Arrays.asList(C6000PacketStagingAnalyzer.hardware(insn).getResultObjects()).contains(program.getRegister("B3"))) continue;
 					if (!target.isMemoryAddress() || !entry(program, pseudo, target)) continue;

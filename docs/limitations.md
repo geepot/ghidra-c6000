@@ -128,8 +128,10 @@ and write their result words in several pipeline stages, which the issue cycle a
 decide.
 
 `C6000 Code Pointers` follows an address built by `MVK`/`MVKH` and a word of data that holds
-one, to the start of code no function owns and nothing falls into. A function named nowhere
-in the image is not found; `C6000 Unowned Code` notes decoded code that belongs to no function.
+one, to the start of code no function owns and nothing falls into. A branch's own target is
+not such an address: a latched branch leaves it as a data reference, and the block it jumps to
+is no callback. A function named nowhere in the image is not found; `C6000 Unowned Code` notes
+decoded code that belongs to no function.
 
 The interrupt service table is found where code copies `PCE1`, the address of its own fetch
 packet, into `ISTP` (start-up code in the reset vector does): the sixteen fetch packets from
