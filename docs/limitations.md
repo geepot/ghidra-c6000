@@ -130,9 +130,6 @@ decide.
 `C6000 Code Pointers` follows an address built by `MVK`/`MVKH` and a word of data that holds
 one, to the start of code no function owns and nothing falls into. A function named nowhere
 in the image is not found; `C6000 Unowned Code` notes decoded code that belongs to no function.
-The join forgets the low half of every register the ABI lets a callee change at a call, in
-address order, so it does not join a `MVKH` listed behind a `CALLP` in the same execute packet,
-though it issues with the call; only Ghidra's own constant propagation can name that address.
 
 The interrupt service table is found where code copies `PCE1`, the address of its own fetch
 packet, into `ISTP` (start-up code in the reset vector does): the sixteen fetch packets from
