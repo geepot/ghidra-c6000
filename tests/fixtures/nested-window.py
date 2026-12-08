@@ -2426,6 +2426,81 @@ CASES = [
         .word   {n}_notcb1
         .word   {n}_notcb2
 """),
+    # A switch entered through a jump taken on its range flag, with a write to the index in that
+    # jump's window on the other predicate: it does not run where the dispatch issues (SPRUFE8B
+    # 3.6), so the index the compare bounds is the one the table is read with. idx 0, 1 and 2.
+    ("swidle", False, """{n}:
+        CMPLTU  .L2     2,B4,B1
+  [!B1] B       .S1     {n}_go
+  [ B1] MVK     .S2     0x87,B4
+  [!B1] MVKL    .S2     {n}_tab,B5
+  [!B1] MVKH    .S2     {n}_tab,B5
+  [!B1] LDW     .D2T2   *+B5[B4],B5
+        NOP             1
+        ADDK    .S1     9,A4
+        B       .S2     B3
+        NOP             5
+{n}_go:
+        NOP             3
+        B       .S2     B5
+        NOP             5
+{n}_notcb:
+        ADDK    .S1     0x30,A4
+        B       .S2     B3
+        NOP             5
+{n}_notcb1:
+        ADDK    .S1     0x10,A4
+        B       .S2     B3
+        NOP             5
+{n}_notcb2:
+        ADDK    .S1     0x20,A4
+        B       .S2     B3
+        NOP             5
+{n}_tab:
+        .word   {n}_notcb
+        .word   {n}_notcb1
+        .word   {n}_notcb2
+"""),
+    # A switch behind a jump that leaves on [!A2], with its range flag cleared on [!A2] in that
+    # jump's window: where the dispatch issues the jump was not taken (SPRUFE8B 4.2.6), so the
+    # clear did not run and the flag still bounds the index. idx 0, 1 and 2.
+    ("swfall", False, """{n}:
+        MV      .L1X    B6,A2
+  [!A2] B       .S1     {n}_out
+        CMPLTU  .L2     2,B4,B0
+  [!A2] MVK     .L2     0,B0
+  [ B0] B       .S1     {n}_def
+  [!B0] MVKL    .S2     {n}_tab,B5
+  [!B0] MVKH    .S2     {n}_tab,B5
+  [!B0] LDW     .D2T2   *+B5[B4],B5
+        NOP             4
+        B       .S2     B5
+        NOP             5
+{n}_out:
+        ADDK    .S1     1,A4
+        B       .S2     B3
+        NOP             5
+{n}_notcb:
+        ADDK    .S1     0x30,A4
+        B       .S2     B3
+        NOP             5
+{n}_notcb1:
+        ADDK    .S1     0x10,A4
+        B       .S2     B3
+        NOP             5
+{n}_notcb2:
+        ADDK    .S1     0x20,A4
+        B       .S2     B3
+        NOP             5
+{n}_def:
+        ADDK    .S1     9,A4
+        B       .S2     B3
+        NOP             5
+{n}_tab:
+        .word   {n}_notcb
+        .word   {n}_notcb1
+        .word   {n}_notcb2
+"""),
     # A register call in a jump's window lands behind the ADDKPC that writes its link. That
     # ADDKPC names the return point, which Ghidra takes for the call's target: no function there.
     # Known-bad, and warned: when the jump goes, the call lands in its target code with no link
@@ -3796,7 +3871,7 @@ LIFTED = {
     "callarml0": ["param_2 + 3;", "return param_2 + 100;"],
 }
 # What the C of a case that latches nothing must hold, and must not.
-PLAIN = {"nestown": ["+ 0x20", "+ 0x17"], "hdrsure": ["+ 0x25", "+ 0x1c"], "swmv": ["switch(", "+ 0x30", "+ 0x10", "+ 0x20"], "swcase": ["switch("], "ldtop": ["return"], "lnkpath": ["if (param_2 == 0)", "lnkpath_h(", "*param_3 = ", "do {"], "jtn": ["switch("], "alb": ["= param_1;", "= param_3;"], "ldlat": ["param_3 + 1"], "ld54m": ["== 5"], "lnkpathc": ["lnkpathc_h(", "*param_3 = "], "kpre0": ["kpre0_h(", "+ 0x10"], "kwp0": ["kwp0_h(", "+ 0x10"], "cpyret": ["return param_1 + 1;"], "cpycall": ["return iVar1 + 7;"], "cpyfar": ["return iVar1 + 7;"], "cpyti": ["return param_2 + 1;"],
+PLAIN = {"nestown": ["+ 0x20", "+ 0x17"], "hdrsure": ["+ 0x25", "+ 0x1c"], "swmv": ["switch(", "+ 0x30", "+ 0x10", "+ 0x20"], "swidle": ["switch(", "+ 0x30", "+ 0x10", "+ 0x20"], "swfall": ["switch(", "+ 0x30", "+ 0x10", "+ 0x20"], "swcase": ["switch("], "ldtop": ["return"], "lnkpath": ["if (param_2 == 0)", "lnkpath_h(", "*param_3 = ", "do {"], "jtn": ["switch("], "alb": ["= param_1;", "= param_3;"], "ldlat": ["param_3 + 1"], "ld54m": ["== 5"], "lnkpathc": ["lnkpathc_h(", "*param_3 = "], "kpre0": ["kpre0_h(", "+ 0x10"], "kwp0": ["kwp0_h(", "+ 0x10"], "cpyret": ["return param_1 + 1;"], "cpycall": ["return iVar1 + 7;"], "cpyfar": ["return iVar1 + 7;"], "cpyti": ["return param_2 + 1;"],
          "swtwo": ["switch(", "0x28"], "farlink": ["farlink_h(param_1 + 0x2d)", "+ 1;"], "twocall": ["(0,*param_1)", "(0,param_1[1])"],
          **{name: ["(*param_3)(param_2)", "+ 9"] for name in ("mjoin", "mjoinp", "mjoinu")},
          "mjoind": ["mjoind_h(param_2)", "+ 9"], "mjoinm": ["(*param_3)(param_2 + 1)", "+ 9"]}

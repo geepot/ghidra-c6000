@@ -69,7 +69,7 @@ import ghidra.util.task.TaskMonitor;
  * reference so the callee becomes a function.
  */
 public class C6000CallAnalyzer extends AbstractAnalyzer {
-	private static final int DELAY_CYCLES = 5;
+	static final int DELAY_CYCLES = 5;
 	private static final int LOOK_BACK = 40;
 	static final int MAX_WINDOW = 7 + DELAY_CYCLES * 8; // SPRUFE8B 3.5: the rest of an 8-instruction execute packet, then five full ones
 	static final int LOW = 1, HIGH = 2, FULL = LOW | HIGH;
@@ -312,20 +312,72 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		 * index to the default (SPRUFE8B 3.5, 3.6, 4.2.6, 3.12 MVK).
 		 */
 		boolean guards(List<Instruction> path, int compare, Register flag, int dispatch) {
+			return guards(path, compare, flag, dispatch, java.util.Set.of());
+		}
+
+		/** The same, with the path indexes in {@code idle} known not to run on this path. */
+		boolean guards(List<Instruction> path, int compare, Register flag, int dispatch, java.util.Set<Integer> idle) {
 			int[] cycles = issueCycles(path);
 			String own = predicate(path.get(dispatch));
 			if (own != null && own.equals("!" + flag.getName()) && cycles[compare] < cycles[dispatch] &&
-				onlyRaised(path, cycles, compare, dispatch, flag)) return true;
+				onlyRaised(path, cycles, compare, dispatch, flag, idle)) return true;
 			// The path came in through a jump taken on the flag being zero.
 			if (enteredBy > compare && enteredBy < dispatch && ("!" + flag.getName()).equals(predicate(path.get(enteredBy))) &&
-				cycles[compare] < cycles[enteredBy] && onlyRaised(path, cycles, compare, enteredBy, flag)) return true;
+				cycles[compare] < cycles[enteredBy] && onlyRaised(path, cycles, compare, enteredBy, flag, idle)) return true;
 			for (int j = compare + 1; j < dispatch; j++) {
 				Instruction t = path.get(j);
 				if (!transfer(t) || !flag.getName().equals(predicate(t))) continue;
 				if (cycles[compare] < cycles[j] && cycles[j] + 1 + DELAY_CYCLES <= cycles[dispatch] &&
-					onlyRaised(path, cycles, compare, j, flag)) return true;
+					onlyRaised(path, cycles, compare, j, flag, idle)) return true;
 			}
 			return false;
+		}
+
+		/**
+		 * The bytes at {@code at}, not decoded yet, decode as the start of a routine: one instruction
+		 * after another up to a branch that is always taken and through its delay slots (SPRUFE8B
+		 * 4.2.6), or into code that is decoded already, without running into data or into the
+		 * middle of an instruction, and the same from every address its branches name. Ghidra's own check ({@code PseudoDisassembler.isValidSubroutine})
+		 * follows the language's raw flow, in which a delayed branch falls through, so it runs on
+		 * out of a routine's end into whatever follows.
+		 */
+		boolean routine(Address at) {
+			var pseudo = new ghidra.app.util.PseudoDisassembler(program);
+			java.util.Deque<Address> starts = new java.util.ArrayDeque<>(List.of(at));
+			java.util.Set<Address> seen = new java.util.HashSet<>();
+			int decoded = 0;
+			try {
+				while (!starts.isEmpty()) {
+					Address next = starts.pop();
+					if (!seen.add(next)) continue;
+					MemoryBlock block = program.getMemory().getBlock(next);
+					if (block == null || !block.isInitialized() || !block.isExecute() || (next.getOffset() & 1) != 0) return false;
+					if (program.getMemory().getInt(next) == 0) return false;
+					List<Instruction> path = new ArrayList<>();
+					int end = -1;
+					while (true) {
+						if (listing.getInstructionAt(next) != null) break;
+						if (listing.getInstructionContaining(next) != null || listing.getDefinedDataContaining(next) != null) return false;
+						Instruction insn = pseudo.disassemble(next);
+						if (insn == null || ++decoded > 4096) return false;
+						path.add(insn);
+						if (transfer(insn)) {
+							// Where a branch goes is this routine's code too, or a routine of its own.
+							for (Address flow : insn.getFlows()) starts.add(flow);
+							if (end < 0 && predicate(insn) == null && !baseName(insn).startsWith("CALLP")) end = path.size() - 1;
+						}
+						if (end >= 0) {
+							int[] cycles = issueCycles(path);
+							if (cycles[path.size() - 1] > cycles[end] + DELAY_CYCLES) break;
+						}
+						next = insn.getMaxAddress().next();
+					}
+				}
+			}
+			catch (Exception e) {
+				return false;
+			}
+			return decoded > 0;
 		}
 
 		/**
@@ -388,9 +440,9 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		}
 
 		/** As {@link #unchanged}, except that a write of a nonzero constant to {@code flag} may land. */
-		private boolean onlyRaised(List<Instruction> path, int[] cycles, int from, int to, Register flag) {
+		private boolean onlyRaised(List<Instruction> path, int[] cycles, int from, int to, Register flag, java.util.Set<Integer> idle) {
 			for (int k = 0; k < path.size(); k++) {
-				if (k == from) continue;
+				if (k == from || idle.contains(k)) continue;
 				Instruction insn = path.get(k);
 				Register load = loadDestination(insn);
 				boolean writes = load != null ? overlaps(load, flag) : issueWrites(insn).stream().anyMatch(r -> overlaps(r, flag));
@@ -404,12 +456,21 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 
 		/** No write to {@code register} lands from the write at {@code from} up to the read at {@code to}. */
 		boolean unchanged(List<Instruction> path, int from, int to, Register register) {
-			return unchanged(path, issueCycles(path), from, to, register);
+			return unchanged(path, issueCycles(path), from, to, register, java.util.Set.of());
+		}
+
+		/** The same, with the path indexes in {@code idle} known not to run: their predicate is false on this path. */
+		boolean unchanged(List<Instruction> path, int from, int to, Register register, java.util.Set<Integer> idle) {
+			return unchanged(path, issueCycles(path), from, to, register, idle);
 		}
 
 		private boolean unchanged(List<Instruction> path, int[] cycles, int from, int to, Register register) {
+			return unchanged(path, cycles, from, to, register, java.util.Set.of());
+		}
+
+		private boolean unchanged(List<Instruction> path, int[] cycles, int from, int to, Register register, java.util.Set<Integer> idle) {
 			for (int k = 0; k < path.size(); k++) {
-				if (k == from) continue;
+				if (k == from || idle.contains(k)) continue;
 				Instruction insn = path.get(k);
 				Register load = loadDestination(insn);
 				boolean writes = load != null ? overlaps(load, register) : issueWrites(insn).stream().anyMatch(r -> overlaps(r, register));
@@ -3185,7 +3246,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		}
 
 		/** Any branch: a transfer in flight decides where execution continues. */
-		private static boolean transfer(Instruction insn) {
+		static boolean transfer(Instruction insn) {
 			String op = baseName(insn);
 			return isFlow(insn) || op.startsWith("B.") || op.startsWith("BNOP.") || op.startsWith("CALLP.");
 		}

@@ -26,6 +26,8 @@ public class C6000UnreferencedTest extends GhidraScript {
 			noted |= bookmark.getCategory().equals("C6000 Unowned Code");
 			guessed |= bookmark.getCategory().equals("C6000 Unreferenced Function");
 		}
+		// Named by a word of data, so a function whether the guesser is on or not.
+		if (getFunctionAt(toAddr(0x1030L)) == null) bad.append(" no function at 1030, which the word at 1058 names;");
 		if (on) {
 			if (other == null) bad.append(" no function guessed at 100c;");
 			else {

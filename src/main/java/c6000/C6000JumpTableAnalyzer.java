@@ -302,7 +302,10 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 		Listing listing = program.getListing();
 		for (int k = straight.size() - 1; k >= 0; k--) {
 			Instruction landing = straight.get(k);
-			if (landing.getFlowType().isJump() || landing.getFlowType().isTerminal()) break;
+			// The instruction's own flow: in the listing, one that carries a latched branch's landing
+			// has that branch's flow, and is no branch itself.
+			var own = C6000PacketStagingAnalyzer.hardware(landing).getFlowType();
+			if (own.isJump() || own.isTerminal()) break;
 			for (Reference ref : program.getReferenceManager().getReferencesTo(landing.getMinAddress())) {
 				if (!ref.getReferenceType().isJump()) continue;
 				// A latched jump enters where it lands: the path follows the branch itself.
@@ -339,6 +342,8 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 		Map<Register, Linear> packet = new HashMap<>();
 		java.util.Set<Register> twice = new java.util.HashSet<>();
 		List<Guard> guards = new ArrayList<>();
+		// Path indexes that do not run: predicated against the jump the path takes, its flag unchanged.
+		java.util.Set<Integer> idle = new java.util.HashSet<>();
 		List<Instruction> path = new ArrayList<>(lookBack);
 		if (via < 0) {
 			// The straight line, unless a label in it is reached only by one jump (Walker.entryPath).
@@ -356,6 +361,13 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 		if (via >= 0) via -= start;
 		String taken = via < 0 ? null : C6000CallAnalyzer.predicate(path.get(via));
 		Register takenFlag = taken == null ? null : program.getRegister(taken.replace("!", ""));
+		// Predicated branches of the path that land before the dispatch can issue (SPRUFE8B 4.2.6): the
+		// path reaches the dispatch, so none was taken, and while its flag is unchanged nothing on
+		// the same predicate runs (3.6).
+		List<Instruction> whole = new ArrayList<>(path);
+		whole.add(branch);
+		int[] cycles = walker.issueCycles(whole);
+		List<Integer> fallen = new ArrayList<>();
 		for (int at = 0; at < path.size(); at++) {
 			// The hardware's instruction: one that stages a write or carries a landing is wrapped in
 			// the listing, and the wrapper does not have its operands.
@@ -365,9 +377,23 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 			String own = takenFlag == null || at <= via ? null : C6000CallAnalyzer.predicate(insn);
 			if (own != null && own.replace("!", "").equals(takenFlag.getName()) && !own.equals(taken) &&
 				walker.unchanged(path, via, at, takenFlag)) {
+				idle.add(at);
 				endPacket(program, insn, packet, twice, linear);
 				continue;
 			}
+			String mine = C6000CallAnalyzer.predicate(insn);
+			boolean off = false;
+			if (mine != null) for (int k : fallen) {
+				if (!mine.equals(C6000CallAnalyzer.predicate(C6000PacketStagingAnalyzer.hardware(path.get(k))))) continue;
+				if (walker.unchanged(path, k, at, program.getRegister(mine.replace("!", "")), idle)) off = true;
+			}
+			if (off) {
+				idle.add(at);
+				endPacket(program, insn, packet, twice, linear);
+				continue;
+			}
+			if (mine != null && at != via && C6000CallAnalyzer.Walker.transfer(insn) &&
+				cycles[at] + 1 + C6000CallAnalyzer.DELAY_CYCLES <= cycles[whole.size() - 1]) fallen.add(at);
 			String op = C6000CallAnalyzer.baseName(insn);
 			String name = op.contains(".") ? op.substring(0, op.indexOf('.')) : op;
 			int n = insn.getNumOperands();
@@ -498,10 +524,10 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 				// compared value x = idx + c, the entry read idx + d, so entries d - c .. d - c + K.
 				Linear compared = guard.compared();
 				if (compared.src().equals(word.src()) && compared.scale() == 1 &&
-					walker.unchanged(path, Math.min(compared.at(), word.at()), Math.max(compared.at(), word.at()), word.src()) &&
-					(walker.guards(path, guard.at(), guard.flag(), path.size() - 1) ||
+					walker.unchanged(path, Math.min(compared.at(), word.at()), Math.max(compared.at(), word.at()), word.src(), idle) &&
+					(walker.guards(path, guard.at(), guard.flag(), path.size() - 1, idle) ||
 						// The path takes the jump: its own predicate is a guard too.
-						via > guard.at() && walker.guards(path, guard.at(), guard.flag(), via))) {
+						via > guard.at() && walker.guards(path, guard.at(), guard.flag(), via, idle))) {
 					bound = guard.limit();
 					first = word.offset() - compared.offset();
 				}

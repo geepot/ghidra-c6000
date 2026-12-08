@@ -236,6 +236,26 @@
 
 ### Fixed
 
+* `C6000 Code Pointers` and `C6000 Unreferenced Functions` take code that is not decoded yet for
+  a routine where it decodes, one instruction after another, up to a branch that is always
+  taken and through its delay slots, and the same from every address its branches name.
+  Before, only Ghidra's own subroutine check decided, which follows the language's raw flow: a
+  delayed branch falls through there, so the check ran on out of a routine's end and refused
+  most of them, a lone `BNOP B3,5` included. A function named only by a word of data, such as an
+  entry of a table of handlers, was then missed. On three compiled codec libraries, 20 more of
+  about 450 named functions are found with the default options.
+
+* `C6000 Unreferenced Functions` looks past the padding behind a return: words of zero, and a
+  fetch packet header, which belongs to the packet before it (SPRUFE8B 3.10.1).
+
+* A switch is recovered where its index or its range flag is written on a predicate that is
+  false wherever the dispatch issues: on the other predicate of the jump the path takes into
+  the dispatch, or on the predicate of an earlier branch that lands before the dispatch can
+  issue and so was not taken (SPRUFE8B 3.6, 4.2.6). And a jump into the dispatch's code is
+  followed where the instruction it lands on carries a latched branch's landing. Before, the
+  switch stayed a computed jump, and `C6000 Code Pointers` made a function of each case its
+  table names.
+
 * `C6000 Unowned Code` gives a function the code it runs on into once: code it gave that
   another analyzer took away again stays away. Ghidra's Shared Return Calls cut a switch case
   past a function's end out of the body, failed to make a function of it, and the refit gave it

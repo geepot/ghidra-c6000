@@ -86,13 +86,34 @@ public class C6000UnreferencedCodeAnalyzer extends AbstractAnalyzer {
 			last = insn;
 		}
 		if (last != null && returns(last)) open.add(last.getMaxAddress().next());
-		for (Address at : open) {
+		for (Address end : open) {
 			monitor.checkCancelled();
+			// Past the padding between routines: words of zero that decode as NOP, and a fetch packet
+			// header, which belongs to the packet before it and issues nothing (SPRUFE8B 3.10.1).
+			// A routine starts no earlier than the first word that is neither.
+			Address at = end;
+			try {
+				for (int n = 0; n < 16 && (at.getOffset() & 3) == 0 && !program.getReferenceManager().hasReferencesTo(at) &&
+						program.getListing().getInstructionContaining(at) == null; n++) {
+					int word = program.getMemory().getInt(at);
+					boolean header = (at.getOffset() & 31) == 28 && (word >>> 28) == 0xe;
+					if (!header) {
+						if (word != 0) break;
+						var nop = pseudo.disassemble(at);
+						if (nop == null || nop.getLength() != 4 || !nop.getMnemonicString().startsWith("NOP")) break;
+					}
+					at = at.add(4);
+				}
+			}
+			catch (Exception e) {
+				continue;
+			}
 			var block = program.getMemory().getBlock(at);
 			if (block == null || !block.isInitialized() || !block.isExecute() || (at.getOffset() & 1) != 0) continue;
 			var unit = program.getListing().getCodeUnitAt(at);
 			if (!(unit instanceof ghidra.program.model.listing.Data data) || data.isDefined() ||
-				program.getReferenceManager().hasReferencesTo(at) || !pseudo.isValidSubroutine(at, true)) continue;
+				program.getReferenceManager().hasReferencesTo(at) ||
+				!pseudo.isValidSubroutine(at, true) && !new C6000CallAnalyzer.Walker(program).routine(at)) continue;
 			new ghidra.app.cmd.disassemble.DisassembleCommand(at, null, true).applyTo(program, monitor);
 		}
 		int made = 0;
