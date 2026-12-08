@@ -236,6 +236,17 @@
 
 ### Fixed
 
+* An instruction that a latched jump through a register and a latched call or return both land
+  behind decompiles. The decompiler rejects a relative branch over a call or a return to the
+  end of an instruction's p-code where an indirect jump comes earlier in it ("Bad relative
+  branch"), so those landings end in an operation, as the jump's own already did. Every pair of
+  landings is now decompiled by a test (`landing-pairs`).
+
+* A function made at a switch's case is given back to the switch's function where the only
+  calls of it are jumps that Ghidra's Shared Return Calls turned into tail calls because the
+  function stood there. Those jumps are jumps again. Before, they counted as calls, the case
+  stayed a function and the other cases were left in no function (seen on Ghidra 12.1.4).
+
 * `C6000 Code Pointers` and `C6000 Unreferenced Functions` take code that is not decoded yet for
   a routine where it decodes, one instruction after another, up to a branch that is always
   taken and through its delay slots, and the same from every address its branches name.

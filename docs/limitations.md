@@ -337,3 +337,16 @@ On Ghidra 12.1.4 the decompiler gives up on an occasional function with this err
 decompiles the same functions. One such function appeared when `LDW` stopped masking its address
 (issue #162). The mask was not put back: it made the C of other functions wrong without any
 error, on both versions.
+
+The error, and its relative `Trying to build dynamic symbol on locked varnode`, come from the
+12.1.4 decompiler naming a variable by a hash of the operations around it, which fails where
+one address holds many alike. Two things give it such addresses:
+
+* **The bit-exact floating-point models** of the default languages, where one `MPYSP` or
+  `SUBSP` is a long run of operations. The `analysis` and `c67x-analysis` languages have short
+  ones, and decompile these functions on 12.1.4.
+* **A delay window that is also jumped into.** Its instructions reach the decompiler twice,
+  inside their branch and on their own, which is what the hardware does. There is no
+  workaround on 12.1.4 short of 12.2.
+
+On one firmware image this is three functions of 781.

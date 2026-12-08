@@ -96,6 +96,7 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 				source == ghidra.program.model.symbol.SourceType.IMPORTED ||
 				program.getSymbolTable().isExternalEntryPoint(function.getEntryPoint())) continue;
 			boolean called = false, switched = false, returned = false;
+			List<Instruction> tails = new ArrayList<>();
 			for (var ref : program.getReferenceManager().getReferencesTo(function.getEntryPoint())) {
 				// An instruction a call lands behind (ADDKPC, which names the link it writes) falls
 				// through to the call's return point, and Ghidra types its address operand as the
@@ -104,6 +105,13 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 					program.getListing().getInstructionAt(ref.getFromAddress()) : null;
 				if (from != null && function.getEntryPoint().equals(from.getFallThrough()) && functions.getFunctionContaining(from.getMinAddress()) != null) {
 					returned = true;
+					continue;
+				}
+				// A jump that Shared Return Calls made a tail call because a function stood here is
+				// still a jump: it says no more than the function it was made for.
+				Instruction caller = ref.getReferenceType().isCall() ? program.getListing().getInstructionAt(ref.getFromAddress()) : null;
+				if (caller != null && caller.getFlowOverride() == ghidra.program.model.listing.FlowOverride.CALL_RETURN) {
+					tails.add(caller);
 					continue;
 				}
 				called |= ref.getReferenceType().isCall();
@@ -120,6 +128,7 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 			// turns for ever.
 			if (!GIVEN_BACK.computeIfAbsent(program, p -> new java.util.HashSet<>()).add(function.getEntryPoint())) continue;
 			functions.removeFunction(function.getEntryPoint());
+			for (Instruction tail : tails) tail.setFlowOverride(ghidra.program.model.listing.FlowOverride.NONE);
 			cases++;
 		}
 		if (cases > 0) Msg.info(this, getName() + "> " + cases + " function(s) at a switch's case or a call's return point given back");

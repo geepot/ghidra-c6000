@@ -620,13 +620,15 @@ LandTgt2: reloc is c_land2_disp [ reloc = (inst_start & 0xffffffe0) + (c_land2_d
 # A landing fires once: it clears the latch, so the same instruction reached on another path,
 # or again, does nothing. The latches are zero at every function entry (c6000.pspec).
 # The decompiler rejects a relative branch over an indirect jump to the end of an instruction
-# ("Bad relative branch"), so that form ends in an operation: the clear again.
+# ("Bad relative branch"), so that form ends in an operation: the clear again. It rejects the
+# same over a call where an indirect jump comes earlier in the instruction (a jump landing
+# through a register, then a call or return landing), so those end in the clear as well.
 Land1: is c_land1=0 { }
 Land1: is c_land1=1 & c_land1_ind=0 & c_land1_sure=0 & Land1T & LandTgt1 { local t:4 = Land1T; Land1T = 0; if (t != 0) goto LandTgt1; }
 Land1: is c_land1=1 & c_land1_ind=1 & c_land1_sure=0 & Land1T & Land1Pc { local t:4 = Land1T; Land1T = 0; if (t == 0) goto <stay>; goto [Land1Pc]; <stay> Land1T = 0; }
-Land1: is c_land1=2 & c_land1_ind=0 & c_land1_sure=0 & Land1T & LandTgt1 { local t:4 = Land1T; Land1T = 0; C6000_LANDED = t; if (t == 0) goto <stay>; call LandTgt1; <stay> }
-Land1: is c_land1=2 & c_land1_ind=1 & c_land1_sure=0 & Land1T & Land1Pc { local t:4 = Land1T; Land1T = 0; C6000_LANDED = t; if (t == 0) goto <stay>; call [Land1Pc]; <stay> }
-Land1: is c_land1=3 & c_land1_sure=0 & Land1T & Land1Pc { local t:4 = Land1T; Land1T = 0; if (t == 0) goto <stay>; return [Land1Pc]; <stay> }
+Land1: is c_land1=2 & c_land1_ind=0 & c_land1_sure=0 & Land1T & LandTgt1 { local t:4 = Land1T; Land1T = 0; C6000_LANDED = t; if (t == 0) goto <stay>; call LandTgt1; <stay> Land1T = 0; }
+Land1: is c_land1=2 & c_land1_ind=1 & c_land1_sure=0 & Land1T & Land1Pc { local t:4 = Land1T; Land1T = 0; C6000_LANDED = t; if (t == 0) goto <stay>; call [Land1Pc]; <stay> Land1T = 0; }
+Land1: is c_land1=3 & c_land1_sure=0 & Land1T & Land1Pc { local t:4 = Land1T; Land1T = 0; if (t == 0) goto <stay>; return [Land1Pc]; <stay> Land1T = 0; }
 Land1: is c_land1=1 & c_land1_ind=0 & c_land1_sure=1 & Land1T & LandTgt1 { Land1T = 0; goto LandTgt1; }
 Land1: is c_land1=1 & c_land1_ind=1 & c_land1_sure=1 & Land1T & Land1Pc { Land1T = 0; goto [Land1Pc]; }
 Land1: is c_land1=2 & c_land1_ind=0 & c_land1_sure=1 & Land1T & LandTgt1 { Land1T = 0; C6000_LANDED = 1; call LandTgt1; }
@@ -635,9 +637,9 @@ Land1: is c_land1=3 & c_land1_sure=1 & Land1T & Land1Pc { local n:4 = zext(Land1
 Land2: is c_land2=0 { }
 Land2: is c_land2=1 & c_land2_ind=0 & c_land2_sure=0 & Land2T & LandTgt2 { local t:4 = Land2T; Land2T = 0; if (t != 0) goto LandTgt2; }
 Land2: is c_land2=1 & c_land2_ind=1 & c_land2_sure=0 & Land2T & Land2Pc { local t:4 = Land2T; Land2T = 0; if (t == 0) goto <stay>; goto [Land2Pc]; <stay> Land2T = 0; }
-Land2: is c_land2=2 & c_land2_ind=0 & c_land2_sure=0 & Land2T & LandTgt2 { local t:4 = Land2T; Land2T = 0; C6000_LANDED = t; if (t == 0) goto <stay>; call LandTgt2; <stay> }
-Land2: is c_land2=2 & c_land2_ind=1 & c_land2_sure=0 & Land2T & Land2Pc { local t:4 = Land2T; Land2T = 0; C6000_LANDED = t; if (t == 0) goto <stay>; call [Land2Pc]; <stay> }
-Land2: is c_land2=3 & c_land2_ind=1 & c_land2_sure=0 & Land2T & Land2Pc { local t:4 = Land2T; Land2T = 0; if (t == 0) goto <stay>; return [Land2Pc]; <stay> }
+Land2: is c_land2=2 & c_land2_ind=0 & c_land2_sure=0 & Land2T & LandTgt2 { local t:4 = Land2T; Land2T = 0; C6000_LANDED = t; if (t == 0) goto <stay>; call LandTgt2; <stay> Land2T = 0; }
+Land2: is c_land2=2 & c_land2_ind=1 & c_land2_sure=0 & Land2T & Land2Pc { local t:4 = Land2T; Land2T = 0; C6000_LANDED = t; if (t == 0) goto <stay>; call [Land2Pc]; <stay> Land2T = 0; }
+Land2: is c_land2=3 & c_land2_ind=1 & c_land2_sure=0 & Land2T & Land2Pc { local t:4 = Land2T; Land2T = 0; if (t == 0) goto <stay>; return [Land2Pc]; <stay> Land2T = 0; }
 Land2: is c_land2=1 & c_land2_ind=0 & c_land2_sure=1 & Land2T & LandTgt2 { Land2T = 0; goto LandTgt2; }
 Land2: is c_land2=1 & c_land2_ind=1 & c_land2_sure=1 & Land2T & Land2Pc { Land2T = 0; goto [Land2Pc]; }
 Land2: is c_land2=2 & c_land2_ind=0 & c_land2_sure=1 & Land2T & LandTgt2 { Land2T = 0; C6000_LANDED = 1; call LandTgt2; }
