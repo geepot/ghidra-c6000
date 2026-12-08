@@ -172,6 +172,7 @@ CORE = [
     case("data-page-borrow", "DataPage", "C6000_DATA_PAGE_OK", None, ["one"], analysis=True),
     case("data-page-borrow-call", "DataPage", "C6000_DATA_PAGE_OK", None, ["none"], analysis=True),
     case("data-page-blocks", "DataPage", "C6000_DATA_PAGE_OK", None, ["blocks"], analysis=True),
+    case("switch-cases-past-function", "SwitchCasesPastFunction", "C6000_SWITCH_CASES_PAST_FUNCTION_OK", None, analysis=True),
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact", "elf-code-pointer", "elf-code-pointer-callp"}
@@ -424,6 +425,8 @@ def main():
                     command += ["-preScript", "C6000LostFallthroughTest.java", "prepare", directory / "cases.json"]
                 elif fixture == "absorbed-callee":
                     command += ["-preScript", "C6000AbsorbedCalleeTest.java", "prepare", directory / "cases.json"]
+                elif fixture == "switch-cases-past-function":
+                    command += ["-preScript", "C6000SwitchCasesPastFunctionTest.java", "prepare"]
                 elif fixture not in ELF:
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
                 for script, script_args, _ in scripts:
