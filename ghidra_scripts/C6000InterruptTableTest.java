@@ -22,9 +22,14 @@ public class C6000InterruptTableTest extends GhidraScript {
 		for (long handler : new long[] { 0x1200L, 0x1300L })
 			if (getFunctionAt(toAddr(handler)) == null) bad.append(" no function at the handler " + Long.toHexString(handler) + ";");
 		// Known-bad: ISTP written from a constant is not followed.
-		for (long none : new long[] { 0x1400L, 0x1420L })
-			if (getFunctionAt(toAddr(none)) != null || currentProgram.getSymbolTable().isExternalEntryPoint(toAddr(none)))
+		// (1400 itself may be a function: the constant names it, and C6000 Code Pointers follows a
+		// constant to the start of a routine. It is no vector, and the slot after it is nothing.)
+		for (long none : new long[] { 0x1400L, 0x1420L }) {
+			var symbol = currentProgram.getSymbolTable().getPrimarySymbol(toAddr(none));
+			if (currentProgram.getSymbolTable().isExternalEntryPoint(toAddr(none)) || symbol != null && symbol.getName().startsWith("vector_"))
 				bad.append(" a vector made at " + Long.toHexString(none) + " from a constant in ISTP;");
+		}
+		if (getFunctionAt(toAddr(0x1420L)) != null) bad.append(" a function at 1420, which nothing names;");
 		if (bad.length() > 0) throw new AssertionError("interrupt-table:" + bad);
 		println("C6000_INTERRUPT_TABLE_OK");
 	}

@@ -242,7 +242,7 @@
   Before, only Ghidra's own subroutine check decided, which follows the language's raw flow: a
   delayed branch falls through there, so the check ran on out of a routine's end and refused
   most of them, a lone `BNOP B3,5` included. A function named only by a word of data, such as an
-  entry of a table of handlers, was then missed. On three compiled codec libraries, 20 more of
+  entry of a table of handlers, was then missed. On three compiled codec libraries, 28 more of
   about 450 named functions are found with the default options.
 
 * `C6000 Unreferenced Functions` looks past the padding behind a return: words of zero, and a

@@ -13,7 +13,8 @@ carry their linked addresses.
   1200 handler B B3 ; NOP 5
   1300 other   MVK 0x1400,B0 ; MVC B0,ISTP ; B B3 ; NOP 5   Known-bad: ISTP from a constant,
                not from PCE1, says nothing this reads: no vectors are made at 1400
-  1400, 1420   B B3 ; NOP 5 each, named by nothing
+  1400, 1420   B B3 ; NOP 5 each. The constant names 1400, which C6000 Code Pointers may
+               make a function as it does any routine a constant names; 1420 is named by nothing
 """
 
 from pathlib import Path
