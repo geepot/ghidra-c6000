@@ -263,6 +263,16 @@
   interrupted (SPRUFE8B 3.12), and were lifted as computed jumps: the decompiler looked for a
   jump table behind each and reported that it found none.
 
+* `C6000 Constant Reference Analyzer` gives the same result at every Max Threads setting. Ghidra's
+  walks ran side by side and read what the others were writing: a speculative reference to an
+  address outside memory is kept only where a reference already goes there, which another walk
+  might just have made, and data and disassembly at a walk's targets appeared while other walks
+  read the listing. The walks now run in batches whose function windows do not overlap: within a
+  batch each walk sees the program as the batch began, its data and disassembly follow at the
+  batch's end in address order, and a walk that left out a reference outside memory walks again
+  once the batch has made one there, as it would have seen it walking after the others. New
+  fixture `batch-shared-target`, which failed at the default of two threads and passed at one.
+
 * `C6000 Shared Return Calls` takes the place of Ghidra's Shared Return Calls (turned off in the pspec):
   the same analysis, but a switch's branch through a register, with several computed targets, is no jump
   to one target. Ghidra's scan kept the first flow, made a function of a case past the next
