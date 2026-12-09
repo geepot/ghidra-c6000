@@ -64,6 +64,7 @@ CORE = [
     case("delayed-call", "DelayedCall", "C6000_DELAYED_CALL_OK", None, analysis=True),
     case("compact-entry-window", "CompactEntryWindow", "C6000_COMPACT_ENTRY_WINDOW_OK", None, analysis=True),
     case("far-call-pair", "FarCallPair", "C6000_FAR_CALL_PAIR_OK", None, analysis=True),
+    case("batch-shared-target", "BatchSharedTarget", "C6000_BATCH_SHARED_TARGET_OK", None, analysis=True),
     case("delayed-call-timing", "DelayedCallTiming", "C6000_DELAYED_CALL_TIMING_OK", "json", ["check", "cases.json"], analysis=True),
     case("idle-call", "IdleCall", "C6000_IDLE_CALL_OK", None, analysis=True),
     case("entry-call", "EntryCall", "C6000_ENTRY_CALL_OK", None, analysis=True),
@@ -423,6 +424,8 @@ def main():
                     command += ["-preScript", "C6000WideCallWindowTest.java", "prepare"]
                 elif fixture == "far-call-pair":
                     command += ["-preScript", "C6000FarCallPairTest.java", "prepare"]
+                elif fixture == "batch-shared-target":
+                    command += ["-preScript", "C6000BatchSharedTargetTest.java", "prepare"]
                 elif fixture == "abi-pairs":
                     command += ["-preScript", "C6000AbiPairsTest.java", "prepare"]
                 elif fixture == "switch-case-past-end":
