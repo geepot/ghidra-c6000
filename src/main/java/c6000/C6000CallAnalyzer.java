@@ -927,7 +927,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				sure.add(new Latch(latch.branch(), latch.slot(), latch.land(), latch.kind(), latch.target(), always));
 				if (always && (latch.kind() == 1 || latch.kind() == 3)) exits.add(at);
 			}
-			if (!entered(walked, first, latches, exits)) return new Lifting(first, last, returnsTogether(sure, stretch, latches, exits, uses, paths));
+			if (!entered(walked, first, latches, exits)) return new Lifting(first, last, dropDead(returnsTogether(sure, stretch, latches, exits, uses, paths), first, uses));
 			// Something outside reaches code the plan runs. A latch is still set at its landing
 			// whenever that is reached, if no such way in lies between its branch and the landing
 			// on any run: whatever comes in elsewhere has passed the branch too, or never gets there.
@@ -956,7 +956,42 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					changed = true;
 				}
 			}
-			return new Lifting(first, last, returnsTogether(sure, stretch, latches, exits, uses, paths));
+			return new Lifting(first, last, dropDead(returnsTogether(sure, stretch, latches, exits, uses, paths), first, uses));
+		}
+
+		/**
+		 * A return landing whose latch no run has set there lands nothing: its branch is not taken on any way
+		 * that reaches it (SPRUFE8B 3.6, the predicate is tested in E1; 3.4). Dropped, so the instruction
+		 * keeps its fall-through and the C has no dead return or jump there. Only where every run that
+		 * issues the branch is run here: nothing between the stretch's start and the branch is reached
+		 * from outside, and the landing was passed at least once.
+		 */
+		private List<Latch> dropDead(List<Latch> plan, Instruction first, Map<String, boolean[]> uses) {
+			List<Latch> out = new ArrayList<>();
+			for (Latch latch : plan) {
+				boolean[] use = uses.get(latch.land().getMinAddress() + "/" + latch.slot());
+				// Returns only. A call's landing sets what its return point reads (C6000_LANDED, c6000.sinc
+				// Land), so it stays. A jump's dead landing is kept too: dropping one (nested-window kprefar,
+				// a jump's address-order landing inside its own target) loses the return at the target's
+				// end, through link tracking not yet understood (open).
+				boolean jumpOrReturn = latch.kind() == 3;
+				boolean returnPoint = plan.stream().anyMatch(l -> l.kind() == 4 && l.land().getMinAddress().equals(latch.land().getMinAddress()));
+				boolean dead = jumpOrReturn && !returnPoint && use != null && !use[0] && use[1] && !latch.sure() && !enteredBefore(first, latch.branch(), plan);
+				if (!dead) out.add(latch);
+			}
+			return out.size() == plan.size() || out.isEmpty() ? plan : out;
+		}
+
+		/** Something outside the plan reaches an instruction after first, up to and including branch. */
+		private boolean enteredBefore(Instruction first, Instruction branch, List<Latch> plan) {
+			Set<Address> own = new HashSet<>();
+			for (Latch latch : plan) { own.add(latch.branch().getMinAddress()); own.add(latch.land().getMinAddress()); }
+			for (Instruction insn = next(first); insn != null && insn.getMinAddress().compareTo(branch.getMinAddress()) <= 0; insn = next(insn)) {
+				if (externalEntry(insn)) return true;
+				for (Reference ref : program.getReferenceManager().getReferencesTo(insn.getMinAddress()))
+					if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough() && !own.contains(ref.getFromAddress())) return true;
+			}
+			return false;
 		}
 
 		/**
@@ -4008,6 +4043,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			if (!op.startsWith("BNOP")) return DELAY_CYCLES;
 			Scalar n = insn.getScalar(1);
 			return n == null ? -1 : Math.max(0, DELAY_CYCLES - (int) n.getValue());
+		}
+
+		/** The instructions issued in {@code jump}'s delay window, in issue order; null where it does not decode. */
+		List<Instruction> delayWindow(Instruction jump) {
+			return window(jump);
 		}
 
 		/** The address just past {@code jump}'s delay window. */

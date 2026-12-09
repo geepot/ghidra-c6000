@@ -37,6 +37,7 @@ import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.pcode.PcodeOp;
 import ghidra.program.model.listing.Program;
+import ghidra.program.model.symbol.Namespace;
 import ghidra.program.model.symbol.Reference;
 import ghidra.util.Msg;
 import ghidra.util.exception.CancelledException;
@@ -105,6 +106,12 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 									"a function declared there before analysis is compared, and warned if the plan does not hold for it");
 							lifted++;
 							again = true;
+							// A landing the lifting made sure ends the flow there: code behind it that the
+							// entry no longer reaches leaves the body (shrinkToReach).
+							if (plan.latches().stream().anyMatch(l -> l.sure())) {
+								shrinkToReach(program, function, monitor);
+								rehomeSwitches(program, function);
+							}
 							break;
 						}
 					}
@@ -500,6 +507,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			for (Instruction insn : listing.getInstructions(function.getBody(), true)) work.add(insn);
 		}
 		boolean undecoded = false;
+		C6000CallAnalyzer.Walker walker = null;
 		// ponytail: a bound on the code followed.
 		for (int budget = entryOnly ? 65536 : 4096; !work.isEmpty() && budget > 0;) {
 			Instruction insn = work.pop();
@@ -517,6 +525,19 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 				if ((code == ghidra.program.model.pcode.PcodeOp.BRANCH || code == ghidra.program.model.pcode.PcodeOp.CBRANCH) &&
 					op.getInput(0).isAddress() && !jumps.contains(op.getInput(0).getAddress())) jumps.add(op.getInput(0).getAddress());
 			}
+			// What issues in a jump's delay window runs before the jump takes effect (SPRUFE8B 3.4), also
+			// where the listing marks none of it as a delay slot: a branch through a register with a
+			// second branch issued in its window, or BNOP with fewer than five NOPs.
+			if (entryOnly && insn.getFlowType().isJump() && !C6000PacketStagingAnalyzer.inert(insn)) {
+				if (walker == null) walker = new C6000CallAnalyzer.Walker(program);
+				List<Instruction> window = walker.delayWindow(insn);
+				if (window != null) for (Instruction slot : window) next.add(slot.getMinAddress());
+			}
+			// A latched branch transfers to its target when taken (SPRUFE8B 3.4), wherever its landing
+			// is placed, or where the plan placed none: its target is reached too.
+			if (entryOnly && C6000PacketStagingAnalyzer.inert(insn) && insn.getRegister(0) == null)
+				for (Object o : insn.getOpObjects(0))
+					if (o instanceof Address target && !jumps.contains(target)) jumps.add(target);
 			// A jump through a register that nothing has resolved goes somewhere in this function
 			// as far as anyone knows (a local label held in a register): the code behind it that
 			// the body had stays, since no flow can show how it is reached.
@@ -849,6 +870,66 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			if (why != null) keptWhy = "the branch at " + at + ", latched beside it, then does not run as the hardware does: " + why;
 		}
 		return keptWhy == null;
+	}
+
+	/**
+	 * Takes out of the body what the entry no longer reaches ({@link #fromEntry}). Only takes out: code the flow reaches but the body did not hold stays out, as another
+	 * analyzer or function owns it or it was left out on purpose (a refit that also adds pulled a
+	 * neighbour's code into a body, and the neighbour lost its function).
+	 */
+	static void shrinkToReach(Program program, Function function, TaskMonitor monitor) throws CancelledException {
+		// The plugin's own reach (fromEntry): a delayed branch transfers after its delay slots, and
+		// Instruction.getFlows() on it is empty, so Ghidra's FollowFlow does not follow it and would cut
+		// the code only that branch reaches.
+		var reach = fromEntry(program, function);
+		if (reach == null || reach.isEmpty()) return;
+		var body = function.getBody().intersect(reach);
+		if (body.equals(function.getBody()) || !body.contains(function.getEntryPoint())) return;
+		try {
+			function.setBody(body);
+		}
+		catch (ghidra.program.database.function.OverlappingFunctionException e) {
+			Msg.warn(C6000NestedLiftAnalyzer.class, function.getEntryPoint() + ": body not narrowed: " + e.getMessage());
+		}
+	}
+
+	/**
+	 * A stored jump table belongs to the function whose body holds its branch: Ghidra writes one only
+	 * there (JumpTable.getSwitchNamespace: "Switch is not in function body"), and the decompiler is sent
+	 * every table in a function's override namespace (HighFunction), whatever its body. A refit that
+	 * leaves a branch outside the body moves that table to the function now holding the branch, or
+	 * removes it if none does.
+	 */
+	static void rehomeSwitches(Program program, Function function) {
+		var symtab = program.getSymbolTable();
+		Namespace space = ghidra.program.model.pcode.HighFunction.findOverrideSpace(function);
+		if (space == null) return;
+		List<Namespace> stray = new ArrayList<>();
+		for (var it = symtab.getChildren(space.getSymbol()); it.hasNext();) {
+			var child = it.next();
+			if (!(child.getObject() instanceof Namespace jmp) || !child.getName().startsWith("jmp_")) continue;
+			Address branch = null;
+			for (var syms = symtab.getSymbols(jmp); syms.hasNext();) {
+				var sym = syms.next();
+				if (sym.getName().equals("switch")) branch = sym.getAddress();
+			}
+			if (branch != null && !function.getBody().contains(branch)) stray.add(jmp);
+		}
+		for (Namespace jmp : stray) {
+			var table = ghidra.program.model.pcode.JumpTable.readOverride(jmp, symtab);
+			Address branch = table == null ? null : table.getSwitchAddress();
+			Function owner = branch == null ? null : program.getFunctionManager().getFunctionContaining(branch);
+			try {
+				if (table != null && owner != null && !owner.equals(function)) table.writeOverride(owner);
+			}
+			catch (ghidra.util.exception.InvalidInputException e) {
+				Msg.warn(C6000NestedLiftAnalyzer.class, "switch at " + branch + " not moved: " + e.getMessage());
+			}
+			List<ghidra.program.model.symbol.Symbol> labels = new ArrayList<>();
+			for (var syms = symtab.getSymbols(jmp); syms.hasNext();) labels.add(syms.next());
+			for (var sym : labels) symtab.removeSymbolSpecial(sym);
+			symtab.removeSymbolSpecial(jmp.getSymbol());
+		}
 	}
 
 	/** Why the last {@link #kept} refused. */

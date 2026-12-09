@@ -84,6 +84,9 @@ CORE = [
     case("abi-stack-ilc", "AbiStackIlc", "C6000_ABI_STACK_ILC_OK", None, analysis=True),
     case("return-landing", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, analysis=True),
     case("return-landing-body", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["body"], analysis=True),
+    case("return-landing-switch", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["switch"], analysis=True),
+    case("return-landing-owned", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["owned"], analysis=True),
+    case("return-landing-narrow", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["narrow"], analysis=True),
     ("jump-table", [], [("JumpTable", [], "C6000_JUMP_TABLE_OK"),
                         ("SwitchOwnership", [], "C6000_SWITCH_OWNERSHIP_OK")], True),
     case("constant-branch-target", "ConstantBranchTarget", "C6000_CONSTANT_BRANCH_TARGET_OK",
@@ -410,8 +413,8 @@ def main():
                     command += ["-preScript", "C6000SavedPairsTest.java", "prepare"]
                 elif fixture == "abi-stack-ilc":
                     command += ["-preScript", "C6000AbiStackIlcTest.java", "prepare"]
-                elif fixture in ("return-landing", "return-landing-body"):
-                    command += ["-preScript", "C6000ReturnLandingTest.java", "prepare", *(["body"] if fixture.endswith("-body") else [])]
+                elif fixture in ("return-landing", "return-landing-body", "return-landing-switch", "return-landing-owned", "return-landing-narrow"):
+                    command += ["-preScript", "C6000ReturnLandingTest.java", "prepare", *([fixture.split("-")[-1]] if fixture != "return-landing" else [])]
                 elif fixture == "tail-call-slots":
                     command += ["-preScript", "C6000TailCallSlotsTest.java", "prepare"]
                 elif fixture == "packet-window-fallthrough":
