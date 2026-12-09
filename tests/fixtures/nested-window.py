@@ -315,6 +315,8 @@ CASES = [
     # Latching the nest lands a jump inside a fifth, and there the function would not decompile at
     # all, so the lifting is taken back and the nest stays warned. Ghidra 12.1.4 has no such limit
     # and keeps the lifting: a ? a + 0xfe : c ? 0x50 : 0x1ff, printed as (a ? a : c ? 0 : 0x101, + 0xae unless a == 0 && c) + 0x50 (EITHER).
+    # The jump's window is decoded even where the nest stays native (SPRUFE8B 4.2.6), so the warning is at
+    # [A1]B e5, which issues in it.
     ("entmany", True, """{n}:
         MV      .L1     A4,A2
   [ A2] B       .S1     {n}_e1
@@ -325,13 +327,13 @@ CASES = [
         NOP             5
   [ A2] B       .S1     {n}_e4
         NOP             5
-{n}_in:
         B       .S1     {n}_x
 ||      MV      .L1     A6,A1
         NOP
         NOP
         NOP
         NOP
+{n}_in:
   [ A1] B       .S1     {n}_e5
 {n}_x:
   [!A1] B       .S1     {n}_w1
@@ -1356,8 +1358,9 @@ CASES = [
     ("kpreown", False, flyjump(call=FLY_OWN)),
     ("kwp0", False, flyjump(jump="[ A2] ", other=True, link=FLY_LINK, nest="        NOP             1\n")),
     ("kwpown", False, flyjump(jump="[ A2] ", other=True, call=FLY_OWN)),
-    # known-bad: the call issues one cycle earlier, with [B0]B x in flight
-    ("kpreearly", True, flyjump(pre=FLY_PRE + "{n}_in:\n", slots="")),
+    # known-bad: the call issues one cycle earlier, with [B0]B x in flight. Its window is decoded even
+    # though the nest stays native (SPRUFE8B 4.2.6), so the warning is at [B0]B x, which issues in it.
+    ("kpreearly", True, flyjump(pre=FLY_PRE, nest="{n}_in:\n  [ B0] B       .S2     {n}_x\n", slots="")),
     # issue #114: the call is reached only by the jump, whose window issues a branch on A1 after
     # [!A2] ZERO A1 has cleared it; A1 and A2 were both copies of a, so on the jump's path that
     # branch does not go and the call arrives with its link: a ? (b ? b + 101 : 111) : h(b) + 3.

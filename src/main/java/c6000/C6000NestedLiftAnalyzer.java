@@ -146,6 +146,13 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 				if (!walker.landingsAt(prior.getMinAddress()).isEmpty()) { leaves(program, walker, prior, log); break; }
 		}
 		if (lifted > 0) Msg.info(this, getName() + "> latched " + lifted + " stretch(es)");
+		int kept = 0;
+		for (Function function : program.getFunctionManager().getFunctions(set, true)) {
+			monitor.checkCancelled();
+			kept += keepNativeWindows(program, walker, function, monitor);
+		}
+		if (kept > 0) Msg.info(this, getName() + "> decoded " + kept + " delay window(s) of nests left native");
+		// Windows of nests left native are decoded first, so the settle walk below sees their code.
 		// Rows where a latched return lands and no way runs on past it.
 		int settled = 0;
 		// Where each latched jump lands and goes. A row's flow references can be left from an earlier
@@ -364,6 +371,54 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		for (Reference ref : program.getReferenceManager().getReferencesTo(at))
 			if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isCall() && !row.contains(ref.getFromAddress())) return true;
 		return false;
+	}
+
+	/**
+	 * A branch's five delay slots are the execute packets that follow it in address order, and they
+	 * always run (SPRUFE8B 4.2.6, Figure 4-18). Delay Slots lays no window that holds another transfer and
+	 * leaves it to the lifting; where the nest stays native (refused, dropped, or overridden by the user),
+	 * its window would be decoded by nothing and fall out of the function. Decode it as plain code and keep
+	 * it in the body (the plugin's reach takes in a branch's delay window); the nest keeps its warning.
+	 */
+	static int keepNativeWindows(Program program, C6000CallAnalyzer.Walker walker, Function function, TaskMonitor monitor)
+			throws CancelledException {
+		int kept = 0;
+		var listing = program.getListing();
+		List<Instruction> branches = new ArrayList<>();
+		for (Instruction branch : listing.getInstructions(function.getBody(), true)) branches.add(branch);
+		for (Instruction branch : branches) {
+			monitor.checkCancelled();
+			String op = C6000CallAnalyzer.baseName(branch);
+			if (!op.startsWith("B") || op.startsWith("BITC") || op.startsWith("BITR") || C6000PacketStagingAnalyzer.inert(branch)) continue;
+			// A prototype's own delay slots may be just the rest of its execute packet (a BNOP beside other
+			// instructions): whether the window is decoded is asked of the window itself below.
+			if (walker.nestedTransfer(branch) == null) continue;
+			List<Instruction> window = walker.delayWindow(branch);
+			if (window == null || window.isEmpty()) continue;
+			Address first = window.get(0).getMinAddress(), last = window.get(window.size() - 1).getMaxAddress();
+			boolean missing = false;
+			for (Instruction slot : window) missing |= listing.getInstructionAt(slot.getMinAddress()) == null;
+			if (!missing || listing.getDefinedDataContaining(first) != null) continue;
+			var decode = new ghidra.program.model.address.AddressSet(first, last);
+			var disassembler = ghidra.program.disassemble.Disassembler.getDisassembler(C6000Recording.raw(program), monitor, null);
+			// From each slot not yet decoded: the disassembler stops where code already is (the branch's own
+			// execute packet, say), so starting at the first slot may decode nothing.
+			for (Instruction slot : window)
+				if (listing.getInstructionAt(slot.getMinAddress()) == null)
+					C6000DelaySlots.announce(program, disassembler.disassemble(slot.getMinAddress(),
+						new ghidra.program.model.address.AddressSet(slot.getMinAddress(), last), false));
+			var body = new ghidra.program.model.address.AddressSet(function.getBody());
+			for (Instruction slot : listing.getInstructions(decode, true)) body.add(slot.getMinAddress(), slot.getMaxAddress());
+			try {
+				if (!body.equals(function.getBody())) function.setBody(body);
+				kept++;
+			}
+			catch (ghidra.program.database.function.OverlappingFunctionException e) {
+				// Another function holds the code: it stays decoded, in that function.
+				kept++;
+			}
+		}
+		return kept;
 	}
 
 	/**
