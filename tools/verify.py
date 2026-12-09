@@ -82,6 +82,9 @@ CORE = [
     case("circular-mask-switch", "CircularMaskSwitch", "C6000_CIRCULAR_MASK_SWITCH_OK", None, []),
     case("saved-pairs", "SavedPairs", "C6000_SAVED_PAIRS_OK", None, analysis=True),
     case("abi-stack-ilc", "AbiStackIlc", "C6000_ABI_STACK_ILC_OK", None, analysis=True),
+    case("return-window-entry", "ReturnWindowEntry", "C6000_RETURN_WINDOW_ENTRY_OK", None, analysis=True),
+    case("return-window-switch", "ReturnWindowSwitch", "C6000_RETURN_WINDOW_SWITCH_OK", None, analysis=True),
+    case("return-window-hole", "ReturnWindowSwitch", "C6000_RETURN_WINDOW_SWITCH_OK", None, ["hole"], analysis=True),
     case("return-landing", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, analysis=True),
     case("return-landing-body", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["body"], analysis=True),
     case("return-landing-switch", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["switch"], analysis=True),
@@ -437,6 +440,10 @@ def main():
                     command += ["-preScript", "C6000SwitchCasesPastFunctionTest.java", "prepare"]
                 elif fixture == "tail-jump-stub":
                     command += ["-preScript", "C6000TailJumpStubTest.java", "prepare"]
+                elif fixture == "return-window-entry":
+                    command += ["-preScript", "C6000ReturnWindowEntryTest.java", "prepare"]
+                elif fixture in ("return-window-switch", "return-window-hole"):
+                    command += ["-preScript", "C6000ReturnWindowSwitchTest.java", "prepare", *(["hole"] if fixture == "return-window-hole" else [])]
                 elif fixture not in ELF:
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
                 for script, script_args, _ in scripts:

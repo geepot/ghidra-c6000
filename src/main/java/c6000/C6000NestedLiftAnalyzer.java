@@ -465,7 +465,20 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		if (after != null && after.isInDelaySlot()) return false;
 		Instruction branch = insn;
 		while (branch != null && branch.isInDelaySlot()) branch = listing.getInstructionBefore(branch.getMinAddress());
-		return branch != null && !branch.getFlowType().hasFallthrough();
+		if (branch == null || branch.getFlowType().hasFallthrough()) return false;
+		// A jump from outside the window into this slot or an earlier one brings no branch in flight
+		// with it: on that path the slot falls through as any instruction does. (A pre-empted jump's
+		// edge to its target is dropped, C6000DelaySlots.neutralise, so it does not count.)
+		for (Instruction slot = listing.getInstructionAfter(branch.getMaxAddress());
+				slot != null && slot.getMinAddress().compareTo(insn.getMinAddress()) <= 0;
+				slot = listing.getInstructionAfter(slot.getMaxAddress())) {
+			for (var ref : slot.getReferenceIteratorTo()) {
+				if (!ref.getReferenceType().isJump() || ref.getReferenceType().isFallthrough()) continue;
+				Address from = ref.getFromAddress();
+				if (from.compareTo(branch.getMinAddress()) < 0 || from.compareTo(insn.getMaxAddress()) > 0) return false;
+			}
+		}
+		return true;
 	}
 
 	/** Code {@code function} may take: no function's, or with {@code own} what its body already holds. */
@@ -475,6 +488,26 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 
 	static ghidra.program.model.address.AddressSetView reach(Program program, Function function) {
 		return reach(program, function, false);
+	}
+
+	/** A fetch packet header word: the last word of a 32-byte packet with 1110 in its top bits. */
+	private static boolean header(Program program, Address at) {
+		try {
+			return (at.getOffset() & 31) == 28 && (program.getMemory().getInt(at) >>> 28) == 0xe;
+		}
+		catch (ghidra.program.model.mem.MemoryAccessException | ghidra.program.model.address.AddressOutOfBoundsException e) {
+			return false;
+		}
+	}
+
+	/**
+	 * Another routine starts here: an external entry point, or another function's entry. Code reached
+	 * past it is that routine's, whatever flow runs into it (a fall-through out of a window's last
+	 * slot that a jump lands on, before a function exists there).
+	 */
+	private static boolean otherEntry(Program program, Address at, Function function) {
+		if (at.equals(function.getEntryPoint())) return false;
+		return program.getSymbolTable().isExternalEntryPoint(at) || program.getFunctionManager().getFunctionAt(at) != null;
 	}
 
 	/**
@@ -562,10 +595,23 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			}
 			for (Address at : next) {
 				Instruction to = listing.getInstructionAt(at);
+				// A fetch packet's header issues nothing (SPRUFE8B 3.10.2): a fall-through onto one goes on
+				// at the packet after it, as C6000DelaySlots.resume does.
+				if (to == null && header(program, at)) {
+					at = at.add(4);
+					to = listing.getInstructionAt(at);
+				}
+				// Bytes nothing has decoded (an instruction the listing left undefined, often between two parts
+				// of the body): the body's next decoded instruction close behind runs next.
+				if (to == null && entryOnly && listing.getDefinedDataContaining(at) == null) {
+					Instruction after = listing.getInstructionAfter(at);
+					if (after != null && function.getBody().contains(after.getMinAddress()) && after.getMinAddress().subtract(at) < 32) to = after;
+				}
 				// Code the function goes to that nothing has decoded yet: what it runs is not known.
 				undecoded |= to == null && listing.getDefinedDataContaining(at) == null && program.getMemory().contains(at);
 				// With its delay slots, which the listing reaches from no flow.
-				while (to != null && !set.contains(to.getMinAddress()) && owned(functions.getFunctionContaining(to.getMinAddress()), function, entryOnly)) {
+				while (to != null && !set.contains(to.getMinAddress()) && owned(functions.getFunctionContaining(to.getMinAddress()), function, entryOnly) &&
+					!otherEntry(program, to.getMinAddress(), function)) {
 					set.add(to.getMinAddress(), to.getMaxAddress());
 					work.add(to);
 					budget--;
@@ -885,8 +931,18 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		if (reach == null || reach.isEmpty()) return;
 		var body = function.getBody().intersect(reach);
 		if (body.equals(function.getBody()) || !body.contains(function.getEntryPoint())) return;
+		var removed = function.getBody().subtract(body);
 		try {
 			function.setBody(body);
+			// The reach stops at another routine's entry (otherEntry). Code it gives up that starts at an
+			// external entry point with no function is that routine's: queue its function.
+			var symbols = program.getSymbolTable();
+			var manager = ghidra.app.plugin.core.analysis.AutoAnalysisManager.getAnalysisManager(program);
+			for (var it = symbols.getExternalEntryPointIterator(); it.hasNext();) {
+				Address at = it.next();
+				if (removed.contains(at) && program.getFunctionManager().getFunctionAt(at) == null && program.getListing().getInstructionAt(at) != null)
+					manager.createFunction(at, false);
+			}
 		}
 		catch (ghidra.program.database.function.OverlappingFunctionException e) {
 			Msg.warn(C6000NestedLiftAnalyzer.class, function.getEntryPoint() + ": body not narrowed: " + e.getMessage());
