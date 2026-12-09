@@ -921,6 +921,55 @@
   `[A1] B B4` and a return such as `[A1] B B3` were lifted with their slots on the
   not-taken path only. A predicated return whose cut window no cut supports any more is
   still released when its full window cannot be proven (issue #70).
+* Returns that land together behind one instruction, one of them set on every run that passes
+  it though none on every run, make that instruction return: it has no fall-through into the
+  code behind, also where it lies past the latched stretch, and also where one of the returns
+  is the return of a routine the stretch calls, falling in from that routine's window. The
+  decompiler took the code behind into the function, often the next function, as dead code.
+  This is decided while planning, where the runs show it; the settle pass above covers the rows
+  it leaves (SPRUFE8B 3.4). New fixture `complementary-returns`, nested-window case `rettwo`.
+* A latched return that no run issues on any way to its landing is dropped from the plan, so
+  the C loses a dead `if (p == 0) return` (SPRUFE8B 3.6). Fixture `return-landing`.
+* Where a lifting leaves a sure landing, the function's body is fitted again to the code its
+  entry still reaches, by the plugin's own reach, which only takes code out: it follows a latched
+  branch's fixed target, takes in a jump's delay window, steps over packet headers and small
+  undecoded gaps, and stops at another routine's entry, which is queued as a function of its own.
+  A stored switch whose branch leaves the body moves to the function that now holds it; the
+  decompiler read every table in a function's override namespace and died on one it could not
+  reach. The jump-table analyzer's own refit is narrowed the same way. Fixtures
+  `return-landing-body`, `-switch`, `-owned`, `-narrow`, `return-window-entry`,
+  `return-window-switch`, `return-window-hole`.
+* A delay slot that a jump enters from outside its window falls through: the jump brings no
+  branch in flight (SPRUFE8B 3.4). A switch's guard that jumps into the default's return window
+  lost the dispatch and every case's first word.
+* Latch targets are fixed at function entry, as the latches are, so a function does not read a
+  latched target as an input. Fixtures `latch-pc-input`, `latched-call-loop`; `latched-routine`
+  guards the link kept for a latched call into a routine that saves it (the callee-link rule
+  above).
+* An instruction outside a latched stretch may carry another stretch's landings beside the
+  plan's, two at most, on a plain instruction and of the plan's own kind: a loop's latched call
+  that lands where a call before the loop lands called only on its first pass (issues #139,
+  #140). Mixed kinds stay refused, as Ghidra cannot type such a flow. Fixture
+  `shared-landing-kinds`; nested-window case `adjsame` is now known-good.
+* A nest left native keeps its delay window's code: each missing slot is decoded and added to
+  the function's body, also for a branch with parallel slots (SPRUFE8B 4.2.6). Fixture
+  `native-nested-window`; nested-window cases `kpreearly` and `entmany` warn at the nested
+  branch now.
+* A register branch with no known target names no callee at its listed flow (SPRUFE8B `B`,
+  register form): a function was made behind the call's packet, inside its caller. Fixture
+  `register-call-flow`.
+* A latched landing that no run of the plan reaches, while its branch lands elsewhere on every
+  run, is left out where it would sit beside a landing of another kind: a loop's latched call
+  issued one packet after the unconditional loop-back has its address-order landing past the
+  loop, and on a row that carries another stretch's return landing the mixed kinds left the flow
+  INVALID and the decompiler dropped the block (SPRUFE8B 4.2.6). Such landings stay elsewhere:
+  left out everywhere, they changed the decompiler's view of registers on ways that do pass the
+  row. Fixture `unreached-call-landing`.
+* Regression guards: `return-in-last-nop`, `guarded-switch`, `empty-table-walk`,
+  `shared-landing-fallthrough`, and `unreached-call-target`: the settle pass above leaves the
+  row at the end of `unreached-call-landing`'s function with no fall-through, so the latched
+  call's target block is no longer pulled into the caller's graph as unreachable (it fails with
+  the settle pass switched off).
 
 ## 1.3.0 - 2026-11-18
 
