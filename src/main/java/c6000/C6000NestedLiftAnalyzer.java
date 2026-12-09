@@ -873,6 +873,14 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 					Address after = site.getFallThrough();
 					if (after != null && program.getListing().getInstructionContaining(after) == null && analysis != null) analysis.disassemble(after);
 				}
+				// A landed jump goes to its target on the runs that set its latch (SPRUFE8B 3.4): code reached
+				// only that way, once a sure landing before it leaves no fall-through in, is decoded from there.
+				for (var latch : plan.latches()) {
+					Address target = latch.target();
+					if ((latch.kind() != 1 && latch.kind() != 4) || target == null || analysis == null) continue;
+					if (program.getListing().getInstructionContaining(target) == null && program.getListing().getDefinedDataContaining(target) == null)
+						analysis.disassemble(target);
+				}
 				return true;
 			}
 		}
