@@ -91,6 +91,11 @@ CORE = [
     case("shared-landing-kinds", "SharedLandingKinds", "C6000_SHARED_LANDING_KINDS_OK", None, analysis=True),
     case("nest-window-sure", "NestWindowSure", "C6000_NEST_WINDOW_SURE_OK", None, analysis=True),
     case("native-nested-window", "NativeNestedWindow", "C6000_NATIVE_NESTED_WINDOW_OK", None, analysis=True),
+    case("register-call-flow", "RegisterCallFlow", "C6000_REGISTER_CALL_FLOW_OK", None, analysis=True),
+    case("return-in-last-nop", "ReturnInLastNop", "C6000_RETURN_IN_LAST_NOP_OK", None, analysis=True),
+    case("guarded-switch", "GuardedSwitch", "C6000_GUARDED_SWITCH_OK", None, analysis=True),
+    case("empty-table-walk", "EmptyTableWalk", "C6000_EMPTY_TABLE_WALK_OK", None, analysis=True),
+    case("shared-landing-fallthrough", "SharedLandingFallthrough", "C6000_SHARED_LANDING_FALLTHROUGH_OK", None, analysis=True),
     case("return-landing", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, analysis=True),
     case("return-landing-body", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["body"], analysis=True),
     case("return-landing-switch", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["switch"], analysis=True),
@@ -460,6 +465,16 @@ def main():
                     command += ["-preScript", "C6000NestWindowSureTest.java", "prepare"]
                 elif fixture == "native-nested-window":
                     command += ["-preScript", "C6000NativeNestedWindowTest.java", "prepare"]
+                elif fixture == "register-call-flow":
+                    command += ["-preScript", "C6000RegisterCallFlowTest.java", "prepare"]
+                elif fixture == "return-in-last-nop":
+                    command += ["-preScript", "C6000ReturnInLastNopTest.java", "prepare"]
+                elif fixture == "guarded-switch":
+                    command += ["-preScript", "C6000GuardedSwitchTest.java", "prepare"]
+                elif fixture == "empty-table-walk":
+                    command += ["-preScript", "C6000EmptyTableWalkTest.java", "prepare"]
+                elif fixture == "shared-landing-fallthrough":
+                    command += ["-preScript", "C6000SharedLandingFallthroughTest.java", "prepare"]
                 elif fixture in ("return-window-switch", "return-window-hole"):
                     command += ["-preScript", "C6000ReturnWindowSwitchTest.java", "prepare", *(["hole"] if fixture == "return-window-hole" else [])]
                 elif fixture not in ELF:

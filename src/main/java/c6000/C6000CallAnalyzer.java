@@ -167,8 +167,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				}
 			}
 			Address[] flows = branch.getFlows();
+			// A register branch goes where its register points (SPRUFE8B B: src2 -> PFC): its listed flow,
+			// when it has one, is no callee (it may be the instruction behind its packet), so only a
+			// displacement branch's flow names one.
 			Address callee = call.target() != null ? call.target() :
-				flows.length == 1 ? flows[0] : null;
+				flows.length == 1 && branch.getRegister(0) == null ? flows[0] : null;
 			if (callee != null) {
 				if (listing.getInstructionAt(callee) == null) analysis.disassemble(callee);
 				analysis.createFunction(callee, false);
