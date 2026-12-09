@@ -386,36 +386,56 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		var listing = program.getListing();
 		List<Instruction> branches = new ArrayList<>();
 		for (Instruction branch : listing.getInstructions(function.getBody(), true)) branches.add(branch);
+		ghidra.program.disassemble.Disassembler disassembler = null;
+		var body = new ghidra.program.model.address.AddressSet(function.getBody());
+		List<ghidra.program.model.address.AddressSet> windows = new ArrayList<>();
 		for (Instruction branch : branches) {
 			monitor.checkCancelled();
 			String op = C6000CallAnalyzer.baseName(branch);
 			if (!op.startsWith("B") || op.startsWith("BITC") || op.startsWith("BITR") || C6000PacketStagingAnalyzer.inert(branch)) continue;
 			// A prototype's own delay slots may be just the rest of its execute packet (a BNOP beside other
-			// instructions): whether the window is decoded is asked of the window itself below.
-			if (walker.nestedTransfer(branch) == null) continue;
+			// instructions): whether the window is decoded is asked of the window itself. That is asked
+			// first: it is the same walk nestedTransfer starts with, and most windows are decoded.
 			List<Instruction> window = walker.delayWindow(branch);
 			if (window == null || window.isEmpty()) continue;
 			Address first = window.get(0).getMinAddress(), last = window.get(window.size() - 1).getMaxAddress();
 			boolean missing = false;
 			for (Instruction slot : window) missing |= listing.getInstructionAt(slot.getMinAddress()) == null;
 			if (!missing || listing.getDefinedDataContaining(first) != null) continue;
+			if (walker.nestedTransfer(branch) == null) continue;
 			var decode = new ghidra.program.model.address.AddressSet(first, last);
-			var disassembler = ghidra.program.disassemble.Disassembler.getDisassembler(C6000Recording.raw(program), monitor, null);
+			if (disassembler == null)
+				disassembler = ghidra.program.disassemble.Disassembler.getDisassembler(C6000Recording.raw(program), monitor, null);
 			// From each slot not yet decoded: the disassembler stops where code already is (the branch's own
 			// execute packet, say), so starting at the first slot may decode nothing.
 			for (Instruction slot : window)
 				if (listing.getInstructionAt(slot.getMinAddress()) == null)
 					C6000DelaySlots.announce(program, disassembler.disassemble(slot.getMinAddress(),
 						new ghidra.program.model.address.AddressSet(slot.getMinAddress(), last), false));
-			var body = new ghidra.program.model.address.AddressSet(function.getBody());
-			for (Instruction slot : listing.getInstructions(decode, true)) body.add(slot.getMinAddress(), slot.getMaxAddress());
-			try {
-				if (!body.equals(function.getBody())) function.setBody(body);
-				kept++;
-			}
-			catch (ghidra.program.database.function.OverlappingFunctionException e) {
-				// Another function holds the code: it stays decoded, in that function.
-				kept++;
+			var decoded = new ghidra.program.model.address.AddressSet();
+			for (Instruction slot : listing.getInstructions(decode, true)) decoded.add(slot.getMinAddress(), slot.getMaxAddress());
+			body.add(decoded);
+			windows.add(decoded);
+			kept++;
+		}
+		// One body for all the windows: each change of a body queues the function for every function
+		// analyzer again.
+		if (body.equals(function.getBody())) return kept;
+		try {
+			function.setBody(body);
+		}
+		catch (ghidra.program.database.function.OverlappingFunctionException e) {
+			// Another function holds some window's code: it stays decoded, in that function. The others
+			// are still kept, one at a time.
+			for (var decoded : windows) {
+				var one = new ghidra.program.model.address.AddressSet(function.getBody());
+				one.add(decoded);
+				try {
+					if (!one.equals(function.getBody())) function.setBody(one);
+				}
+				catch (ghidra.program.database.function.OverlappingFunctionException again) {
+					// As above.
+				}
 			}
 		}
 		return kept;
