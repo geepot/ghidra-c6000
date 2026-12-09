@@ -80,6 +80,7 @@ CORE = [
     case("delayed-call-safety", "DelayedCallSafety", "C6000_DELAYED_CALL_SAFETY_OK", "json"),
     case("abi-pairs", "AbiPairs", "C6000_ABI_PAIRS_OK", None, analysis=True),
     case("circular-mask-switch", "CircularMaskSwitch", "C6000_CIRCULAR_MASK_SWITCH_OK", None, []),
+    case("complementary-returns", "ComplementaryReturns", "C6000_COMPLEMENTARY_RETURNS_OK", None, analysis=True),
     case("saved-pairs", "SavedPairs", "C6000_SAVED_PAIRS_OK", None, analysis=True),
     case("abi-stack-ilc", "AbiStackIlc", "C6000_ABI_STACK_ILC_OK", None, analysis=True),
     case("return-window-entry", "ReturnWindowEntry", "C6000_RETURN_WINDOW_ENTRY_OK", None, analysis=True),
@@ -96,6 +97,8 @@ CORE = [
     case("guarded-switch", "GuardedSwitch", "C6000_GUARDED_SWITCH_OK", None, analysis=True),
     case("empty-table-walk", "EmptyTableWalk", "C6000_EMPTY_TABLE_WALK_OK", None, analysis=True),
     case("shared-landing-fallthrough", "SharedLandingFallthrough", "C6000_SHARED_LANDING_FALLTHROUGH_OK", None, analysis=True),
+    case("unreached-call-landing", "UnreachedCallLanding", "C6000_UNREACHED_CALL_LANDING_OK", None, analysis=True),
+    case("unreached-call-target", "UnreachedCallLanding", "C6000_UNREACHED_CALL_TARGET_OK", None, ["target"], analysis=True),
     case("return-landing", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, analysis=True),
     case("return-landing-body", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["body"], analysis=True),
     case("return-landing-switch", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["switch"], analysis=True),
@@ -423,6 +426,8 @@ def main():
                 elif fixture == "switch-case-past-end":
                     # Known-bad analysis never ends: let Ghidra stop it, and fail below.
                     command += ["-preScript", "C6000SetEntry.java", "1040", "-analysisTimeoutPerFile", "120"]
+                elif fixture == "complementary-returns":
+                    command += ["-preScript", "C6000ComplementaryReturnsTest.java", "prepare"]
                 elif fixture == "saved-pairs":
                     command += ["-preScript", "C6000SavedPairsTest.java", "prepare"]
                 elif fixture == "abi-stack-ilc":
@@ -475,6 +480,8 @@ def main():
                     command += ["-preScript", "C6000EmptyTableWalkTest.java", "prepare"]
                 elif fixture == "shared-landing-fallthrough":
                     command += ["-preScript", "C6000SharedLandingFallthroughTest.java", "prepare"]
+                elif fixture in ("unreached-call-landing", "unreached-call-target"):
+                    command += ["-preScript", "C6000UnreachedCallLandingTest.java", "prepare"]
                 elif fixture in ("return-window-switch", "return-window-hole"):
                     command += ["-preScript", "C6000ReturnWindowSwitchTest.java", "prepare", *(["hole"] if fixture == "return-window-hole" else [])]
                 elif fixture not in ELF:

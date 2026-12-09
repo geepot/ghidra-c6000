@@ -994,9 +994,41 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				boolean jumpOrReturn = latch.kind() == 3;
 				boolean returnPoint = plan.stream().anyMatch(l -> l.kind() == 4 && l.land().getMinAddress().equals(latch.land().getMinAddress()));
 				boolean dead = jumpOrReturn && !returnPoint && use != null && !use[0] && use[1] && !latch.sure() && !enteredBefore(first, latch.branch(), plan);
-				if (!dead) out.add(latch);
+				// A landing no run of the plan reaches at all, while its branch lands elsewhere on every run: an
+				// earlier unconditional branch always leaves before it (SPRUFE8B 4.2.6, a taken branch's target
+				// is fetched after its delay slots, so the address-order site is not run with its latch set).
+				// Dropped only where it would sit beside a landing of another kind, which leaves the
+				// instruction's flow invalid (a loop's latched call whose address-order site is another
+				// stretch's return landing). Elsewhere it stays: dropping such landings everywhere changed
+				// the decompiler's view of registers on ways that do pass the instruction (image, bU57).
+				boolean elsewhere = plan.stream().anyMatch(l -> l != latch && l.branch().equals(latch.branch()) && l.slot() == latch.slot());
+				boolean unreached = latch.kind() != 4 && !returnPoint && use == null && elsewhere && mixedKinds(latch, plan) &&
+					!enteredBefore(first, latch.branch(), plan);
+				if (!dead && !unreached) out.add(latch);
 			}
 			return out.size() == plan.size() || out.isEmpty() ? plan : out;
+		}
+
+		/**
+		 * Another landing of a different kind is at {@code latch}'s landing: the plan's own, or one another
+		 * lifting left there (not one of the plan's branches' own earlier landings, which it replaces).
+		 */
+		private boolean mixedKinds(Latch latch, List<Latch> plan) {
+			Address at = latch.land().getMinAddress();
+			for (Latch other : plan)
+				if (other != latch && other.kind() != 4 && other.kind() != latch.kind() && other.land().getMinAddress().equals(at)) return true;
+			for (Landing held : landingsAt(at)) {
+				if (held.kind() == 4 || held.kind() == latch.kind()) continue;
+				// Slots are reused across stretches: the plan's own earlier landing has its branch's slot and target.
+				boolean own = false;
+				for (Latch l : plan) {
+					Instruction listed = listing.getInstructionAt(l.branch().getMinAddress());
+					own |= listed != null && C6000PacketStagingAnalyzer.inert(listed) && field(listed, "c_latch_t") == held.slot() &&
+						java.util.Objects.equals(l.target(), held.target());
+				}
+				if (!own) return true;
+			}
+			return false;
 		}
 
 		/** Something outside the plan reaches an instruction after first, up to and including branch. */
@@ -1036,6 +1068,9 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				boolean[] use = uses.get(e.getKey() + "/return");
 				if (use == null || !use[0] || use[1]) continue;
 				Address at = e.getKey();
+				// The group's paths together: a run may fall onto the landing from where another of its
+				// returns is in flight, so only ways into all of them from outside count.
+				Set<Address> union = new HashSet<>();
 				boolean escapes = false;
 				for (int i : group) {
 					Set<Address> path = paths.get(at + "/" + sure.get(i).slot());
@@ -1045,20 +1080,22 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					// that nothing else comes into that window or onto the landing.
 					if (path == null) path = ownWindow(sure.get(i));
 					if (path == null) { escapes = true; break; }
-					for (Address a : path) {
-						if (lastTransfer != null && a.compareTo(lastTransfer) <= 0 && a.compareTo(stretch.get(0).getMinAddress()) >= 0) continue;
-						// The runs decode the hardware's instructions; the listing may lay another one over this
-						// address (a native delay slot). Then only its own ways in count, not falling in.
-						Instruction insn = listing.getInstructionAt(a);
-						if (insn != null ? externalEntry(insn) :
-							program.getSymbolTable().isExternalEntryPoint(a) || program.getFunctionManager().getFunctionAt(a) != null) { escapes = true; break; }
-						for (Reference ref : program.getReferenceManager().getReferencesTo(a))
-							if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough() && !own.contains(ref.getFromAddress())) escapes = true;
-						Instruction prior = insn == null ? null : listing.getInstructionBefore(a);
-						if (prior != null && !path.contains(prior.getMinAddress()) && !own.contains(prior.getMinAddress()) &&
-							(adjacent(prior, insn) || headerBetween(prior, insn)) && !exits.contains(prior.getMinAddress())) escapes = true;
-						if (escapes) break;
-					}
+					union.addAll(path);
+				}
+				for (Address a : escapes ? Set.<Address>of() : union) {
+					if (lastTransfer != null && a.compareTo(lastTransfer) <= 0 && a.compareTo(stretch.get(0).getMinAddress()) >= 0) continue;
+					// The runs decode the hardware's instructions; the listing may lay another one over this
+					// address (a native delay slot). Then only its own ways in count, not falling in.
+					Instruction insn = listing.getInstructionAt(a);
+					if (insn != null ? externalEntry(insn) :
+						program.getSymbolTable().isExternalEntryPoint(a) || program.getFunctionManager().getFunctionAt(a) != null) { escapes = true; break; }
+					for (Reference ref : program.getReferenceManager().getReferencesTo(a))
+						if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough() && !own.contains(ref.getFromAddress())) escapes = true;
+					Instruction prior = insn == null ? null : listing.getInstructionBefore(a);
+					// A header decoded in a laid delay window ("_CPKT") issues nothing: the run falls in from before it, as next() steps.
+					while (prior != null && baseName(prior).equals("CPKT")) prior = listing.getInstructionBefore(prior.getMinAddress());
+					if (prior != null && !union.contains(prior.getMinAddress()) && !own.contains(prior.getMinAddress()) &&
+						(adjacent(prior, insn) || headerBetween(prior, insn)) && !exits.contains(prior.getMinAddress())) escapes = true;
 					if (escapes) break;
 				}
 				if (escapes) continue;
