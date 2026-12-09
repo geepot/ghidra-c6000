@@ -85,6 +85,8 @@ CORE = [
     case("return-window-entry", "ReturnWindowEntry", "C6000_RETURN_WINDOW_ENTRY_OK", None, analysis=True),
     case("return-window-switch", "ReturnWindowSwitch", "C6000_RETURN_WINDOW_SWITCH_OK", None, analysis=True),
     case("return-window-hole", "ReturnWindowSwitch", "C6000_RETURN_WINDOW_SWITCH_OK", None, ["hole"], analysis=True),
+    case("latched-routine", "LatchedRoutine", "C6000_LATCHED_ROUTINE_OK", None, analysis=True),
+    case("latch-pc-input", "LatchPcInput", "C6000_LATCH_PC_INPUT_OK", None, analysis=True),
     case("return-landing", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, analysis=True),
     case("return-landing-body", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["body"], analysis=True),
     case("return-landing-switch", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["switch"], analysis=True),
@@ -442,6 +444,10 @@ def main():
                     command += ["-preScript", "C6000TailJumpStubTest.java", "prepare"]
                 elif fixture == "return-window-entry":
                     command += ["-preScript", "C6000ReturnWindowEntryTest.java", "prepare"]
+                elif fixture == "latched-routine":
+                    command += ["-preScript", "C6000LatchedRoutineTest.java", "prepare"]
+                elif fixture == "latch-pc-input":
+                    command += ["-preScript", "C6000LatchPcInputTest.java", "prepare"]
                 elif fixture in ("return-window-switch", "return-window-hole"):
                     command += ["-preScript", "C6000ReturnWindowSwitchTest.java", "prepare", *(["hole"] if fixture == "return-window-hole" else [])]
                 elif fixture not in ELF:
