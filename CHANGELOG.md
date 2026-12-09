@@ -288,6 +288,13 @@
   return landing behind it lost its sure bit too. The lifting also decodes a latched jump's target
   where nothing has. New fixture `nest-window-sure`.
 
+* `C6000 Unowned Code` keeps the switch tables a function stored when it gives that function back
+  as a switch's case. Removing the function removed its namespace, and the tables in it, so a
+  switch inside the case lost its table once the case joined the switch's function. `C6000 Jump
+  Tables` does not always write the table again: a nest latched since can hide the bound from
+  it. The decompiler then gave "Could not recover jumptable" and treated the switch as a call. A
+  table now goes to the function that holds its branch, unless that one has its own. New fixture
+  `case-function-switch`.
 * `C6000 Code Pointers` makes no function at a switch's case where no function owns the switch.
   A settled return landing (`C6000 Nested Branch Lifting`) gives up the code behind it, a
   recovered switch included, and its jump table still names each case: every case became a
