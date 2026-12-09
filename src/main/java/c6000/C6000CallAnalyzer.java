@@ -851,10 +851,20 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 						// ponytail: one stretch's landings per instruction outside it; merge them when two stretches' targets meet
 						Instruction listed = listing.getInstructionAt(at);
 						// A native delay slot holds no flow of its own.
-						if (listed == null || !ownLandings(at, latches, sites) || listed.isInDelaySlot() && !latchOwner(listed, latches, landings))
+						// Landings another stretch put there stay beside this one's, two at most (issue #140, outside
+						// the stretch): a loop's latched call may land where a call before the loop lands too.
+						// Only on a plain instruction, and only landings of the same kind: a latched branch's own
+						// ending, or a return or call beside a jump, leaves the instruction's flow invalid.
+						if (listed == null || !ownLandings(at, latches, sites) &&
+							(C6000PacketStagingAnalyzer.inert(listed) || landingsAt(at).stream().anyMatch(h -> h.kind() != latch.kind()) ||
+								landingsAt(at).size() + landings.get(at) > 2) ||
+							listed.isInDelaySlot() && !latchOwner(listed, latches, landings))
 							return refuse("a branch lands behind " + at + ", which cannot carry it");
-						for (Instruction prior : before(listed))
-							if (C6000PacketStagingAnalyzer.inert(prior)) return refuse("a branch lands behind " + at + ", inside another latched stretch");
+						// Inside another latched stretch only where that stretch already lands there: the
+						// instruction is set up as a landing, and the lifting keeps its landings beside these.
+						if (landingsAt(at).isEmpty() || ownLandings(at, latches, sites))
+							for (Instruction prior : before(listed))
+								if (C6000PacketStagingAnalyzer.inert(prior)) return refuse("a branch lands behind " + at + ", inside another latched stretch");
 					}
 					latches.add(new Latch(latch.branch(), latch.slot(), site, latch.kind(), latch.target(), false));
 				}

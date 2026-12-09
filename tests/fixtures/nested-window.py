@@ -884,8 +884,9 @@ CASES = [
 """),
     # issue #139: the second nest starts as the first one's last branch lands, so its plan starts at the
     # first one's branches; their landing in x, latched before, is the plan's own.
-    # f(0, 0, 1, 0) = 0xc3. adjnop (known-good): one cycle apart. adjsame (known-bad): the landing in x
-    # is another stretch's, for the same target; that stretch's latch is another one.
+    # f(0, 0, 1, 0) = 0xc3. adjnop (known-good): one cycle apart. adjsame (known-good): the landing in x
+    # is another stretch's, for the same target, under another latch; x carries both landings (issue #140,
+    # outside the stretch). Its C gives all twelve outcomes of the hardware.
     *[(name, False, """{n}:
         MV      .L1     A4,A1
 ||      MV      .L2     B4,B0
@@ -922,7 +923,7 @@ CASES = [
         B       .S2     B3
         NOP             5
 """) for name, gap in (("adj", ""), ("adjnop", "        NOP             1\n"))],
-    ("adjsame", True, """{n}:
+    ("adjsame", False, """{n}:
         MV      .L1     A4,A1
 ||      MV      .L2     B4,B0
         MV      .L1     A6,A2
@@ -936,9 +937,9 @@ CASES = [
         ADDK    .S1     2,A4
         NOP             5
   [ A2] B       .S1     {n}_u
-{n}_in1:
+{n}_s1:
   [ B1] B       .S2     {n}_x
-{n}_in2:
+{n}_s2:
   [ B2] B       .S1     {n}_y
         ADDK    .S1     4,A4
         NOP

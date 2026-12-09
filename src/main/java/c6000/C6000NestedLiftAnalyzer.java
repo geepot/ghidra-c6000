@@ -663,6 +663,20 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 					foreign.computeIfAbsent(insn.getMinAddress(), k -> new ArrayList<>()).add(held);
 					theirs.add(held.slot());
 				}
+		// Outside the stretch too: an instruction a latch of the plan lands behind keeps another
+		// stretch's landings, unless the plan lands its own branch there again (an earlier lifting of
+		// it, issue #139).
+		for (var latch : planned.latches()) {
+			Address at = latch.land().getMinAddress();
+			if (at.compareTo(start) >= 0 && at.compareTo(plan.last()) <= 0 || foreign.containsKey(at)) continue;
+			for (var held : walker.landingsAt(at)) {
+				boolean again = planned.latches().stream().anyMatch(l -> l.land().getMinAddress().equals(at) && l.slot() == held.slot() &&
+					C6000PacketStagingAnalyzer.inert(program.getListing().getInstructionAt(l.branch().getMinAddress())));
+				if (again) continue;
+				foreign.computeIfAbsent(at, k -> new ArrayList<>()).add(held);
+				theirs.add(held.slot());
+			}
+		}
 		// So does a branch another stretch latched: relifting this one without its fields would make
 		// it a native branch again and leave its landing with nothing to land.
 		Map<Address, Instruction> latchedBefore = new TreeMap<>();
