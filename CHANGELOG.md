@@ -280,6 +280,14 @@
   function stood there. Those jumps are jumps again. Before, they counted as calls, the case
   stayed a function and the other cases were left in no function (seen on Ghidra 12.1.4).
 
+* `C6000 Nested Branch Lifting` takes the instructions it decodes in a delay window for its own when
+  it asks whether anything comes in between a branch and its landing. Native disassembly leaves a
+  window with another transfer in it undecoded, and the planner decodes it itself, but each of its
+  instructions counted as a way in: the landing of an unconditional loop-back with a call in its
+  window was not sure, the window's last instruction fell through into the next function, and a
+  return landing behind it lost its sure bit too. The lifting also decodes a latched jump's target
+  where nothing has. New fixture `nest-window-sure`.
+
 * `C6000 Code Pointers` and `C6000 Unreferenced Functions` take code that is not decoded yet for
   a routine where it decodes, one instruction after another, up to a branch that is always
   taken and through its delay slots, and the same from every address its branches name.

@@ -924,6 +924,10 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			if (why != null) return plan;
 			List<Latch> sure = new ArrayList<>();
 			// Where control always leaves: a jump or return landing that every run passes with its latch set.
+			// A window native disassembly left undecoded is decoded by the plan: its instructions there are
+			// the plan's own, not undecoded code something could come into (entered).
+			Map<Address, Instruction> decoded = new HashMap<>();
+			for (Instruction insn : stretch) decoded.put(insn.getMinAddress(), insn);
 			Set<Address> exits = new HashSet<>();
 			for (Latch latch : latches) {
 				boolean[] use = uses.get(latch.land().getMinAddress() + "/" + latch.slot());
@@ -937,7 +941,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				sure.add(new Latch(latch.branch(), latch.slot(), latch.land(), latch.kind(), latch.target(), always));
 				if (always && (latch.kind() == 1 || latch.kind() == 3)) exits.add(at);
 			}
-			if (!entered(walked, first, latches, exits)) return new Lifting(first, last, dropDead(returnsTogether(sure, stretch, latches, exits, uses, paths), first, uses));
+			if (!entered(walked, Set.of(first.getMinAddress()), latches, exits, decoded)) return new Lifting(first, last, dropDead(returnsTogether(sure, stretch, latches, exits, uses, paths), first, uses));
 			// Something outside reaches code the plan runs. A latch is still set at its landing
 			// whenever that is reached, if no such way in lies between its branch and the landing
 			// on any run: whatever comes in elsewhere has passed the branch too, or never gets there.
@@ -960,7 +964,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 						Set<Address> run = new HashSet<>(path);
 						run.add(latch.branch().getMinAddress());
 						run.addAll(begin);
-						if (!entered(run, begin, latches, exits)) continue;
+						if (!entered(run, begin, latches, exits, decoded)) continue;
 					}
 					sure.set(i, new Latch(latch.branch(), latch.slot(), latch.land(), latch.kind(), latch.target(), false));
 					changed = true;
@@ -1660,13 +1664,12 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		/** Set while planning: per landing, where the runs that make its path begin: its own branch, or one issued before it whose window was still open. */
 		private Map<String, Set<Address>> landingStart;
 
-		/** True when code a plan runs, past its first instruction, is also reached from outside the plan. */
-		private boolean entered(Set<Address> walked, Instruction first, List<Latch> latches, Set<Address> exits) {
-			return entered(walked, Set.of(first.getMinAddress()), latches, exits);
-		}
-
-		/** The same, for a run that may begin at any of several instructions. */
-		private boolean entered(Set<Address> walked, Set<Address> begin, List<Latch> latches, Set<Address> exits) {
+		/**
+		 * True when code a plan runs, past where its runs begin, is also reached from outside the plan.
+		 * {@code decoded} holds the plan's own instructions, for code the listing does not have yet.
+		 */
+		private boolean entered(Set<Address> walked, Set<Address> begin, List<Latch> latches, Set<Address> exits,
+				Map<Address, Instruction> decoded) {
 			Set<Address> own = new HashSet<>();
 			// While planning, a latched branch may not stand in the listing yet: the plan's own is used.
 			Map<Address, Instruction> planned = new HashMap<>();
@@ -1679,6 +1682,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				if (begin.contains(at)) continue;
 				Instruction insn = listing.getInstructionAt(at);
 				if (insn == null) insn = planned.get(at);
+				if (insn == null) insn = decoded.get(at);
 				if (insn == null || externalEntry(insn)) return true;
 				for (Reference ref : program.getReferenceManager().getReferencesTo(at))
 					if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough() && !own.contains(ref.getFromAddress())) return true;
