@@ -87,5 +87,11 @@
          sees "falls into data", marks returning functions no-return, and its
          repair then clears the code that would disprove it. -->
     <property key="enableNoReturnAnalysis" value="false"/>
+    <!-- Ghidra's Shared Return Calls reads a switch's branch through a register,
+         which has several flows, as a jump to the first of them, and makes a
+         function of a case past the next function. C6000 Shared Return Calls
+         (C6000SharedReturnAnalyzer) takes its place: the same analysis, which
+         skips a branch with several computed targets. -->
+    <property key="enableSharedReturnAnalysis" value="false"/>
   </properties>
 </processor_spec>

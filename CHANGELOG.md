@@ -263,6 +263,12 @@
   interrupted (SPRUFE8B 3.12), and were lifted as computed jumps: the decompiler looked for a
   jump table behind each and reported that it found none.
 
+* `C6000 Shared Return Calls` takes the place of Ghidra's Shared Return Calls (turned off in the pspec):
+  the same analysis, but a switch's branch through a register, with several computed targets, is no jump
+  to one target. Ghidra's scan kept the first flow, made a function of a case past the next
+  function and cut it out of the switch's function, and where that function could not be made the
+  cut stayed. New fixtures `switch-cases-past-function` and `tail-jump-stub`.
+
 * An instruction that a latched jump through a register and a latched call or return both land
   behind decompiles. The decompiler rejects a relative branch over a call or a return to the
   end of an instruction's p-code where an indirect jump comes earlier in it ("Bad relative
