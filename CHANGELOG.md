@@ -288,6 +288,12 @@
   return landing behind it lost its sure bit too. The lifting also decodes a latched jump's target
   where nothing has. New fixture `nest-window-sure`.
 
+* `C6000 Code Pointers` makes no function at a switch's case where no function owns the switch.
+  A settled return landing (`C6000 Nested Branch Lifting`) gives up the code behind it, a
+  recovered switch included, and its jump table still names each case: every case became a
+  function of its own, named `caseD_N`, that nothing calls. A case a switch jumps to is that
+  switch's code, whoever owns the switch. New fixture `settled-switch-cases`.
+
 * `C6000 Code Pointers` and `C6000 Unreferenced Functions` take code that is not decoded yet for
   a routine where it decodes, one instruction after another, up to a branch that is always
   taken and through its delay slots, and the same from every address its branches name.
