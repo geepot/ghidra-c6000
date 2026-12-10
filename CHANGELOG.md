@@ -263,6 +263,12 @@
   interrupted (SPRUFE8B 3.12), and were lifted as computed jumps: the decompiler looked for a
   jump table behind each and reported that it found none.
 
+* `C6000 Shared Return Calls` takes the place of Ghidra's Shared Return Calls (turned off in the pspec):
+  the same analysis, but a switch's branch through a register, with several computed targets, is no jump
+  to one target. Ghidra's scan kept the first flow, made a function of a case past the next
+  function and cut it out of the switch's function, and where that function could not be made the
+  cut stayed. New fixtures `switch-cases-past-function` and `tail-jump-stub`.
+
 * An instruction that a latched jump through a register and a latched call or return both land
   behind decompiles. The decompiler rejects a relative branch over a call or a return to the
   end of an instruction's p-code where an indirect jump comes earlier in it ("Bad relative
@@ -273,6 +279,14 @@
   calls of it are jumps that Ghidra's Shared Return Calls turned into tail calls because the
   function stood there. Those jumps are jumps again. Before, they counted as calls, the case
   stayed a function and the other cases were left in no function (seen on Ghidra 12.1.4).
+
+* `C6000 Nested Branch Lifting` takes the instructions it decodes in a delay window for its own when
+  it asks whether anything comes in between a branch and its landing. Native disassembly leaves a
+  window with another transfer in it undecoded, and the planner decodes it itself, but each of its
+  instructions counted as a way in: the landing of an unconditional loop-back with a call in its
+  window was not sure, the window's last instruction fell through into the next function, and a
+  return landing behind it lost its sure bit too. The lifting also decodes a latched jump's target
+  where nothing has. New fixture `nest-window-sure`.
 
 * `C6000 Code Pointers` and `C6000 Unreferenced Functions` take code that is not decoded yet for
   a routine where it decodes, one instruction after another, up to a branch that is always
