@@ -37,6 +37,7 @@ import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.pcode.PcodeOp;
 import ghidra.program.model.listing.Program;
+import ghidra.program.model.symbol.Namespace;
 import ghidra.program.model.symbol.Reference;
 import ghidra.util.Msg;
 import ghidra.util.exception.CancelledException;
@@ -105,6 +106,12 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 									"a function declared there before analysis is compared, and warned if the plan does not hold for it");
 							lifted++;
 							again = true;
+							// A landing the lifting made sure ends the flow there: code behind it that the
+							// entry no longer reaches leaves the body (shrinkToReach).
+							if (plan.latches().stream().anyMatch(l -> l.sure())) {
+								shrinkToReach(program, function, monitor);
+								rehomeSwitches(program, function);
+							}
 							break;
 						}
 					}
@@ -458,7 +465,20 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		if (after != null && after.isInDelaySlot()) return false;
 		Instruction branch = insn;
 		while (branch != null && branch.isInDelaySlot()) branch = listing.getInstructionBefore(branch.getMinAddress());
-		return branch != null && !branch.getFlowType().hasFallthrough();
+		if (branch == null || branch.getFlowType().hasFallthrough()) return false;
+		// A jump from outside the window into this slot or an earlier one brings no branch in flight
+		// with it: on that path the slot falls through as any instruction does. (A pre-empted jump's
+		// edge to its target is dropped, C6000DelaySlots.neutralise, so it does not count.)
+		for (Instruction slot = listing.getInstructionAfter(branch.getMaxAddress());
+				slot != null && slot.getMinAddress().compareTo(insn.getMinAddress()) <= 0;
+				slot = listing.getInstructionAfter(slot.getMaxAddress())) {
+			for (var ref : slot.getReferenceIteratorTo()) {
+				if (!ref.getReferenceType().isJump() || ref.getReferenceType().isFallthrough()) continue;
+				Address from = ref.getFromAddress();
+				if (from.compareTo(branch.getMinAddress()) < 0 || from.compareTo(insn.getMaxAddress()) > 0) return false;
+			}
+		}
+		return true;
 	}
 
 	/** Code {@code function} may take: no function's, or with {@code own} what its body already holds. */
@@ -468,6 +488,26 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 
 	static ghidra.program.model.address.AddressSetView reach(Program program, Function function) {
 		return reach(program, function, false);
+	}
+
+	/** A fetch packet header word: the last word of a 32-byte packet with 1110 in its top bits. */
+	private static boolean header(Program program, Address at) {
+		try {
+			return (at.getOffset() & 31) == 28 && (program.getMemory().getInt(at) >>> 28) == 0xe;
+		}
+		catch (ghidra.program.model.mem.MemoryAccessException | ghidra.program.model.address.AddressOutOfBoundsException e) {
+			return false;
+		}
+	}
+
+	/**
+	 * Another routine starts here: an external entry point, or another function's entry. Code reached
+	 * past it is that routine's, whatever flow runs into it (a fall-through out of a window's last
+	 * slot that a jump lands on, before a function exists there).
+	 */
+	private static boolean otherEntry(Program program, Address at, Function function) {
+		if (at.equals(function.getEntryPoint())) return false;
+		return program.getSymbolTable().isExternalEntryPoint(at) || program.getFunctionManager().getFunctionAt(at) != null;
 	}
 
 	/**
@@ -500,6 +540,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			for (Instruction insn : listing.getInstructions(function.getBody(), true)) work.add(insn);
 		}
 		boolean undecoded = false;
+		C6000CallAnalyzer.Walker walker = null;
 		// ponytail: a bound on the code followed.
 		for (int budget = entryOnly ? 65536 : 4096; !work.isEmpty() && budget > 0;) {
 			Instruction insn = work.pop();
@@ -517,6 +558,19 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 				if ((code == ghidra.program.model.pcode.PcodeOp.BRANCH || code == ghidra.program.model.pcode.PcodeOp.CBRANCH) &&
 					op.getInput(0).isAddress() && !jumps.contains(op.getInput(0).getAddress())) jumps.add(op.getInput(0).getAddress());
 			}
+			// What issues in a jump's delay window runs before the jump takes effect (SPRUFE8B 3.4), also
+			// where the listing marks none of it as a delay slot: a branch through a register with a
+			// second branch issued in its window, or BNOP with fewer than five NOPs.
+			if (entryOnly && insn.getFlowType().isJump() && !C6000PacketStagingAnalyzer.inert(insn)) {
+				if (walker == null) walker = new C6000CallAnalyzer.Walker(program);
+				List<Instruction> window = walker.delayWindow(insn);
+				if (window != null) for (Instruction slot : window) next.add(slot.getMinAddress());
+			}
+			// A latched branch transfers to its target when taken (SPRUFE8B 3.4), wherever its landing
+			// is placed, or where the plan placed none: its target is reached too.
+			if (entryOnly && C6000PacketStagingAnalyzer.inert(insn) && insn.getRegister(0) == null)
+				for (Object o : insn.getOpObjects(0))
+					if (o instanceof Address target && !jumps.contains(target)) jumps.add(target);
 			// A jump through a register that nothing has resolved goes somewhere in this function
 			// as far as anyone knows (a local label held in a register): the code behind it that
 			// the body had stays, since no flow can show how it is reached.
@@ -541,10 +595,23 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			}
 			for (Address at : next) {
 				Instruction to = listing.getInstructionAt(at);
+				// A fetch packet's header issues nothing (SPRUFE8B 3.10.2): a fall-through onto one goes on
+				// at the packet after it, as C6000DelaySlots.resume does.
+				if (to == null && header(program, at)) {
+					at = at.add(4);
+					to = listing.getInstructionAt(at);
+				}
+				// Bytes nothing has decoded (an instruction the listing left undefined, often between two parts
+				// of the body): the body's next decoded instruction close behind runs next.
+				if (to == null && entryOnly && listing.getDefinedDataContaining(at) == null) {
+					Instruction after = listing.getInstructionAfter(at);
+					if (after != null && function.getBody().contains(after.getMinAddress()) && after.getMinAddress().subtract(at) < 32) to = after;
+				}
 				// Code the function goes to that nothing has decoded yet: what it runs is not known.
 				undecoded |= to == null && listing.getDefinedDataContaining(at) == null && program.getMemory().contains(at);
 				// With its delay slots, which the listing reaches from no flow.
-				while (to != null && !set.contains(to.getMinAddress()) && owned(functions.getFunctionContaining(to.getMinAddress()), function, entryOnly)) {
+				while (to != null && !set.contains(to.getMinAddress()) && owned(functions.getFunctionContaining(to.getMinAddress()), function, entryOnly) &&
+					!otherEntry(program, to.getMinAddress(), function)) {
 					set.add(to.getMinAddress(), to.getMaxAddress());
 					work.add(to);
 					budget--;
@@ -849,6 +916,76 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			if (why != null) keptWhy = "the branch at " + at + ", latched beside it, then does not run as the hardware does: " + why;
 		}
 		return keptWhy == null;
+	}
+
+	/**
+	 * Takes out of the body what the entry no longer reaches ({@link #fromEntry}). Only takes out: code the flow reaches but the body did not hold stays out, as another
+	 * analyzer or function owns it or it was left out on purpose (a refit that also adds pulled a
+	 * neighbour's code into a body, and the neighbour lost its function).
+	 */
+	static void shrinkToReach(Program program, Function function, TaskMonitor monitor) throws CancelledException {
+		// The plugin's own reach (fromEntry): a delayed branch transfers after its delay slots, and
+		// Instruction.getFlows() on it is empty, so Ghidra's FollowFlow does not follow it and would cut
+		// the code only that branch reaches.
+		var reach = fromEntry(program, function);
+		if (reach == null || reach.isEmpty()) return;
+		var body = function.getBody().intersect(reach);
+		if (body.equals(function.getBody()) || !body.contains(function.getEntryPoint())) return;
+		var removed = function.getBody().subtract(body);
+		try {
+			function.setBody(body);
+			// The reach stops at another routine's entry (otherEntry). Code it gives up that starts at an
+			// external entry point with no function is that routine's: queue its function.
+			var symbols = program.getSymbolTable();
+			var manager = ghidra.app.plugin.core.analysis.AutoAnalysisManager.getAnalysisManager(program);
+			for (var it = symbols.getExternalEntryPointIterator(); it.hasNext();) {
+				Address at = it.next();
+				if (removed.contains(at) && program.getFunctionManager().getFunctionAt(at) == null && program.getListing().getInstructionAt(at) != null)
+					manager.createFunction(at, false);
+			}
+		}
+		catch (ghidra.program.database.function.OverlappingFunctionException e) {
+			Msg.warn(C6000NestedLiftAnalyzer.class, function.getEntryPoint() + ": body not narrowed: " + e.getMessage());
+		}
+	}
+
+	/**
+	 * A stored jump table belongs to the function whose body holds its branch: Ghidra writes one only
+	 * there (JumpTable.getSwitchNamespace: "Switch is not in function body"), and the decompiler is sent
+	 * every table in a function's override namespace (HighFunction), whatever its body. A refit that
+	 * leaves a branch outside the body moves that table to the function now holding the branch, or
+	 * removes it if none does.
+	 */
+	static void rehomeSwitches(Program program, Function function) {
+		var symtab = program.getSymbolTable();
+		Namespace space = ghidra.program.model.pcode.HighFunction.findOverrideSpace(function);
+		if (space == null) return;
+		List<Namespace> stray = new ArrayList<>();
+		for (var it = symtab.getChildren(space.getSymbol()); it.hasNext();) {
+			var child = it.next();
+			if (!(child.getObject() instanceof Namespace jmp) || !child.getName().startsWith("jmp_")) continue;
+			Address branch = null;
+			for (var syms = symtab.getSymbols(jmp); syms.hasNext();) {
+				var sym = syms.next();
+				if (sym.getName().equals("switch")) branch = sym.getAddress();
+			}
+			if (branch != null && !function.getBody().contains(branch)) stray.add(jmp);
+		}
+		for (Namespace jmp : stray) {
+			var table = ghidra.program.model.pcode.JumpTable.readOverride(jmp, symtab);
+			Address branch = table == null ? null : table.getSwitchAddress();
+			Function owner = branch == null ? null : program.getFunctionManager().getFunctionContaining(branch);
+			try {
+				if (table != null && owner != null && !owner.equals(function)) table.writeOverride(owner);
+			}
+			catch (ghidra.util.exception.InvalidInputException e) {
+				Msg.warn(C6000NestedLiftAnalyzer.class, "switch at " + branch + " not moved: " + e.getMessage());
+			}
+			List<ghidra.program.model.symbol.Symbol> labels = new ArrayList<>();
+			for (var syms = symtab.getSymbols(jmp); syms.hasNext();) labels.add(syms.next());
+			for (var sym : labels) symtab.removeSymbolSpecial(sym);
+			symtab.removeSymbolSpecial(jmp.getSymbol());
+		}
 	}
 
 	/** Why the last {@link #kept} refused. */
