@@ -63,7 +63,9 @@
     <register name="C6000_LATCH_PC7" hidden="true"/>
   </register_data>
   <!-- No branch is in flight across a function entry: a latched branch has landed, and cleared
-       its latch, before control leaves its function (C6000NestedLiftAnalyzer). -->
+       its latch, before control leaves its function (C6000NestedLiftAnalyzer). A latch's target
+       is read only while its latch is set, so its value at entry is never used: fixed too, so that
+       a path that set no target does not show it as an input. -->
   <context_data>
     <tracked_set space="ram">
       <set name="C6000_LATCH_T0" val="0"/>
@@ -74,6 +76,14 @@
       <set name="C6000_LATCH_T5" val="0"/>
       <set name="C6000_LATCH_T6" val="0"/>
       <set name="C6000_LATCH_T7" val="0"/>
+      <set name="C6000_LATCH_PC0" val="0"/>
+      <set name="C6000_LATCH_PC1" val="0"/>
+      <set name="C6000_LATCH_PC2" val="0"/>
+      <set name="C6000_LATCH_PC3" val="0"/>
+      <set name="C6000_LATCH_PC4" val="0"/>
+      <set name="C6000_LATCH_PC5" val="0"/>
+      <set name="C6000_LATCH_PC6" val="0"/>
+      <set name="C6000_LATCH_PC7" val="0"/>
     </tracked_set>
   </context_data>
   <properties>
@@ -87,5 +97,11 @@
          sees "falls into data", marks returning functions no-return, and its
          repair then clears the code that would disprove it. -->
     <property key="enableNoReturnAnalysis" value="false"/>
+    <!-- Ghidra's Shared Return Calls reads a switch's branch through a register,
+         which has several flows, as a jump to the first of them, and makes a
+         function of a case past the next function. C6000 Shared Return Calls
+         (C6000SharedReturnAnalyzer) takes its place: the same analysis, which
+         skips a branch with several computed targets. -->
+    <property key="enableSharedReturnAnalysis" value="false"/>
   </properties>
 </processor_spec>

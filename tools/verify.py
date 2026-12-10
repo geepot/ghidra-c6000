@@ -80,8 +80,30 @@ CORE = [
     case("delayed-call-safety", "DelayedCallSafety", "C6000_DELAYED_CALL_SAFETY_OK", "json"),
     case("abi-pairs", "AbiPairs", "C6000_ABI_PAIRS_OK", None, analysis=True),
     case("circular-mask-switch", "CircularMaskSwitch", "C6000_CIRCULAR_MASK_SWITCH_OK", None, []),
+    case("complementary-returns", "ComplementaryReturns", "C6000_COMPLEMENTARY_RETURNS_OK", None, analysis=True),
     case("saved-pairs", "SavedPairs", "C6000_SAVED_PAIRS_OK", None, analysis=True),
     case("abi-stack-ilc", "AbiStackIlc", "C6000_ABI_STACK_ILC_OK", None, analysis=True),
+    case("return-window-entry", "ReturnWindowEntry", "C6000_RETURN_WINDOW_ENTRY_OK", None, analysis=True),
+    case("return-window-switch", "ReturnWindowSwitch", "C6000_RETURN_WINDOW_SWITCH_OK", None, analysis=True),
+    case("return-window-hole", "ReturnWindowSwitch", "C6000_RETURN_WINDOW_SWITCH_OK", None, ["hole"], analysis=True),
+    case("latched-routine", "LatchedRoutine", "C6000_LATCHED_ROUTINE_OK", None, analysis=True),
+    case("latch-pc-input", "LatchPcInput", "C6000_LATCH_PC_INPUT_OK", None, analysis=True),
+    case("latched-call-loop", "LatchedCallLoop", "C6000_LATCHED_CALL_LOOP_OK", None, analysis=True),
+    case("shared-landing-kinds", "SharedLandingKinds", "C6000_SHARED_LANDING_KINDS_OK", None, analysis=True),
+    case("nest-window-sure", "NestWindowSure", "C6000_NEST_WINDOW_SURE_OK", None, analysis=True),
+    case("native-nested-window", "NativeNestedWindow", "C6000_NATIVE_NESTED_WINDOW_OK", None, analysis=True),
+    case("register-call-flow", "RegisterCallFlow", "C6000_REGISTER_CALL_FLOW_OK", None, analysis=True),
+    case("return-in-last-nop", "ReturnInLastNop", "C6000_RETURN_IN_LAST_NOP_OK", None, analysis=True),
+    case("guarded-switch", "GuardedSwitch", "C6000_GUARDED_SWITCH_OK", None, analysis=True),
+    case("empty-table-walk", "EmptyTableWalk", "C6000_EMPTY_TABLE_WALK_OK", None, analysis=True),
+    case("shared-landing-fallthrough", "SharedLandingFallthrough", "C6000_SHARED_LANDING_FALLTHROUGH_OK", None, analysis=True),
+    case("unreached-call-landing", "UnreachedCallLanding", "C6000_UNREACHED_CALL_LANDING_OK", None, analysis=True),
+    case("unreached-call-target", "UnreachedCallLanding", "C6000_UNREACHED_CALL_TARGET_OK", None, ["target"], analysis=True),
+    case("return-landing", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, analysis=True),
+    case("return-landing-body", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["body"], analysis=True),
+    case("return-landing-switch", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["switch"], analysis=True),
+    case("return-landing-owned", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["owned"], analysis=True),
+    case("return-landing-narrow", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["narrow"], analysis=True),
     ("jump-table", [], [("JumpTable", [], "C6000_JUMP_TABLE_OK"),
                         ("SwitchOwnership", [], "C6000_SWITCH_OWNERSHIP_OK")], True),
     case("constant-branch-target", "ConstantBranchTarget", "C6000_CONSTANT_BRANCH_TARGET_OK",
@@ -172,6 +194,8 @@ CORE = [
     case("data-page-borrow", "DataPage", "C6000_DATA_PAGE_OK", None, ["one"], analysis=True),
     case("data-page-borrow-call", "DataPage", "C6000_DATA_PAGE_OK", None, ["none"], analysis=True),
     case("data-page-blocks", "DataPage", "C6000_DATA_PAGE_OK", None, ["blocks"], analysis=True),
+    case("switch-cases-past-function", "SwitchCasesPastFunction", "C6000_SWITCH_CASES_PAST_FUNCTION_OK", None, analysis=True),
+    case("tail-jump-stub", "TailJumpStub", "C6000_TAIL_JUMP_STUB_OK", None, analysis=True),
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact", "elf-code-pointer", "elf-code-pointer-callp"}
@@ -402,10 +426,14 @@ def main():
                 elif fixture == "switch-case-past-end":
                     # Known-bad analysis never ends: let Ghidra stop it, and fail below.
                     command += ["-preScript", "C6000SetEntry.java", "1040", "-analysisTimeoutPerFile", "120"]
+                elif fixture == "complementary-returns":
+                    command += ["-preScript", "C6000ComplementaryReturnsTest.java", "prepare"]
                 elif fixture == "saved-pairs":
                     command += ["-preScript", "C6000SavedPairsTest.java", "prepare"]
                 elif fixture == "abi-stack-ilc":
                     command += ["-preScript", "C6000AbiStackIlcTest.java", "prepare"]
+                elif fixture in ("return-landing", "return-landing-body", "return-landing-switch", "return-landing-owned", "return-landing-narrow"):
+                    command += ["-preScript", "C6000ReturnLandingTest.java", "prepare", *([fixture.split("-")[-1]] if fixture != "return-landing" else [])]
                 elif fixture == "tail-call-slots":
                     command += ["-preScript", "C6000TailCallSlotsTest.java", "prepare"]
                 elif fixture == "packet-window-fallthrough":
@@ -424,6 +452,38 @@ def main():
                     command += ["-preScript", "C6000LostFallthroughTest.java", "prepare", directory / "cases.json"]
                 elif fixture == "absorbed-callee":
                     command += ["-preScript", "C6000AbsorbedCalleeTest.java", "prepare", directory / "cases.json"]
+                elif fixture == "switch-cases-past-function":
+                    command += ["-preScript", "C6000SwitchCasesPastFunctionTest.java", "prepare"]
+                elif fixture == "tail-jump-stub":
+                    command += ["-preScript", "C6000TailJumpStubTest.java", "prepare"]
+                elif fixture == "return-window-entry":
+                    command += ["-preScript", "C6000ReturnWindowEntryTest.java", "prepare"]
+                elif fixture == "latched-routine":
+                    command += ["-preScript", "C6000LatchedRoutineTest.java", "prepare"]
+                elif fixture == "latch-pc-input":
+                    command += ["-preScript", "C6000LatchPcInputTest.java", "prepare"]
+                elif fixture == "latched-call-loop":
+                    command += ["-preScript", "C6000LatchedCallLoopTest.java", "prepare"]
+                elif fixture == "shared-landing-kinds":
+                    command += ["-preScript", "C6000SharedLandingKindsTest.java", "prepare"]
+                elif fixture == "nest-window-sure":
+                    command += ["-preScript", "C6000NestWindowSureTest.java", "prepare"]
+                elif fixture == "native-nested-window":
+                    command += ["-preScript", "C6000NativeNestedWindowTest.java", "prepare"]
+                elif fixture == "register-call-flow":
+                    command += ["-preScript", "C6000RegisterCallFlowTest.java", "prepare"]
+                elif fixture == "return-in-last-nop":
+                    command += ["-preScript", "C6000ReturnInLastNopTest.java", "prepare"]
+                elif fixture == "guarded-switch":
+                    command += ["-preScript", "C6000GuardedSwitchTest.java", "prepare"]
+                elif fixture == "empty-table-walk":
+                    command += ["-preScript", "C6000EmptyTableWalkTest.java", "prepare"]
+                elif fixture == "shared-landing-fallthrough":
+                    command += ["-preScript", "C6000SharedLandingFallthroughTest.java", "prepare"]
+                elif fixture in ("unreached-call-landing", "unreached-call-target"):
+                    command += ["-preScript", "C6000UnreachedCallLandingTest.java", "prepare"]
+                elif fixture in ("return-window-switch", "return-window-hole"):
+                    command += ["-preScript", "C6000ReturnWindowSwitchTest.java", "prepare", *(["hole"] if fixture == "return-window-hole" else [])]
                 elif fixture not in ELF:
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
                 for script, script_args, _ in scripts:
