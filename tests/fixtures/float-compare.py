@@ -50,7 +50,7 @@ def opcode(mnemonic, side, dp):
     decode = Path(__file__).resolve().parents[2] / "data/languages/c6000_decode.sinc"
     suffix = "DP" if dp else "SP"
     line = next(line for line in decode.read_text().splitlines()
-                if line.startswith(f":{mnemonic}{suffix}.S{side} "))
+                if line.startswith(f':"{mnemonic}{suffix}.S{side}" '))
     fixed = {int(bit): int(value) for bit, value in re.findall(r"\bi(\d+)=(\d)\b", line)}
     word = sum(value << bit for bit, value in fixed.items())
     return word | ((0 if dp else 1) << 13) | (2 << 18) | (4 << 23)

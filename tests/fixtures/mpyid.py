@@ -16,7 +16,7 @@ CASES = [
 
 def opcode(side, immediate):
     decode = Path(__file__).resolve().parents[2] / "data/languages/c6000_decode.sinc"
-    prefix = f":MPYID.M{side} " + ("SCst5," if immediate else "Src1,")
+    prefix = f':"MPYID.M{side}" ' + ("SCst5," if immediate else "Src1,")
     line = next(line for line in decode.read_text().splitlines()
                 if line.startswith(prefix))
     fixed = {int(bit): int(value) for bit, value in

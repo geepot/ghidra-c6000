@@ -22,7 +22,7 @@ def signed16(value):
 
 def opcode(side, cross):
     decode = Path(__file__).resolve().parents[2] / "data/languages/c6000_decode.sinc"
-    prefix = f":MPY2.M{side} "
+    prefix = f':"MPY2.M{side}" '
     line = next(line for line in decode.read_text().splitlines()
                 if line.startswith(prefix) and "DstPair" in line)
     fixed = {int(bit): int(value) for bit, value in
