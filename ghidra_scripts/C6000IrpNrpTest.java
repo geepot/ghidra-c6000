@@ -30,6 +30,10 @@ public class C6000IrpNrpTest extends GhidraScript {
 				if (insn == null || !insn.toString().endsWith(" " + f[1])) {
 					throw new AssertionError(f[0] + ": decoded as " + insn);
 				}
+				// It leaves a handler for the code it interrupted: a return, not a jump through a table.
+				boolean returns = false;
+				for (var op : insn.getPcode()) returns |= op.getOpcode() == ghidra.program.model.pcode.PcodeOp.RETURN;
+				if (!returns) throw new AssertionError(f[0] + ": " + insn + " does not return in its p-code");
 				EmulatorHelper emulator = new EmulatorHelper(currentProgram);
 				try {
 					emulator.writeRegister("IRP", IRP);

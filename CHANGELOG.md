@@ -259,6 +259,10 @@
 
 ### Fixed
 
+* `B IRP` and `B NRP` are returns. They leave an interrupt or exception handler for the code it
+  interrupted (SPRUFE8B 3.12), and were lifted as computed jumps: the decompiler looked for a
+  jump table behind each and reported that it found none.
+
 * An instruction that a latched jump through a register and a latched call or return both land
   behind decompiles. The decompiler rejects a relative branch over a call or a return to the
   end of an instruction's p-code where an indirect jump comes earlier in it ("Bad relative
