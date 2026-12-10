@@ -2657,76 +2657,50 @@ macro c6000_sem_int_to_sp(a, d, side, unsignedMode) { c6000_sem_int_to_sp_exact(
 # SEM: SPINT
 # SEM: SPTRUNC
 macro c6000_sem_sp_to_int_exact(a, d, side, forceTrunc) {
+  # No branches: the variant is a constant of the opcode and, under the ABI, so is the rounding
+  # mode (SPRAB89B 8.1), and a branch on either leaves the decompiler unreachable blocks to report.
+  # Every case's result is computed and the one that applies is selected.
   local sideShift:4 = side;
   local forced:4 = forceTrunc;
   local raw:4 = a;
   local sign:4 = raw >> 31;
   local exponent:4 = (raw >> 23) & 0xff;
   local fraction:4 = raw & 0x7fffff;
-  local flags:4 = 0;
-  local roundMode:4 = (FADCR >> (9 + sideShift)) & 3;
-  if (forced == 0) goto <modeReady>;
-  roundMode = 1;
-  <modeReady>
-
-  if (exponent == 255) goto <special>;
-  if (exponent != 0) goto <normal>;
-  if (fraction != 0) goto <denormal>;
-  <normal>
-  if (exponent > 158) goto <overflow>;
-  if (exponent != 158) goto <rounding>;
-  if (sign == 0) goto <overflow>;
-  if (fraction != 0) goto <overflow>;
-  <rounding>
-
-  local rounded:4 = a;
-  if (roundMode == 0) goto <nearest>;
-  if (roundMode == 1) goto <zero>;
-  if (roundMode == 2) goto <up>;
-  rounded = floor(a);
-  goto <convert>;
-  <nearest>
+  local roundMode:4 = ((FADCR >> (9 + sideShift)) & 3) * zext(forced == 0) + zext(forced != 0);
+  local special:1 = exponent == 255;
+  local nanIn:1 = special && (fraction != 0);
+  local infIn:1 = special && (fraction == 0);
+  local denIn:1 = (exponent == 0) && (fraction != 0);
+  local overflow:1 = (!special) && (!denIn) && ((exponent > 158) ||
+    ((exponent == 158) && !((sign == 1) && (fraction == 0))));
+  local inRange:1 = !(special || denIn || overflow);
   # RMODE=0 is ties-to-even.  FLOAT_ROUND's tie direction differs between the
   # decompiler (away from zero) and the Java emulator (up), so settle it here.
   local truncatedInt:4 = trunc(a);
   local truncatedFloat:4 = int2float(truncatedInt);
-  rounded = truncatedFloat;
   local absDelta:4 = abs(a f- truncatedFloat);
   local half:4 = 0x3f000000;
-  if (absDelta f< half) goto <convert>;
-  if (absDelta f> half) goto <away>;
-  if ((truncatedInt & 1) == 0) goto <convert>;
-  <away>
+  local away:1 = (absDelta f> half) || ((absDelta f== half) && ((truncatedInt & 1) != 0));
   local unit:4 = 0x3f800000;
-  if (a f< 0) goto <awayDown>;
-  rounded = truncatedFloat f+ unit;
-  goto <convert>;
-  <awayDown> rounded = truncatedFloat f- unit;
-  goto <convert>;
-  <zero> goto <convert>;
-  <up> rounded = ceil(a);
-  <convert> d = trunc(rounded);
-  local back:4 = int2float(d);
-  if (back f== a) goto <done>;
-  flags = 0x80;
-  goto <done>;
-
-  <special>
-  if (fraction == 0) goto <overflow>;
-  flags = 0x12; # NAN2 | INVAL
-  goto <saturate>;
-  <overflow> flags = 0xc0; # INEX | OVER
-  <saturate>
-  if (sign == 0) goto <positive>;
-  d = 0x80000000;
-  goto <done>;
-  <positive> d = 0x7fffffff;
-  goto <done>;
-
-  <denormal>
-  d = 0;
-  flags = 0x88; # INEX | DEN2
-  <done>
+  local step:4 = unit | (zext(a f< 0) << 31);
+  local awayValue:4 = truncatedFloat f+ step;
+  local awayMask:4 = 0 - zext(away);
+  local nearest:4 = (awayValue & awayMask) | (truncatedFloat & ~awayMask);
+  local up:4 = ceil(a);
+  local down:4 = floor(a);
+  local m0:4 = 0 - zext(roundMode == 0);
+  local m1:4 = 0 - zext(roundMode == 1);
+  local m2:4 = 0 - zext(roundMode == 2);
+  local m3:4 = 0 - zext(roundMode == 3);
+  local rounded:4 = (nearest & m0) | (raw & m1) | (up & m2) | (down & m3);
+  local converted:4 = trunc(rounded);
+  local back:4 = int2float(converted);
+  local inexact:1 = inRange && (back f!= a);
+  local saturated:4 = 0x7fffffff + sign;
+  local rangeMask:4 = 0 - zext(inRange);
+  local satMask:4 = 0 - zext(special || overflow);
+  d = (converted & rangeMask) | (saturated & satMask);
+  local flags:4 = (zext(nanIn) * 0x12) | (zext(infIn || overflow) * 0xc0) | (zext(denIn) * 0x88) | (zext(inexact) * 0x80);
   FADCR = FADCR | (flags << sideShift);
 }
 @if FP_MODEL == "analysis"
@@ -2767,6 +2741,9 @@ macro c6000_sem_sp_to_int(a, d, side, forceTrunc) { c6000_sem_sp_to_int_exact(a,
 # SEM: DPINT
 # SEM: DPTRUNC
 macro c6000_sem_dp_to_int_exact(a, d, side, forceTrunc) {
+  # No branches: the variant is a constant of the opcode and, under the ABI, so is the rounding
+  # mode (SPRAB89B 8.1), and a branch on either leaves the decompiler unreachable blocks to report.
+  # Every case's result is computed and the one that applies is selected.
   local sideShift:4 = side;
   local forced:4 = forceTrunc;
   local raw:8 = a;
@@ -2774,71 +2751,42 @@ macro c6000_sem_dp_to_int_exact(a, d, side, forceTrunc) {
   local sign:4 = signWide:4;
   local exponent:8 = (raw >> 52) & 0x7ff;
   local fraction:8 = raw & 0xfffffffffffff;
-  local flags:4 = 0;
-  local roundMode:4 = (FADCR >> (9 + sideShift)) & 3;
-  if (forced == 0) goto <modeReady>;
-  roundMode = 1;
-  <modeReady>
-
-  if (exponent == 2047) goto <special>;
-  if (exponent != 0) goto <normal>;
-  if (fraction != 0) goto <denormal>;
-  <normal>
-  if (exponent > 1054) goto <overflow>;
-  if (exponent != 1054) goto <positiveLimit>;
-  if (sign == 0) goto <overflow>;
-  if (fraction != 0) goto <overflow>;
-  # DPINT/DPTRUNC note 2: src2 above 2^31 - 1 overflows, before any rounding.
-  <positiveLimit>
-  local intMax:8 = 0x41dfffffffc00000;
-  if (a f> intMax) goto <overflow>;
-
-  local rounded:8 = a;
-  if (roundMode == 0) goto <nearest>;
-  if (roundMode == 1) goto <zero>;
-  if (roundMode == 2) goto <up>;
-  rounded = floor(a);
-  goto <convert>;
-  <nearest>
+  local roundMode:4 = ((FADCR >> (9 + sideShift)) & 3) * zext(forced == 0) + zext(forced != 0);
+  local special:1 = exponent == 2047;
+  local nanIn:1 = special && (fraction != 0);
+  local infIn:1 = special && (fraction == 0);
+  local denIn:1 = (exponent == 0) && (fraction != 0);
+  local overflow:1 = (!special) && (!denIn) && ((exponent > 1054) ||
+    ((exponent == 1054) && !((sign == 1) && (fraction == 0))) ||
+    (a f> 0x41dfffffffc00000:8));
+  local inRange:1 = !(special || denIn || overflow);
+  # RMODE=0 is ties-to-even.  FLOAT_ROUND's tie direction differs between the
+  # decompiler (away from zero) and the Java emulator (up), so settle it here.
   local truncatedInt:4 = trunc(a);
   local truncatedFloat:8 = int2float(truncatedInt);
-  rounded = truncatedFloat;
   local absDelta:8 = abs(a f- truncatedFloat);
   local half:8 = 0x3fe0000000000000;
-  if (absDelta f< half) goto <convert>;
-  if (absDelta f> half) goto <away>;
-  if ((truncatedInt & 1) == 0) goto <convert>;
-  <away>
+  local away:1 = (absDelta f> half) || ((absDelta f== half) && ((truncatedInt & 1) != 0));
   local unit:8 = 0x3ff0000000000000;
-  if (a f< 0) goto <awayDown>;
-  rounded = truncatedFloat f+ unit;
-  goto <convert>;
-  <awayDown> rounded = truncatedFloat f- unit;
-  goto <convert>;
-  <zero> goto <convert>;
-  <up> rounded = ceil(a);
-  <convert> d = trunc(rounded);
-  local back:8 = int2float(d);
-  if (back f== a) goto <done>;
-  flags = 0x80;
-  goto <done>;
-
-  <special>
-  if (fraction == 0) goto <overflow>;
-  flags = 0x12; # NAN2 | INVAL
-  goto <saturate>;
-  <overflow> flags = 0xc0; # INEX | OVER
-  <saturate>
-  if (sign == 0) goto <positive>;
-  d = 0x80000000;
-  goto <done>;
-  <positive> d = 0x7fffffff;
-  goto <done>;
-
-  <denormal>
-  d = 0;
-  flags = 0x88; # INEX | DEN2
-  <done>
+  local step:8 = unit | (zext(a f< 0) << 63);
+  local awayValue:8 = truncatedFloat f+ step;
+  local awayMask:8 = 0 - zext(away);
+  local nearest:8 = (awayValue & awayMask) | (truncatedFloat & ~awayMask);
+  local up:8 = ceil(a);
+  local down:8 = floor(a);
+  local m0:8 = 0 - zext(roundMode == 0);
+  local m1:8 = 0 - zext(roundMode == 1);
+  local m2:8 = 0 - zext(roundMode == 2);
+  local m3:8 = 0 - zext(roundMode == 3);
+  local rounded:8 = (nearest & m0) | (raw & m1) | (up & m2) | (down & m3);
+  local converted:4 = trunc(rounded);
+  local back:8 = int2float(converted);
+  local inexact:1 = inRange && (back f!= a);
+  local saturated:4 = 0x7fffffff + sign;
+  local rangeMask:4 = 0 - zext(inRange);
+  local satMask:4 = 0 - zext(special || overflow);
+  d = (converted & rangeMask) | (saturated & satMask);
+  local flags:4 = (zext(nanIn) * 0x12) | (zext(infIn || overflow) * 0xc0) | (zext(denIn) * 0x88) | (zext(inexact) * 0x80);
   FADCR = FADCR | (flags << sideShift);
 }
 @if FP_MODEL == "analysis"

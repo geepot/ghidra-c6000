@@ -14,7 +14,9 @@
 * `CLR`, `LMBD` and the bit-exact single- and double-precision compares (`CMPEQSP`, `CMPGTSP`,
   `CMPLTSP` and the `DP` forms) have no p-code branches, as `SET` and the plain compares already
   had none. A branch on a constant of the opcode left the decompiler an unreachable block to
-  report at every use. Semantics are unchanged.
+  report at every use. Semantics are unchanged. The bit-exact conversions to integer (`SPINT`,
+  `SPTRUNC`, `DPINT`, `DPTRUNC`) have none either: every case's result is computed and the one
+  that applies is selected.
 
 * `C6000 Data Page` still gives B14 its value where a function borrows B14 as a spare register:
   one that stores B14 to memory, writes it, loads it back and calls nothing returns the page,
