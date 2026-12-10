@@ -24,6 +24,7 @@ import ghidra.app.services.AbstractAnalyzer;
 import ghidra.app.services.AnalysisPriority;
 import ghidra.app.services.AnalyzerType;
 import ghidra.app.util.importer.MessageLog;
+import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressRange;
 import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.address.AddressSetView;
@@ -52,9 +53,14 @@ import ghidra.util.task.TaskMonitor;
  * <ul>
  * <li>a load from a constant address whose word is that value and that no instruction stores to
  * (an interrupt dispatcher's copy of DP), or
- * <li>a load from the stack after a store of B14 to the stack in the same code (its restore).
+ * <li>a load from the stack after a store of B14 to the stack in the same code (its restore), or
+ * <li>any write in a function that stores B14 to memory, loads it back and calls nothing: it
+ * borrows B14 as a spare register and returns the page, and no function is entered meanwhile.
  * </ul>
- * Anything else, a register move included, and nothing is given. A store through a computed
+ * Anything else, a register move included, and nothing is given. Where the loads give several
+ * values (several images in one program, each with its own page), each block of memory is taken
+ * by itself, if the same holds of it and code enters it from outside only at a function that
+ * loads B14 itself. A store through a computed
  * pointer to that word is not seen.
  */
 public final class C6000DataPageAnalyzer extends AbstractAnalyzer {
@@ -75,14 +81,18 @@ public final class C6000DataPageAnalyzer extends AbstractAnalyzer {
 		return C6000PacketContext.isC6000(program) && program.getRegister("B14") != null;
 	}
 
-	@Override
-	public boolean added(Program program, AddressSetView set, TaskMonitor monitor, MessageLog log)
-			throws CancelledException {
+	/** What one stretch of code says of B14: the one value it loads with its loads, or why none. */
+	private static final String SEVERAL = " different values";
+
+	private record Page(Long value, List<Instruction> loads, Instruction at, String why) {}
+
+	private Page page(Program program, AddressSetView scope, TaskMonitor monitor) throws CancelledException {
 		Register b14 = program.getRegister("B14");
 		TreeSet<Long> values = new TreeSet<>();
 		List<Instruction> loads = new ArrayList<>();
 		List<Instruction> copies = new ArrayList<>();
-		for (Instruction insn : program.getListing().getInstructions(true)) {
+		List<Instruction> spare = new ArrayList<>();
+		for (Instruction insn : program.getListing().getInstructions(scope, true)) {
 			monitor.checkCancelled();
 			if (!C6000LowHalfReferenceAnalyzer.writes(insn, b14)) continue;
 			String op = C6000LowHalfReferenceAnalyzer.op(insn);
@@ -95,26 +105,93 @@ public final class C6000DataPageAnalyzer extends AbstractAnalyzer {
 				catch (MemoryAccessException | IllegalArgumentException e) {
 					value = null;
 				}
-				if (value == null) return giveUp(log, insn, "B14 is loaded with a value that is not a constant");
+				if (value == null) return new Page(null, loads, insn, "B14 is loaded with a value that is not a constant");
 				values.add(value);
 				loads.add(insn);
 			}
 			// the MVKH that completes a load; a load from memory is checked once the value is known
 			else if (op.equals("LDW") && !predicated) copies.add(insn);
-			else if (!op.equals("MVKH")) return giveUp(log, insn, "B14 is written by " + op);
+			// Any other write: B14 used as a spare register, which a function may do if it puts
+			// the page pointer back (SPRAB89 3.2: the callee preserves it). Checked below.
+			else if (!op.equals("MVKH")) spare.add(insn);
 		}
-		if (values.size() > 1) return giveUp(log, loads.get(0), "B14 is loaded with " + values.size() + " different values");
-		if (values.isEmpty()) return true;
+		// A function that keeps B14 on the stack, writes it, loads it back and calls nothing: no
+		// other function is entered while B14 holds something else, and it returns the page.
+		java.util.Map<Function, Boolean> borrowers = new java.util.HashMap<>();
+		for (Instruction insn : spare) {
+			monitor.checkCancelled();
+			Function function = program.getFunctionManager().getFunctionContaining(insn.getAddress());
+			if (function == null || !borrowers.computeIfAbsent(function, f -> borrows(program, f, b14)))
+				return new Page(null, loads, insn, "B14 is written by " + C6000LowHalfReferenceAnalyzer.op(insn));
+		}
+		copies.removeIf(copy -> Boolean.TRUE.equals(borrowers.get(program.getFunctionManager().getFunctionContaining(copy.getAddress()))));
+		if (values.size() > 1) return new Page(null, loads, loads.get(0), "B14 is loaded with " + values.size() + SEVERAL);
+		if (values.isEmpty()) return new Page(null, loads, null, null);
 		long value = values.first();
 		for (Instruction copy : copies) {
 			monitor.checkCancelled();
 			if (!restoresSaved(program, copy, b14) && !copiesValue(program, copy, value))
-				return giveUp(log, copy, "B14 is loaded from memory that may not hold 0x" + Long.toHexString(value));
+				return new Page(null, loads, copy, "B14 is loaded from memory that may not hold 0x" + Long.toHexString(value));
 		}
+		return new Page(value, loads, null, null);
+	}
+
+	@Override
+	public boolean added(Program program, AddressSetView set, TaskMonitor monitor, MessageLog log)
+			throws CancelledException {
 		AddressSet code = new AddressSet();
 		for (MemoryBlock block : program.getMemory().getBlocks())
 			if (block.isInitialized() && block.isExecute()) code.add(block.getStart(), block.getEnd());
-		for (Instruction load : loads) {
+		Page whole = page(program, code, monitor);
+		if (whole.value() != null) return give(program, code, whole, log);
+		if (whole.why() == null) return true;
+		if (!whole.why().endsWith(SEVERAL)) return giveUp(log, whole.at(), whole.why());
+		// Several values are several images, each with a data page of its own: each block of
+		// memory by itself, with the value its own code loads, where the same holds of it and code
+		// comes into it from outside only at a function that loads B14 itself. A call from another
+		// image into the middle of this one would bring that image's page, and a block that loads
+		// none is given none. (One value in a program of several blocks is one page for all of
+		// it: a boot stage loads it and runs the rest.)
+		for (MemoryBlock block : program.getMemory().getBlocks()) {
+			monitor.checkCancelled();
+			if (!block.isInitialized() || !block.isExecute()) continue;
+			AddressSet own = new AddressSet(block.getStart(), block.getEnd());
+			Page page = page(program, own, monitor);
+			if (page.value() == null) {
+				if (page.why() != null) giveUp(log, page.at(), page.why());
+				continue;
+			}
+			java.util.Set<Function> loaders = new java.util.HashSet<>();
+			for (Instruction load : page.loads()) {
+				Function loader = program.getFunctionManager().getFunctionContaining(load.getAddress());
+				if (loader != null) loaders.add(loader);
+			}
+			Instruction foreign = null;
+			var targets = program.getReferenceManager().getReferenceDestinationIterator(own, true);
+			while (targets.hasNext() && foreign == null) {
+				monitor.checkCancelled();
+				Address to = targets.next();
+				for (var ref : program.getReferenceManager().getReferencesTo(to)) {
+					if (!ref.getReferenceType().isFlow() || own.contains(ref.getFromAddress())) continue;
+					Function entered = program.getFunctionManager().getFunctionAt(to);
+					if (entered == null || !loaders.contains(entered)) foreign = program.getListing().getInstructionContaining(ref.getFromAddress());
+				}
+			}
+			if (foreign != null) {
+				giveUp(log, foreign, "code outside " + block.getName() + " comes into it past the function that loads its B14");
+				continue;
+			}
+			give(program, own, page, log);
+		}
+		return true;
+	}
+
+	/** Sets the page's value over {@code where}, but for the functions that load it. */
+	private boolean give(Program program, AddressSet where, Page page, MessageLog log) {
+		Register b14 = program.getRegister("B14");
+		long value = page.value();
+		AddressSet code = new AddressSet(where);
+		for (Instruction load : page.loads()) {
 			Function loader = program.getFunctionManager().getFunctionContaining(load.getAddress());
 			if (loader != null) code.delete(loader.getBody());
 			program.getBookmarkManager().setBookmark(load.getAddress(), BookmarkType.ANALYSIS, CATEGORY,
@@ -154,6 +231,21 @@ public final class C6000DataPageAnalyzer extends AbstractAnalyzer {
 			if ((op.equals("STW") || op.equals("STDW")) && sp.equals(base(at)) && reads(at, b14)) return true;
 		}
 		return false;
+	}
+
+	/** The function stores B14 to memory, loads it back, and has no call: it borrows B14 and returns it. */
+	private static boolean borrows(Program program, Function function, Register b14) {
+		boolean saved = false, restored = false;
+		for (Instruction insn : program.getListing().getInstructions(function.getBody(), true)) {
+			if (insn.getFlowType().isCall()) return false;
+			for (var ref : insn.getReferencesFrom()) if (ref.getReferenceType().isCall()) return false;
+			String op = C6000LowHalfReferenceAnalyzer.op(insn);
+			boolean predicated = insn.getMnemonicString().contains("[");
+			if ((op.equals("STW") || op.equals("STDW")) && !predicated && reads(insn, b14)) saved = true;
+			// (after the store, in address order: the function's own copy is what it loads back)
+			if ((op.equals("LDW") || op.equals("LDDW")) && !predicated && saved && C6000LowHalfReferenceAnalyzer.writes(insn, b14)) restored = true;
+		}
+		return saved && restored;
 	}
 
 	/** A load from a constant address that holds value and that no instruction stores to. */

@@ -36,13 +36,15 @@ H = [0x0488D028, 0x0000A000, 0x04800068, 0x073C54F6, 0x07240266, 0x00006000, 0x0
      0x000C0362, 0x00008000]
 
 
-def main(boot=BOOT, copy=0x1180):
+def main(boot=BOOT, copy=0x1180, h=H, extra=None):
     if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != "be"):
         raise SystemExit(__doc__)
     words = [0] * 0x80
     words[:len(boot)] = boot
     words[8:8 + len(F)] = F
-    words[16:16 + len(H)] = H
+    words[16:16 + len(h)] = h
+    for address, word in (extra or {}).items():
+        words[(address - 0x1000) // 4] = word
     words[0x18c // 4] = 0x12345678
     words[0x1a0 // 4] = copy
     endian = ">" if len(sys.argv) == 3 else "<"

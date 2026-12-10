@@ -11,7 +11,14 @@ import ghidra.app.script.GhidraScript;
 public class C6000DataPageTest extends GhidraScript {
 	@Override
 	protected void run() throws Exception {
-		boolean one = getScriptArgs()[0].equals("one");
+		if (getScriptArgs()[0].equals("prepare")) {
+			// data-page-blocks.py: two images, each in a block of its own
+			currentProgram.getMemory().split(currentProgram.getMemory().getBlock(toAddr(0x1000L)), toAddr(0x1100L));
+			currentProgram.getSymbolTable().addExternalEntryPoint(toAddr(0x1000L));
+			return;
+		}
+		boolean blocks = getScriptArgs()[0].equals("blocks");
+		boolean one = getScriptArgs()[0].equals("one") || blocks;
 		var b14 = currentProgram.getRegister("B14");
 		var context = currentProgram.getProgramContext();
 		var atF = context.getValue(b14, toAddr(0x1020L), false);
@@ -27,7 +34,20 @@ public class C6000DataPageTest extends GhidraScript {
 		finally {
 			decompiler.dispose();
 		}
-		if (one) {
+		if (blocks) {
+			var atG = context.getValue(b14, toAddr(0x1120L), false);
+			if (atF == null || atF.longValue() != 0x1180L) throw new AssertionError("B14 at f: " + atF);
+			if (atG == null || atG.longValue() != 0x11c0L) throw new AssertionError("B14 at g, in the second block: " + atG);
+			if (context.getValue(b14, toAddr(0x1100L), false) != null) throw new AssertionError("B14 at boot2, which loads it");
+			var g = getFunctionAt(toAddr(0x1120L));
+			DecompInterface second = new DecompInterface();
+			second.openProgram(currentProgram);
+			String cg = second.decompileFunction(g, 60, monitor).getDecompiledFunction().getC();
+			second.dispose();
+			if (cg.contains("unaff_B14") || !cg.contains("11cc")) throw new AssertionError("g:\n" + cg);
+			if (c.contains("unaff_B14") || !c.contains("118c")) throw new AssertionError("f:\n" + c);
+		}
+		else if (one) {
 			var atH = context.getValue(b14, toAddr(0x1040L), false);
 			if (atH == null || atH.longValue() != 0x1180L) throw new AssertionError("B14 at h: " + atH);
 			if (atF == null || atF.longValue() != 0x1180L) throw new AssertionError("B14 at f: " + atF);

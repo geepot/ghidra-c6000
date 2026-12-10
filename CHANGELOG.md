@@ -4,6 +4,15 @@
 
 ### Changed
 
+* `C6000 Data Page` still gives B14 its value where a function borrows B14 as a spare register:
+  one that stores B14 to memory, writes it, loads it back and calls nothing returns the page,
+  and no function is entered meanwhile (SPRAB89 3.2). Hand-written routines do this, and one
+  of them left every function of an image with `unaff_B14`. And where the loads of B14 give
+  several values, each block of memory is taken by itself (several images in one program, each
+  with its own page), if code enters it from outside only at a function that loads B14. One
+  value still means one page for the whole program. On one firmware image the functions that
+  show an unaffected register went from 254 of 779 to 81.
+
 * `tools/verify.py` fails a case whose headless log says the analysis timed out, and passes
   `-analysisTimeoutPerFile 120` for `switch-case-past-end`, so an analysis that does not end
   fails in about two minutes.
