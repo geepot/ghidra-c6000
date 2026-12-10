@@ -340,16 +340,16 @@ error, on both versions.
 
 The error, and its relative `Trying to build dynamic symbol on locked varnode`, come from the
 12.1.4 decompiler naming a variable by a hash of the operations around it, which fails where
-one address holds many alike. Two things give it such addresses:
+one address holds many alike. A delay window that is also jumped into gives it such an
+address: its instructions reach the decompiler twice, inside their branch and on their own,
+which is what the hardware does. There is no workaround on 12.1.4 short of 12.2.
 
-* **The bit-exact floating-point models** of the default languages, where one `MPYSP` or
-  `SUBSP` is a long run of operations. The `analysis` and `c67x-analysis` languages have short
-  ones, and decompile these functions on 12.1.4.
-* **A delay window that is also jumped into.** Its instructions reach the decompiler twice,
-  inside their branch and on their own, which is what the hardware does. There is no
-  workaround on 12.1.4 short of 12.2.
+The bit-exact floating-point models used to do the same, with one `MPYSP` or `SUBSP` a long run
+of operations that depended on an unknown rounding mode. With round to nearest known at every
+function entry (below) the decompiler folds most of that away, and those functions decompile on
+12.1.4 too.
 
-On one firmware image this is three functions of 781.
+On one firmware image this is one function of 781.
 
 ## Rounding mode: round to nearest is assumed at every function entry
 
