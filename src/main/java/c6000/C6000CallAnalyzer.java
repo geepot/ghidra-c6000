@@ -927,7 +927,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				sure.add(new Latch(latch.branch(), latch.slot(), latch.land(), latch.kind(), latch.target(), always));
 				if (always && (latch.kind() == 1 || latch.kind() == 3)) exits.add(at);
 			}
-			if (!entered(walked, first, latches, exits)) return new Lifting(first, last, sure);
+			if (!entered(walked, first, latches, exits)) return new Lifting(first, last, dropDead(returnsTogether(sure, stretch, latches, exits, uses, paths), first, uses));
 			// Something outside reaches code the plan runs. A latch is still set at its landing
 			// whenever that is reached, if no such way in lies between its branch and the landing
 			// on any run: whatever comes in elsewhere has passed the branch too, or never gets there.
@@ -956,7 +956,119 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					changed = true;
 				}
 			}
-			return new Lifting(first, last, sure);
+			return new Lifting(first, last, dropDead(returnsTogether(sure, stretch, latches, exits, uses, paths), first, uses));
+		}
+
+		/**
+		 * A return landing whose latch no run has set there lands nothing: its branch is not taken on any way
+		 * that reaches it (SPRUFE8B 3.6, the predicate is tested in E1; 3.4). Dropped, so the instruction
+		 * keeps its fall-through and the C has no dead return or jump there. Only where every run that
+		 * issues the branch is run here: nothing between the stretch's start and the branch is reached
+		 * from outside, and the landing was passed at least once.
+		 */
+		private List<Latch> dropDead(List<Latch> plan, Instruction first, Map<String, boolean[]> uses) {
+			List<Latch> out = new ArrayList<>();
+			for (Latch latch : plan) {
+				boolean[] use = uses.get(latch.land().getMinAddress() + "/" + latch.slot());
+				// Returns only. A call's landing sets what its return point reads (C6000_LANDED, c6000.sinc
+				// Land), so it stays. A jump's dead landing is kept too: dropping one (nested-window kprefar,
+				// a jump's address-order landing inside its own target) loses the return at the target's
+				// end, through link tracking not yet understood (open).
+				boolean jumpOrReturn = latch.kind() == 3;
+				boolean returnPoint = plan.stream().anyMatch(l -> l.kind() == 4 && l.land().getMinAddress().equals(latch.land().getMinAddress()));
+				boolean dead = jumpOrReturn && !returnPoint && use != null && !use[0] && use[1] && !latch.sure() && !enteredBefore(first, latch.branch(), plan);
+				if (!dead) out.add(latch);
+			}
+			return out.size() == plan.size() || out.isEmpty() ? plan : out;
+		}
+
+		/** Something outside the plan reaches an instruction after first, up to and including branch. */
+		private boolean enteredBefore(Instruction first, Instruction branch, List<Latch> plan) {
+			Set<Address> own = new HashSet<>();
+			for (Latch latch : plan) { own.add(latch.branch().getMinAddress()); own.add(latch.land().getMinAddress()); }
+			for (Instruction insn = next(first); insn != null && insn.getMinAddress().compareTo(branch.getMinAddress()) <= 0; insn = next(insn)) {
+				if (externalEntry(insn)) return true;
+				for (Reference ref : program.getReferenceManager().getReferencesTo(insn.getMinAddress()))
+					if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough() && !own.contains(ref.getFromAddress())) return true;
+			}
+			return false;
+		}
+
+		/**
+		 * Two or more returns latched to land behind one instruction, where every run that passes it has
+		 * at least one of them set, though none on every run: the hardware returns there on every path
+		 * (SPRUFE8B 3.4: a branch takes effect after its fifth delay slot, whichever issued it). Each is
+		 * marked sure, so the instruction has no fall-through; the first built returns. Unlike a single
+		 * latch's landing, this one may lie past the stretch: a run that reaches it there with nothing in
+		 * flight is recorded as none set (latched). Only where no way into their paths escapes the runs:
+		 * a jump in at or before the stretch's last transfer is run from there (liftPlan's entries), any
+		 * other must not exist.
+		 */
+		private List<Latch> returnsTogether(List<Latch> sure, List<Instruction> stretch, List<Latch> latches, Set<Address> exits,
+				Map<String, boolean[]> uses, Map<String, Set<Address>> paths) {
+			Map<Address, List<Integer>> byLand = new LinkedHashMap<>();
+			for (int i = 0; i < sure.size(); i++) if (sure.get(i).kind() == 3) byLand.computeIfAbsent(sure.get(i).land().getMinAddress(), k -> new ArrayList<>()).add(i);
+			Address lastTransfer = null;
+			for (Instruction insn : stretch) if (transfer(insn)) lastTransfer = insn.getMinAddress();
+			Set<Address> own = new HashSet<>();
+			for (Latch latch : latches) { own.add(latch.branch().getMinAddress()); own.add(latch.land().getMinAddress()); }
+			List<Latch> out = new ArrayList<>(sure);
+			for (var e : byLand.entrySet()) {
+				List<Integer> group = e.getValue();
+				if (group.size() < 2 || group.stream().anyMatch(i -> sure.get(i).sure())) continue;
+				boolean[] use = uses.get(e.getKey() + "/return");
+				if (use == null || !use[0] || use[1]) continue;
+				Address at = e.getKey();
+				boolean escapes = false;
+				for (int i : group) {
+					Set<Address> path = paths.get(at + "/" + sure.get(i).slot());
+					// A return issued past the stretch, on a way in no run takes (a label after its last
+					// transfer): unpredicated, so every run that issues it has its latch set; it lands in its
+					// own window, so a run falls onto the landing only through it. What is checked then is
+					// that nothing else comes into that window or onto the landing.
+					if (path == null) path = ownWindow(sure.get(i));
+					if (path == null) { escapes = true; break; }
+					for (Address a : path) {
+						if (lastTransfer != null && a.compareTo(lastTransfer) <= 0 && a.compareTo(stretch.get(0).getMinAddress()) >= 0) continue;
+						// The runs decode the hardware's instructions; the listing may lay another one over this
+						// address (a native delay slot). Then only its own ways in count, not falling in.
+						Instruction insn = listing.getInstructionAt(a);
+						if (insn != null ? externalEntry(insn) :
+							program.getSymbolTable().isExternalEntryPoint(a) || program.getFunctionManager().getFunctionAt(a) != null) { escapes = true; break; }
+						for (Reference ref : program.getReferenceManager().getReferencesTo(a))
+							if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough() && !own.contains(ref.getFromAddress())) escapes = true;
+						Instruction prior = insn == null ? null : listing.getInstructionBefore(a);
+						if (prior != null && !path.contains(prior.getMinAddress()) && !own.contains(prior.getMinAddress()) &&
+							(adjacent(prior, insn) || headerBetween(prior, insn)) && !exits.contains(prior.getMinAddress())) escapes = true;
+						if (escapes) break;
+					}
+					if (escapes) break;
+				}
+				if (escapes) continue;
+				for (int i : group) {
+					Latch latch = sure.get(i);
+					out.set(i, new Latch(latch.branch(), latch.slot(), latch.land(), latch.kind(), latch.target(), true));
+				}
+			}
+			return out;
+		}
+
+		/**
+		 * The addresses after an unpredicated latched branch up to its landing, when they follow it in
+		 * address order with no transfer among them: the run from the branch to where it lands. Null
+		 * otherwise.
+		 */
+		private Set<Address> ownWindow(Latch latch) {
+			if (predicate(latch.branch()) != null) return null;
+			Set<Address> window = new HashSet<>();
+			Instruction insn = latch.branch();
+			for (int n = 0; n <= MAX_WINDOW; n++) {
+				insn = next(insn);
+				if (insn == null || transfer(insn)) return null;
+				window.add(insn.getMinAddress());
+				if (insn.getMinAddress().equals(latch.land().getMinAddress())) return window;
+			}
+			return null;
 		}
 
 		/** Every landing at {@code at} is there for a branch of the plan that an earlier lifting latched, and the plan lands it there too: it replaces it (issue #139). */
@@ -1744,7 +1856,12 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				if (insn == null) return Run.unproven("the latched lifting runs into code that does not decode");
 				Address at = insn.getMinAddress();
 				boolean flying = java.util.Arrays.stream(set).anyMatch(java.util.Objects::nonNull);
-				if (!flying && !inside(at, region)) return new Run(trace, "continues at " + at, null);
+				if (!flying && !inside(at, region)) {
+					// Reached with no return set where returns land together: returnsTogether must see it.
+					if (landingUse != null && lifting != LISTED && landAt.getOrDefault(at, List.of()).stream().filter(land -> land.kind() == 3).count() > 1)
+						landingUse.computeIfAbsent(at + "/return", k -> new boolean[2])[1] = true;
+					return new Run(trace, "continues at " + at, null);
+				}
 				if (!seen.add(at)) {
 					if (flying) return Run.unproven("the latched lifting loops back to " + at + " with a branch still to land");
 					return new Run(trace, "issues " + at + " again", null);
@@ -1800,7 +1917,13 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				}
 				else if (!idle(insn) && runs(insn, region, facts)) trace.add(at.toString());
 				boolean called = false;
-				for (Landing land : lifting == LISTED ? landingsAt(at) : landAt.getOrDefault(at, List.of())) {
+				List<Landing> here = lifting == LISTED ? landingsAt(at) : landAt.getOrDefault(at, List.of());
+				// A return lands here if any return latched to land here is set.
+				Landing returning = null;
+				for (Landing land : here) if (land.kind() == 3 && set[land.slot()] != null && returning == null) returning = land;
+				if (landingUse != null && here.stream().filter(land -> land.kind() == 3).count() > 1)
+					landingUse.computeIfAbsent(at + "/return", k -> new boolean[2])[returning != null ? 0 : 1] = true;
+				for (Landing land : here) {
 					if (land.kind() == 4) {
 						// The call beside it, if taken, comes back at its return point, not here.
 						if (!called) continue;
@@ -1811,6 +1934,12 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					}
 					Instruction branch = set[land.slot()];
 					if (landingUse != null) landingUse.computeIfAbsent(at + "/" + land.slot(), k -> new boolean[2])[branch != null ? 0 : 1] = true;
+					// Returns that land together, one of them set on every path: the instruction returns,
+					// by whichever is (liftPlan, returnsTogether).
+					if (branch == null && land.sure() && land.kind() == 3 && returning != null) {
+						land = returning;
+						branch = set[land.slot()];
+					}
 					if (branch == null && land.sure()) return Run.unproven("the landing at " + at + " takes its latch as set, and it is not on this path");
 					if (branch == null) {
 						since[land.slot()] = null;
@@ -3914,6 +4043,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			if (!op.startsWith("BNOP")) return DELAY_CYCLES;
 			Scalar n = insn.getScalar(1);
 			return n == null ? -1 : Math.max(0, DELAY_CYCLES - (int) n.getValue());
+		}
+
+		/** The instructions issued in {@code jump}'s delay window, in issue order; null where it does not decode. */
+		List<Instruction> delayWindow(Instruction jump) {
+			return window(jump);
 		}
 
 		/** The address just past {@code jump}'s delay window. */
