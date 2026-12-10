@@ -170,6 +170,10 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 		for (Function function : bodies) {
 			monitor.checkCancelled();
 			CreateFunctionCmd.fixupFunctionBody(program, function, monitor);
+			// Ghidra's FollowFlow runs on through a fall-through into another routine's entry (a callback
+			// with no function yet, right behind a case's return window): narrow to the plugin's reach,
+			// which stops there. It only takes code out.
+			C6000NestedLiftAnalyzer.shrinkToReach(program, function, monitor);
 		}
 		repairDetachedOverrides(program, monitor, log);
 		return recovered;
