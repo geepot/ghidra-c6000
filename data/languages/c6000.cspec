@@ -31,6 +31,13 @@
   <context_data>
     <tracked_set space="ram">
       <set name="AMR" val="0"/>
+      <!-- EABI: "The rounding mode is round to nearest. Dynamic rounding precision modes are not
+           supported", and "No floating-point exceptions are supported" (SPRAB89B 8.1): the rounding
+           fields of FADCR and FMCR are zero where a function is entered, and no code reads the
+           status bits beside them. A program that sets another rounding mode is outside the ABI,
+           and its C will show round to nearest. -->
+      <set name="FADCR" val="0"/>
+      <set name="FMCR" val="0"/>
     </tracked_set>
   </context_data>
   <default_proto>
@@ -88,6 +95,9 @@
         <register name="ILC"/><register name="RILC"/>
         <!-- EABI: AMR is zero at call boundaries, so a call leaves it as it was (SPRAB89 3.2). -->
         <register name="AMR"/>
+        <!-- EABI: round to nearest throughout, no floating-point exceptions (SPRAB89B 8.1): a call
+             leaves the rounding fields as they were, and the status bits are read by no one. -->
+        <register name="FADCR"/><register name="FMCR"/>
         <!-- No branch is in flight across a call: every latch is clear (C6000NestedLiftAnalyzer). -->
         <register name="C6000_LATCH_T0"/>
         <register name="C6000_LATCH_T1"/>
@@ -156,6 +166,9 @@
         <register name="ILC"/><register name="RILC"/>
         <!-- EABI: AMR is zero at call boundaries, so a call leaves it as it was (SPRAB89 3.2). -->
         <register name="AMR"/>
+        <!-- EABI: round to nearest throughout, no floating-point exceptions (SPRAB89B 8.1): a call
+             leaves the rounding fields as they were, and the status bits are read by no one. -->
+        <register name="FADCR"/><register name="FMCR"/>
         <!-- No branch is in flight across a call: every latch is clear (C6000NestedLiftAnalyzer). -->
         <register name="C6000_LATCH_T0"/>
         <register name="C6000_LATCH_T1"/>

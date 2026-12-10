@@ -4,6 +4,13 @@
 
 ### Changed
 
+* The calling conventions give `FADCR` and `FMCR` the value zero where a function is entered and
+  list them as unchanged by a call: the EABI's floating-point behaviour is round to nearest,
+  with no dynamic rounding modes and no floating-point exceptions (SPRAB89B 8.1). Before, the
+  bit-exact models read the rounding mode from an unknown `in_FADCR` or `in_FMCR`, and every
+  floating-point function's C carried the other three modes. A program that sets another
+  rounding mode is outside the ABI; its C now shows round to nearest (see `docs/limitations.md`).
+
 * `CLR`, `LMBD` and the bit-exact single- and double-precision compares (`CMPEQSP`, `CMPGTSP`,
   `CMPLTSP` and the `DP` forms) have no p-code branches, as `SET` and the plain compares already
   had none. A branch on a constant of the opcode left the decompiler an unreachable block to

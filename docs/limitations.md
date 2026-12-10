@@ -350,3 +350,14 @@ one address holds many alike. Two things give it such addresses:
   workaround on 12.1.4 short of 12.2.
 
 On one firmware image this is three functions of 781.
+
+## Rounding mode: round to nearest is assumed at every function entry
+
+The calling conventions set `FADCR` and `FMCR` to zero where a function is entered, and list
+them as unchanged by a call. The EABI says so of behaviour, not of the registers by name: "The
+rounding mode is round to nearest. Dynamic rounding precision modes are not supported", and "No
+floating-point exceptions are supported" (SPRAB89B 8.1). Code that writes another rounding mode
+into `FADCR` or `FMCR` and then calls a function is outside the ABI, and the callee's C will show
+round to nearest all the same; inside the function that writes the register, the C follows the
+write. The status bits of both registers start at zero in the C for the same reason; compiled
+code does not read them (SPRU187U 7.3, Table 7-2).
