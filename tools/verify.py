@@ -32,6 +32,7 @@ CORE = [
          ["image", "input.bin", "0x1000", "0", "48"]),
     case("compact-header-collision", "CompactHeader", "C6000_COMPACT_HEADER_OK", None),
     case("landing-pairs", "LandingPairs", "C6000_LANDING_PAIRS_OK", None),
+    case("irp-nrp", "IrpNrp", "C6000_IRP_NRP_OK"),
     case("compact-operands", "CompactOperands", "C6000_COMPACT_OPERANDS_OK"),
     case("compact-predicated-mvk", "CompactPredicatedMvk", "C6000_COMPACT_PREDICATED_MVK_OK", "json"),
     case("compact-move-memory", "CompactMoveMemory", "C6000_COMPACT_MOVE_MEMORY_OK"),
