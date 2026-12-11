@@ -67,6 +67,7 @@ CORE = [
     case("batch-shared-target", "BatchSharedTarget", "C6000_BATCH_SHARED_TARGET_OK", None, analysis=True),
     case("delayed-call-timing", "DelayedCallTiming", "C6000_DELAYED_CALL_TIMING_OK", "json", ["check", "cases.json"], analysis=True),
     case("idle-call", "IdleCall", "C6000_IDLE_CALL_OK", None, analysis=True),
+    case("named-case-fold", "NamedCaseFold", "C6000_NAMED_CASE_FOLD_OK", None, analysis=True),
     case("entry-call", "EntryCall", "C6000_ENTRY_CALL_OK", None, analysis=True),
     case("interrupt-table", "InterruptTable", "C6000_INTERRUPT_TABLE_OK", None, analysis=True),
     case("auto-init", "AutoInit", "C6000_AUTO_INIT_OK", None, analysis=True),
@@ -420,6 +421,8 @@ def main():
                     command += ["-preScript", "C6000ConstantBranchTargetTest.java", "prepare", directory / "cases.tsv"]
                 elif fixture == "idle-call":
                     command += ["-preScript", "C6000IdleCallTest.java", "prepare"]
+                elif fixture == "named-case-fold":
+                    command += ["-preScript", "C6000NamedCaseFoldTest.java", "prepare"]
                 elif fixture == "wide-call-window":
                     command += ["-preScript", "C6000WideCallWindowTest.java", "prepare"]
                 elif fixture == "far-call-pair":
