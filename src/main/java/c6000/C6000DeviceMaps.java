@@ -22,7 +22,10 @@ final class C6000DeviceMaps {
 	static final int ALL = C6742 | C6746 | C6748 | C6747 | C6745;
 	static final String[] DEVICE_NAMES = { "C6742", "C6746", "C6748", "C6747", "C6745" };
 
-	/** Peripheral registers (volatile); memory; a memory's second address; an EMIFA async window. */
+	/**
+	 * Peripheral registers (volatile); memory; a memory's second address; an EMIFA chip-select window
+	 * (SDRAM at CS0, async at CS2..CS5), whose pin the board may give another function.
+	 */
 	enum Kind { REG, MEM, MIRROR, ASYNC }
 
 	/** A row: where, how large, its name, its kind, and the devices that have it at that size. */
@@ -45,6 +48,12 @@ final class C6000DeviceMaps {
 	 * keys that must be written to them. The RTC has kick registers of its own, elsewhere.
 	 */
 	static final long KICK0R = 0x01c14038L, KICK1R = 0x01c1403cL, KEY0 = 0x83e70b13L, KEY1 = 0x95a4f1e0L;
+
+	/**
+	 * EMIFA's SDRAM configuration register SDCR (SPRUH79C, SPRUH91D 18.4.3): a write starts the
+	 * SDRAM auto-initialisation (18.2.4.4, Table 18-7), so SDRAM is attached at CS0.
+	 */
+	static final long SDCR = 0x68000008L;
 
 	/** The EMIFA async configuration registers CE2CFG..CE5CFG (SPRUH79C, SPRUH91D 18.4.5). */
 	static long ceCfg(int cs) {
@@ -132,8 +141,8 @@ final class C6000DeviceMaps {
 		r.add(new Block(0x11800000L, 0x40000L, "L2RAM_GLOBAL", Kind.MIRROR, C6746 | C6748 | C6747 | C6745));
 		r.add(new Block(0x11e00000L, 0x8000L, "L1PRAM_GLOBAL", Kind.MIRROR, ALL));
 		r.add(new Block(0x11f00000L, 0x8000L, "L1DRAM_GLOBAL", Kind.MIRROR, ALL));
-		r.add(new Block(0x40000000L, 0x8000000L, "EMIFA_SDRAM", Kind.MEM, C6747));
-		r.add(new Block(0x40000000L, 0x20000000L, "EMIFA_SDRAM", Kind.MEM, C6742 | C6746 | C6748));
+		r.add(new Block(0x40000000L, 0x8000000L, "EMIFA_SDRAM", Kind.ASYNC, C6747));
+		r.add(new Block(0x40000000L, 0x20000000L, "EMIFA_SDRAM", Kind.ASYNC, C6742 | C6746 | C6748));
 		r.add(new Block(0x60000000L, 0x2000000L, "EMIFA_CS2", Kind.ASYNC, ALL));
 		r.add(new Block(0x62000000L, 0x2000000L, "EMIFA_CS3", Kind.ASYNC, ALL));
 		r.add(new Block(0x64000000L, 0x2000000L, "EMIFA_CS4", Kind.ASYNC, ALL));

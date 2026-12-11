@@ -169,11 +169,15 @@
   data sheet's memory map (SPRS587F, SPRS591F, SPRS590G, SPRS377F): its peripheral register
   blocks, volatile; its memories (L2 ROM read-only, L2 RAM, L1P, L1D, on-chip RAM, SDRAM or
   DDR2), not volatile, with L2 and L1 at their second address mapped onto the same memory; and
-  the EMIFA async windows CS2..CS5 each by its own option (Auto, Memory, Device, None). In Auto
-  a window is memory where the program's image lies in it, and a volatile block where the code
-  addresses it or its CEnCFG. Auto applies a device map on evidence of the family: the SYSCFG
-  unlock (the keys and SYSCFG0's KICK0R/KICK1R, SPRUH79C 10.5.5), or addresses in three
-  peripheral blocks, one of them SYSCFG, a PSC or a PLL controller. Each peripheral block the
+  the EMIFA windows, SDRAM at CS0 and async at CS2..CS5, each by its own option (Auto, Memory,
+  Device, None). In Auto a window is memory where the program's image lies in it; an async
+  window is a volatile block where the code addresses it or its CEnCFG, and SDRAM is memory where
+  the code addresses SDCR (an address in SDRAM's range is no evidence: it is also a float
+  constant from 2.0 up). Auto applies a device map on evidence of the family: the SYSCFG
+  unlock (the keys built and written to SYSCFG0's KICK0R/KICK1R, SPRUH79C 10.5.5), or addresses
+  in three peripheral blocks, one of them SYSCFG, a PSC or a PLL controller. An address counts
+  where the code builds it with MVK(L)/MVKH or reads or writes it by a constant-propagation
+  reference, as through a block's base loaded from a variable. Each peripheral block the
   code addresses rules out the devices without it there; what all remaining devices share is
   made. Blocks fill only the gaps the program leaves. The analyzer runs after Create Address
   Tables, which with these blocks in place would take code words whose values fall in them for
