@@ -1351,11 +1351,20 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		 * in, does: shown from the predicate facts on that straight line, as the planner shows them.
 		 */
 		private boolean excludes(List<Instruction> run, List<Instruction> window, int k) {
-			if (run.size() > MAX_ISSUED) return false;
-			List<Instruction> path = new ArrayList<>(run);
+			// From the last call on: the callee may change any predicate register, so nothing written
+			// before it is known after it, and what is written after it is (decided gives up on a path
+			// with a call in it).
+			int from = 0;
+			for (int j = 0; j < run.size() - 1; j++) {
+				Instruction listed = listing.getInstructionAt(run.get(j).getMinAddress());
+				if (baseName(run.get(j)).startsWith("CALLP") || listed != null && isFlow(listed) && C6000PacketStagingAnalyzer.flow(listed).isCall()) from = j + 1;
+			}
+			List<Instruction> since = run.subList(from, run.size());
+			if (since.size() > MAX_ISSUED) return false;
+			List<Instruction> path = new ArrayList<>(since);
 			path.addAll(window.subList(0, k + 1));
-			Instruction branch = run.get(run.size() - 1);
-			List<PredicateFact> facts = List.of(new PredicateFact(run.size() - 1, predicate(branch), true));
+			Instruction branch = since.get(since.size() - 1);
+			List<PredicateFact> facts = List.of(new PredicateFact(since.size() - 1, predicate(branch), true));
 			return Boolean.FALSE.equals(decided(path, path.size() - 1, facts, 0));
 		}
 

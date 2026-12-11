@@ -266,7 +266,9 @@
   runs it: the jump lands first, the code there sets the link, and the call comes back where it
   lands. Before, a cl6x callee with such a pair inside, reached by a branch whose link ADDKPC set,
   was lifted as a jump: the C kept the return address as a value and lost the code behind the
-  call. New fixture `latched-call-link`.
+  call. The walk also shows that two branches do not both go from the code after the callee's
+  last call of its own, where it gave up on any path with a call in it. New fixture
+  `latched-call-link`.
 
 * `C6000 Nested Branch Lifting` no longer takes a write that reads its own guard for a constant.
   To decide a branch's predicate, the planner evaluates the last write to the register with the
