@@ -69,6 +69,7 @@ CORE = [
     case("idle-call", "IdleCall", "C6000_IDLE_CALL_OK", None, analysis=True),
     case("named-case-fold", "NamedCaseFold", "C6000_NAMED_CASE_FOLD_OK", None, analysis=True),
     case("ldw-align-call", "LdwAlignCall", "C6000_LDW_ALIGN_CALL_OK", None, analysis=True),
+    case("predicate-rewrite", "PredicateRewrite", "C6000_PREDICATE_REWRITE_OK", None, analysis=True),
     case("entry-call", "EntryCall", "C6000_ENTRY_CALL_OK", None, analysis=True),
     case("interrupt-table", "InterruptTable", "C6000_INTERRUPT_TABLE_OK", None, analysis=True),
     case("auto-init", "AutoInit", "C6000_AUTO_INIT_OK", None, analysis=True),
@@ -425,6 +426,8 @@ def main():
                 elif fixture == "named-case-fold":
                     command += ["-preScript", "C6000NamedCaseFoldTest.java", "prepare"]
                 elif fixture == "ldw-align-call":
+                    command += ["-preScript", "C6000SetEntry.java", "1000"]
+                elif fixture == "predicate-rewrite":
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
                 elif fixture == "wide-call-window":
                     command += ["-preScript", "C6000WideCallWindowTest.java", "prepare"]
