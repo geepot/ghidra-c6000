@@ -46,7 +46,8 @@ import ghidra.util.task.TaskMonitor;
  * registers, and the cache and memory-protection registers.
  * <p>
  * A device choice adds the device's memory map ({@link C6000DeviceMaps}): its peripheral
- * register blocks (volatile), its memories (L2 and L1 also at their second address, as a mapped
+ * register blocks (volatile; the registers of the system blocks, GPIO and timers named,
+ * {@link C6000PeripheralRegisters}), its memories (L2 and L1 also at their second address, as a mapped
  * block of the same memory), and, by evidence or by option, its EMIFA async windows. Auto adds
  * a device map only on evidence of the family: the SYSCFG unlock (SPRUH79C 10.5.5: the keys
  * built and SYSCFG0's KICK0R and KICK1R addressed), or addresses in three peripheral blocks of
@@ -225,13 +226,16 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 		Map<String, C6000DeviceMaps.Kind> kinds = new LinkedHashMap<>();
 		for (C6000DeviceMaps.Block b : C6000DeviceMaps.BLOCKS) kinds.putIfAbsent(b.name(), b.kind());
 		List<String> notes = new ArrayList<>();
-		int before = made.size();
+		int before = made.size(), named = 0;
 		for (Map.Entry<String, C6000DeviceMaps.Kind> e : kinds.entrySet()) {
 			String name = e.getKey();
 			if (made.contains(name) || e.getValue() == C6000DeviceMaps.Kind.ASYNC || e.getValue() == C6000DeviceMaps.Kind.MIRROR) continue;
 			long[] r = shared(name, devices);
 			if (r == null) continue;
-			if (e.getValue() == C6000DeviceMaps.Kind.REG) fill(program, name, r[0], r[1], true, true, notes);
+			if (e.getValue() == C6000DeviceMaps.Kind.REG) {
+				fill(program, name, r[0], r[1], true, true, notes);
+				named += name(program, name, r, notes);
+			}
 			else {
 				long[] g = shared(name + "_GLOBAL", devices);
 				if (g == null || g[1] - g[0] != r[1] - r[0]) fill(program, name, r[0], r[1], false, !name.startsWith("L2ROM"), notes);
@@ -240,8 +244,34 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 			made.add(name);
 		}
 		log.appendMsg(getName(), "device map of " + devices(devices) + (mode == DeviceMap.AUTO ? " (Auto: " + evidence() + ")" : "") +
-			": " + (made.size() - before) + " blocks" + (notes.isEmpty() ? "" : "; " + String.join("; ", notes)));
+			": " + (made.size() - before) + " blocks, " + named + " peripheral registers named" + (notes.isEmpty() ? "" : "; " + String.join("; ", notes)));
 		return made.size() > before;
+	}
+
+	/**
+	 * Names the registers of the peripheral block {@code name} that every device of
+	 * {@link #devices} has at the same offset from the block's start ({@link C6000PeripheralRegisters}).
+	 */
+	private int name(Program program, String name, long[] range, List<String> notes) {
+		for (int d = 1; d <= C6000DeviceMaps.ALL; d <<= 1)
+			for (C6000DeviceMaps.Block b : C6000DeviceMaps.BLOCKS)
+				if ((devices & d) != 0 && (b.devices() & d) != 0 && b.name().equals(name) && b.start() != range[0]) return 0;
+		Memory memory = program.getMemory();
+		AddressSpace space = program.getAddressFactory().getDefaultAddressSpace();
+		int named = 0;
+		for (Map.Entry<Long, String> reg : C6000PeripheralRegisters.shared(name, devices).entrySet()) {
+			if (reg.getKey() > range[1] - range[0]) continue;
+			Address at = space.getAddress(range[0] + reg.getKey());
+			if (!memory.contains(at)) continue;
+			try {
+				program.getSymbolTable().createLabel(at, reg.getValue(), SourceType.ANALYSIS);
+				named++;
+			}
+			catch (Exception e) {
+				notes.add("no name at " + at + ": " + e.getMessage());
+			}
+		}
+		return named;
 	}
 
 	private String evidence() {

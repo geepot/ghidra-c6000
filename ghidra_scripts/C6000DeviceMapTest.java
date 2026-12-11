@@ -2,7 +2,7 @@
 // @category C6000
 // The megamodule and device maps of the tests/fixtures/device-map*.py images. As preScript with
 // "prepare": sets the device-map-option fixture's options and its entry. As postScript after auto-analysis:
-// "on", "off", "family", "c6747", "weak" or "option", the fixture's expectations.
+// "on", "off", "family", "c6747", "weak", "unlock" or "option", the fixture's expectations.
 
 import ghidra.app.script.GhidraScript;
 import ghidra.framework.options.Options;
@@ -55,6 +55,21 @@ public class C6000DeviceMapTest extends GhidraScript {
 				reg("EMIFA_CS2", 0x60000000L, 0x2000000);
 				reg("EMIFA_CS3", 0x62000000L, 0x2000000);
 				none("EMIFA_CS4", "EMIFA_CS5");
+				// Registers by SPRUH79C: SYSCFG0 and 1, PSC0 (16 modules) and PSC1 (32), PLLC0 and
+				// 1, GPIO, Timer0..3.
+				label("SYSCFG0_KICK0R", 0x01c14038L);
+				label("SYSCFG0_CHIPREVIDR", 0x01c14024L);
+				label("SYSCFG0_CFGCHIP4", 0x01c1418cL);
+				label("SYSCFG1_PWRDN", 0x01e2c018L);
+				label("PSC0_MDCTL15", 0x01c10a3cL);
+				label("PSC1_MDSTAT31", 0x01e2787cL);
+				label("PLLC0_RSCTRL", 0x01c110e8L);
+				label("PLLC0_PLLDIV7", 0x01c1116cL);
+				label("PLLC1_PLLM", 0x01e1a110L);
+				label("GPIO_INTSTAT8", 0x01e260d4L);
+				label("TIMER3_CMP7", 0x01f0d07cL);
+				unnamed("PSC0_MDCTL16", "PLLC1_PREDIV", "PLLC1_PLLDIV4");
+				peripherals(371);
 			}
 			case "c6747" -> {
 				reg("MCASP2_CTRL", 0x01d08000L, 0x1000);
@@ -70,8 +85,31 @@ public class C6000DeviceMapTest extends GhidraScript {
 				// local address mapped onto it.
 				mem("L2RAM_GLOBAL", 0x11800100L, 0x40000 - 0x100, true);
 				mapped("L2RAM", 0x00800000L, 0x40000, 0x11800000L);
+				// Registers by SPRUH91D: its name for the silicon revision register, OCSEL and
+				// OSCDIV (which the C6745 lacks), no RSCTRL.
+				label("SYSCFG0_CHIPREVID", 0x01c14024L);
+				label("PLLC0_OCSEL", 0x01c11104L);
+				label("PLLC0_OSCDIV", 0x01c11124L);
+				label("GPIO_DIR01", 0x01e26010L);
+				unnamed("PLLC0_RSCTRL", "SYSCFG0_CHIPREVIDR");
+				peripherals(297);
 			}
-			case "weak" -> none("UART0", "I2C0", "SYSCFG0", "L2RAM", "DDR2");
+			case "weak" -> {
+				none("UART0", "I2C0", "SYSCFG0", "L2RAM", "DDR2");
+				peripherals(0);
+			}
+			case "unlock" -> {
+				// All five devices: what they share, named where both manuals agree.
+				reg("SYSCFG0", 0x01c14000L, 0x1000);
+				reg("TIMER1", 0x01c21000L, 0x1000);
+				none("SYSCFG1", "PLLC1", "TIMER2", "TIMER3");
+				label("SYSCFG0_KICK1R", 0x01c1403cL);
+				label("PLLC0_PLLM", 0x01c11110L);
+				label("PSC1_MDCTL31", 0x01e27a7cL);
+				label("TIMER1_INTCTLSTAT", 0x01c21044L);
+				unnamed("SYSCFG0_CHIPREVIDR", "SYSCFG0_CHIPREVID", "PLLC0_RSCTRL", "PLLC0_OCSEL", "PLLC0_OSCDIV");
+				peripherals(294);
+			}
 			case "option" -> {
 				mem("L2RAM", 0x00800000L, 0x10000, true);
 				mapped("L2RAM_GLOBAL", 0x11800000L, 0x10000, 0x00800000L);
@@ -79,6 +117,8 @@ public class C6000DeviceMapTest extends GhidraScript {
 				reg("SYSCFG0", 0x01c14000L, 0x1000);
 				none("SPI0", "MMCSD0", "UART1", "MCBSP0", "EMIFA_CS2", "EMIFA_CS3", "EMIFA_CS5");
 				mem("EMIFA_CS4", 0x64000000L, 0x2000000, true);
+				label("PLLC1_EMUCNT1", 0x01e1a1f4L);
+				peripherals(323);
 			}
 			default -> {}
 		}
@@ -168,6 +208,19 @@ public class C6000DeviceMapTest extends GhidraScript {
 	private void none(String... names) {
 		for (String n : names)
 			if (currentProgram.getMemory().getBlock(n) != null) bad.append(" block " + n + " made;");
+	}
+
+	private void unnamed(String... names) {
+		for (String n : names)
+			if (!getSymbols(n, null).isEmpty()) bad.append(" " + n + " named;");
+	}
+
+	/** The peripheral registers named: every label of a SYSCFG, PSC, PLLC, GPIO or timer block. */
+	private void peripherals(int want) {
+		int named = 0;
+		for (Symbol s : currentProgram.getSymbolTable().getAllSymbols(false))
+			if (s.getSymbolType() == SymbolType.LABEL && s.getName().matches("(SYSCFG[01]|PSC[01]|PLLC[01]|GPIO|TIMER[0-3])_\\w+")) named++;
+		if (named != want) bad.append(" " + named + " peripheral registers named, want " + want + ";");
 	}
 
 	private void label(String name, long at) {
