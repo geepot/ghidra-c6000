@@ -1246,6 +1246,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 						if (window == null) return false;
 						LinkState after = state, beforeSecond = null;
 						Instruction second = null, paired = null, pairedReturn = null;
+						// An unpredicated return in the window: it goes on both ways, and both end there.
+						boolean bothEnd = false;
 						int secondAt = -1, pairedAt = -1;
 						// The way where this branch goes: what issues in its window on its own predicate runs,
 						// and on the opposite one does not, while nothing in the window writes that register.
@@ -1272,10 +1274,18 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 								// the code the jump goes to, which runs in its delay slots. B3 must hold the entry
 								// link as it issues.
 								boolean returnsWith = same && b3.equals(slot.getRegister(0));
-								if (returnsWith) {
+								// One with no predicate goes too, and also where this branch is not taken, unless
+								// it surely is: there B3 must hold the entry link as well.
+								boolean always = !returnsWith && kept == null && paired == null && pairedReturn == null && through == null &&
+									predicate(slot) == null && b3.equals(slot.getRegister(0));
+								if (returnsWith || always) {
 									List<Instruction> issued = new ArrayList<>(run);
 									issued.addAll(window.subList(0, k + 1));
 									if (taken == null || !taken.entry() || !settled(issued, taken)) return false;
+									if (always && predicate(insn) != null && !insn.getMinAddress().equals(sure)) {
+										if (after == null || !after.entry() || !settled(issued, after)) return false;
+										bothEnd = true;
+									}
 									pairedReturn = slot;
 									pairedCalls.add(slot.getMinAddress());
 								}
@@ -1335,7 +1345,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 								(entered != null && !entered.equals(mine) && !leaves)) return false;
 							work.push(landed(taken.at(flows[0]), run, window));
 						}
-						if (predicate(insn) == null || insn.getMinAddress().equals(sure)) break;
+						if (predicate(insn) == null || insn.getMinAddress().equals(sure) || bothEnd) break;
 						if (second != null) {
 							Register guard = program.getRegister(predicate(insn).replace("!", ""));
 							boolean opposite = complementary(insn, second);
