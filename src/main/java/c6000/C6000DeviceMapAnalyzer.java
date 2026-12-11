@@ -157,7 +157,7 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 		for (int cs = 2; cs <= 5; cs++)
 			options.registerOption(WINDOW + cs, Window.AUTO, null,
 				"EMIFA async window CS" + cs + ", with a device map. Auto: memory where the program's image lies in it, " +
-					"a volatile block where the code addresses it or its CE" + cs + "CFG, otherwise none.");
+					"a volatile block where the code reads or writes in it or addresses its CE" + cs + "CFG, otherwise none.");
 	}
 
 	@Override
@@ -231,6 +231,13 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 	private Set<Long> addressed() {
 		Set<Long> all = new HashSet<>(built);
 		all.addAll(read);
+		all.addAll(written);
+		return all;
+	}
+
+	/** The addresses the code reads or writes by a reference. */
+	private Set<Long> accessed() {
+		Set<Long> all = new HashSet<>(read);
 		all.addAll(written);
 		return all;
 	}
@@ -423,9 +430,11 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 				isVolatile = true;
 			}
 			else {
-				for (long v : addressed)
+				// A read or a write, not a built constant: one there is as often a multiplier
+				// (6666 6667h divides by ten) as an address.
+				for (long v : accessed())
 					if (v >= r[0] && v <= r[1]) {
-						why = "the code addresses it";
+						why = "the code reads or writes in it";
 						isVolatile = true;
 						break;
 					}
