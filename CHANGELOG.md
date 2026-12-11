@@ -259,6 +259,11 @@
 
 ### Fixed
 
+* `C6000 Unowned Code` gives a function made at a switch's case back to the switch's function
+  whatever its name, unless the binary's symbol table made it (IMPORTED). Ghidra names a switch's
+  cases with USER_DEFINED labels, and a function at a case takes that name, so such a function was
+  taken for one a person named and stayed. New fixture `named-case-fold`.
+
 * `B IRP` and `B NRP` are returns. They leave an interrupt or exception handler for the code it
   interrupted (SPRUFE8B 3.12), and were lifted as computed jumps: the decompiler looked for a
   jump table behind each and reported that it found none.

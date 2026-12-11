@@ -101,10 +101,10 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 		for (ghidra.program.model.listing.Function function : functions.getFunctions(true)) made0.add(function);
 		for (ghidra.program.model.listing.Function function : made0) {
 			monitor.checkCancelled();
-			// (Not one a person or a symbol table named. Ghidra's own switch labels are ANALYSIS.)
-			var source = function.getSymbol().getSource();
-			if (function.isThunk() || source == ghidra.program.model.symbol.SourceType.USER_DEFINED ||
-				source == ghidra.program.model.symbol.SourceType.IMPORTED ||
+			// (Not one the binary's own symbol table made. A name says nothing more: Ghidra gives its
+			// own switch labels USER_DEFINED (JumpTable.writeOverride), and a case function takes the
+			// case's label as its name.)
+			if (function.isThunk() || function.getSymbol().getSource() == ghidra.program.model.symbol.SourceType.IMPORTED ||
 				program.getSymbolTable().isExternalEntryPoint(function.getEntryPoint())) continue;
 			boolean called = false, switched = false, returned = false;
 			List<Instruction> tails = new ArrayList<>();
