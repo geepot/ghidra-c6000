@@ -1291,9 +1291,9 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 								if (!Boolean.FALSE.equals(runs)) taken = linkStep(slot, taken, b3, runs);
 							}
 							if (ownKept && mayWrite(slot, own)) ownKept = false;
-							after = linkStep(slot, after, b3);
-							if (after == null) return false;
-							if (second == null) seen.add(after.key(slot.getMinAddress()));
+							// Where this branch is not taken: needed only if the walk goes on that way.
+							if (after != null) after = linkStep(slot, after, b3);
+							if (after != null && second == null) seen.add(after.key(slot.getMinAddress()));
 						}
 						// A jump-and-call pair: where both go, the jump lands first and the code it goes to
 						// runs with the call in flight (SPRUFE8B 4.2.6). With B3 saved, that code sets the
@@ -1307,16 +1307,18 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 							if (back == null) return false;
 							work.push(back);
 						}
+						// Where it goes, the walk goes on with what runs on that way (taken).
+						else if (taken == null) return false;
 						// With B3 saved, a branch that lands with a link it set, where it returns to, is a call
 						// that comes back there.
-						else if (!b3.equals(through) && kept == null && after.saved() && !after.entry() && after.link() != null &&
-							second == null && returnsTo(insn, window, insn.getMinAddress().getNewAddress(after.link())))
-							work.push(new LinkState(insn.getMinAddress().getNewAddress(after.link()), after.sp(), after.slot(), after.pair(), after.holder(), false, null, null, 0));
+						else if (!b3.equals(through) && kept == null && taken.saved() && !taken.entry() && taken.link() != null &&
+							second == null && returnsTo(insn, window, insn.getMinAddress().getNewAddress(taken.link())))
+							work.push(new LinkState(insn.getMinAddress().getNewAddress(taken.link()), taken.sp(), taken.slot(), taken.pair(), taken.holder(), false, null, null, 0));
 						// A far-call trampoline: a branch through another register that holds a constant (SPRAB89B
 						// 3.7). The code there is walked on, to its own return through B3. Not a direct jump into
 						// another function, which is a way out of a local subroutine (issue #112).
 						else if (through != null && !b3.equals(through) && kept == null && predicate(insn) == null && trampoline(insn) != null)
-							work.push(landed(after.at(trampoline(insn)), run, window));
+							work.push(landed(taken.at(trampoline(insn)), run, window));
 						else if (through != null) {
 							if (!b3.equals(through) && (kept == null || mine == null || !mine.getEntryPoint().equals(target) || !copiesEntryLink(insn))) return false;
 							returns = true;
@@ -1331,7 +1333,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 							boolean leaves = kept != null && entered != null && !entered.equals(mine);
 							if (flows.length != 1 || (flow.isCall() && (!leaves || flow.hasFallthrough())) ||
 								(entered != null && !entered.equals(mine) && !leaves)) return false;
-							work.push(landed(after.at(flows[0]), run, window));
+							work.push(landed(taken.at(flows[0]), run, window));
 						}
 						if (predicate(insn) == null || insn.getMinAddress().equals(sure)) break;
 						if (second != null) {
@@ -1339,11 +1341,13 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 							boolean opposite = complementary(insn, second);
 							for (int j = 0; opposite && j < secondAt; j++) opposite = !mayWrite(window.get(j), guard);
 							sure = opposite ? second.getMinAddress() : null;
+							if (beforeSecond == null) return false;
 							state = beforeSecond;
 							run.addAll(window.subList(0, secondAt));
 							insn = second;
 							continue;
 						}
+						if (after == null) return false;
 						state = after;
 						run.addAll(window);
 						insn = window.isEmpty() ? next(insn) : next(window.get(window.size() - 1));
