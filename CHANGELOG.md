@@ -259,6 +259,14 @@
 
 ### Fixed
 
+* `C6000 Packet Staging` masks an `LDW` to a word address only where its base register may hold,
+  as the load runs, a constant that is no word address. It follows the constants through the
+  p-code the decompiler reads, from the entry: a call leaves only the registers the calling
+  convention keeps, and paths join by union. Before, one such constant anywhere in a function
+  masked every `LDW` through that register, so loads through a call's result or a reloaded
+  pointer decompiled as `*(uint *)((int)p - ((uint)p & 3))`. Loads the walk cannot reach are
+  masked as before. New fixture `ldw-align-call`.
+
 * `C6000 Unowned Code` gives a function made at a switch's case back to the switch's function
   whatever its name, unless the binary's symbol table made it (IMPORTED). Ghidra names a switch's
   cases with USER_DEFINED labels, and a function at a case takes that name, so such a function was
