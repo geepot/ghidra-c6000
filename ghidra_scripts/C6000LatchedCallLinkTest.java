@@ -4,21 +4,22 @@
 // its link written by ADDKPC in its last delay slot, and h, code of f's body, saves that link and
 // comes back through it after a jump-and-call pair: it is a call that returns to ret. Its landing, the
 // ADDKPC at 0x1024, must call h and fall through to ret, and f's body and C hold ret. f2's, whose h2
-// sets a link the call does not land in front of, stays a jump. Run as preScript with "prepare",
-// then as postScript.
+// sets a link the call does not land in front of, stays a jump; f3's, whose h3 calls first, is a call
+// too. Run as preScript with "prepare", then as postScript.
 import ghidra.app.cmd.function.CreateFunctionCmd;
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.script.GhidraScript;
 
 public class C6000LatchedCallLinkTest extends GhidraScript {
 	private static final long F = 0x1000L, TO_H = 0x1010L, LANDING = 0x1024L, RET = 0x1028L, G = 0x1080L, H = 0x1038L, K = 0x1074L,
-		F2 = 0x10a0L, LANDING2 = 0x10c4L, H2 = 0x10d8L, K2 = 0x1114L, G2 = 0x1120L;
+		F2 = 0x10a0L, LANDING2 = 0x10c4L, H2 = 0x10d8L, K2 = 0x1114L, G2 = 0x1120L,
+		F3 = 0x1140L, LANDING3 = 0x1164L, RET3 = 0x1168L, H3 = 0x1178L, K3 = 0x11c4L, G3 = 0x11d0L;
 
 	@Override
 	protected void run() throws Exception {
 		if (java.util.Arrays.asList(getScriptArgs()).contains("prepare")) {
 			currentProgram.getSymbolTable().addExternalEntryPoint(toAddr(F));
-			for (long at : new long[] { F, G, K, F2, G2, K2 }) {
+			for (long at : new long[] { F, G, K, F2, G2, K2, F3, G3, K3 }) {
 				disassemble(toAddr(at));
 				if (!new CreateFunctionCmd(toAddr(at)).applyTo(currentProgram, monitor))
 					throw new AssertionError("latched-call-link: no function made at " + toAddr(at));
@@ -47,6 +48,13 @@ public class C6000LatchedCallLinkTest extends GhidraScript {
 		println("C6000_LATCHED_CALL_LINK_C\n" + c);
 		for (String expect : new String[] { "+ 0x55" })
 			if (!c.contains(expect)) throw new AssertionError("latched-call-link: f's C lacks " + expect + ":\n" + c);
+		// h3 calls k3 first, then decides its jump and its pair on registers written after that call.
+		var landing3 = getInstructionAt(toAddr(LANDING3));
+		if (landing3 == null || !java.util.Arrays.asList(landing3.getFlows()).contains(toAddr(H3)))
+			throw new AssertionError("latched-call-link: f3's branch to h3 does not land at " + toAddr(LANDING3) + " (" + landing3 + ")");
+		if (!landing3.getFlowType().isCall() || landing3.getFallThrough() == null || !landing3.getFallThrough().equals(toAddr(RET3)))
+			throw new AssertionError("latched-call-link: f3's landing at " + toAddr(LANDING3) + " is " + landing3.getFlowType() +
+				", not a call that returns to " + toAddr(RET3));
 		// The control: hj2's link is one instruction early, so h2 is not shown to return through it.
 		var landing2 = getInstructionAt(toAddr(LANDING2));
 		if (landing2 == null || !java.util.Arrays.asList(landing2.getFlows()).contains(toAddr(H2)))
