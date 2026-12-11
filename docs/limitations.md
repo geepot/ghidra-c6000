@@ -175,8 +175,19 @@ address built any other way, or only the event registers at the start of the spa
 count; set the option to C674x/C64x+ megamodule for such a program. Where memory already covers
 part of 0180 0000h..0184 FFFFh no block is made and only the registers inside that memory are
 named. AEGMUX0 and AEGMUX1 are not named: they exist on devices with advanced event triggering
-only, and both guides give them at 0181 0140h, outside the interrupt controller. The
-peripherals of a particular device are not part of the map.
+only, and both guides give them at 0181 0140h, outside the interrupt controller.
+
+A device map (C6742, C6746, C6748, C6745, C6747) has the blocks of the data sheets' memory
+maps, named, but no peripheral register names yet. In Auto it is applied only on evidence of
+the family (the SYSCFG unlock, or three peripheral blocks addressed with one system block) on
+top of the megamodule's, and narrowed by the peripheral blocks the code addresses: code that
+addresses only blocks every device has gets only what every device has (L2 RAM of 64K, the
+C6742's, and no SPI1, which the two families place differently). Choose the device for its
+full map. NAND mode (NANDFCR) is not read: what the code stores is not followed, only the
+addresses it builds, so a NAND window counts as addressed only where its addresses or its
+CEnCFG are built. A memory the program holds at both of its addresses is filled at each and
+not mapped. The OMAP-L138's DSP side has the C6748's map (SPRS586J); its ARM's blocks are not
+part of it.
 
 Native lifting latches branches issued in each other's delay windows where that is what
 the hardware runs on every path (`C6000 Nested Branch Lifting`): each such branch records
