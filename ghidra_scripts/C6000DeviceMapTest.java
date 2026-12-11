@@ -2,7 +2,7 @@
 // @category C6000
 // The megamodule and device maps of the tests/fixtures/device-map*.py images. As preScript with
 // "prepare": sets the device-map-option fixture's options and its entry. As postScript after auto-analysis:
-// "on", "off", "family", "c6747", "weak", "unlock" or "option", the fixture's expectations.
+// "on", "off", "family", "c6747", "weak", "unlock", "refs" or "option", the fixture's expectations.
 
 import ghidra.app.script.GhidraScript;
 import ghidra.framework.options.Options;
@@ -141,7 +141,15 @@ public class C6000DeviceMapTest extends GhidraScript {
 				peripherals(0);
 				labels(0);
 			}
-			case "unlock" -> {
+			case "unlock", "refs" -> {
+				if (mode.equals("refs")) {
+					// The small integer's load: the first propagation pass reads it from 30h, before
+					// any block is made; the second pass must not take that away.
+					referenced("30h", 0x30L);
+					// The code reads L2 RAM at its local address: made there, the second mapped onto it.
+					mem("L2RAM", 0x00800000L, 0x10000, true);
+					mapped("L2RAM_GLOBAL", 0x11800000L, 0x10000, 0x00800000L);
+				}
 				// All five devices: what they share, named where both manuals agree.
 				reg("SYSCFG0", 0x01c14000L, 0x1000);
 				reg("TIMER1", 0x01c21000L, 0x1000);

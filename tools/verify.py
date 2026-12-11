@@ -78,6 +78,7 @@ CORE = [
     case("device-map-weak", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["weak"], analysis=True),
     case("device-map-unlock", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["unlock"], analysis=True),
     case("device-map-stores", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["unlock"], analysis=True),
+    case("device-map-refs", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["refs"], analysis=True),
     case("device-map-option", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["option"], analysis=True),
     case("unreferenced", "Unreferenced", "C6000_UNREFERENCED_OFF_OK", None, ["off"], analysis=True),
     case("unreferenced-on", "Unreferenced", "C6000_UNREFERENCED_ON_OK", None, ["on"], analysis=True),
@@ -366,7 +367,8 @@ def main():
                 elif fixture in ("unreferenced", "unreferenced-on"):
                     command += ["-preScript", "C6000UnreferencedTest.java", "prepare", "on" if fixture.endswith("-on") else "off"]
                 elif fixture in ("auto-init", "auto-init-coff", "interrupt-table", "device-map", "device-map-off",
-                                 "device-map-family", "device-map-weak", "device-map-unlock", "device-map-stores"):
+                                 "device-map-family", "device-map-weak", "device-map-unlock", "device-map-stores",
+                                 "device-map-refs"):
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
                     if fixture == "device-map-family":
                         command += ["-preScript", "C6000DeviceMapTest.java", "board"]

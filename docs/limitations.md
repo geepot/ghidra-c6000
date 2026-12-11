@@ -177,33 +177,34 @@ part of 0180 0000h..0184 FFFFh no block is made and only the registers inside th
 named. AEGMUX0 and AEGMUX1 are not named: they exist on devices with advanced event triggering
 only, and both guides give them at 0181 0140h, outside the interrupt controller.
 
-A device map (C6742, C6746, C6748, C6745, C6747) has the blocks of the data sheets' memory
-maps, named, and their registers by the TRMs (SPRUH79C, SPRUH91D), as SYSCFG0_KICK0R. Where the
+A device map (C6742, C6746, C6748, C6745, C6747) has the blocks of the data sheets' memory maps,
+named, and their registers by the TRMs (SPRUH79C, SPRUH91D), as SYSCFG0_KICK0R. Where the
 remaining devices' manuals differ (PLLC0 RSCTRL, OCSEL and OSCDIV; the silicon revision
 register, CHIPREVIDR or CHIPREVID) the register is not named until the device is narrowed or
 chosen. Names are labels only: no structure types are applied, so a PaRAM set or a USB endpoint
 reads as separate words. Where a manual misprints a name or an address (MPU2 PROG7_MPEAR; three
-of VPIF channel 1's names) the layout of the other instances is used. In Auto it is applied only on evidence of
-the family (the SYSCFG unlock, or three peripheral blocks addressed with one system block) on
-top of the megamodule's, and narrowed by the peripheral blocks the code addresses. An address
-counts where MVK(L) and MVKH build it or where constant propagation's reference reads or writes
-it, as a store through a block's base loaded from a variable; with the variable not yet
-initialised (no cinit applied), that address is unknown and does not count. Code that
-addresses only blocks every device has gets only what every device has (L2 RAM of 64K, the
-C6742's, and no SPI1, which the two families place differently). Choose the device for its
+of VPIF channel 1's names) the layout of the other instances is used. In Auto it is applied only
+on evidence of the family (the SYSCFG unlock, or three peripheral blocks addressed with one
+system block) on top of the megamodule's, and narrowed by the peripheral blocks the code
+addresses. An address counts where MVK(L) and MVKH build it or where constant propagation's
+reference reads or writes it, as a store through a block's base loaded from a variable; with the
+variable not yet initialised (no cinit applied), that address is unknown and does not count.
+Code that addresses only blocks every device has gets only what every device has (L2 RAM of 64K,
+the C6742's, and no SPI1, which the two families place differently). Choose the device for its
 full map. NAND mode (NANDFCR) is not read: what the code stores is not followed, only the
-addresses it builds or references, so a NAND window counts only where the code reads or
-writes in it (a constant built in its range is not enough: 6666 6667h, in CS5, is the
-multiplier that divides by ten) or addresses its CEnCFG. EMIFA SDRAM (CS0) is not made from addresses in it, as its range
-0x4000 0000..0x5FFF FFFF is also that of the float constants from 2.0 up: in Auto only where the
-program's image lies in it or the code addresses SDCR; its option forces it. A memory the program holds at both of its addresses is filled at each and
-not mapped. In Auto an L1/L2 memory gets its local address only where the code reads or
-writes there by a reference, and otherwise its second address alone (0x0080 0000, the local
-L2 RAM, is also FLT_MIN); an address only built as a constant is not enough. A device chosen
-by the option gets both. The blocks are made late in analysis, after Create Address Tables; constant
-propagation then runs a second time over the code, which takes a few seconds on a large image.
-An address window counts as holding the image only where loaded bytes lie in it. The OMAP-L138's DSP side has the C6748's map (SPRS586J); its ARM's blocks are not
-part of it.
+addresses it builds or references, so a NAND window counts only where the code reads or writes
+in it (a constant built in its range is not enough: 6666 6667h, in CS5, is the multiplier that
+divides by ten) or addresses its CEnCFG. EMIFA SDRAM (CS0) is not made from addresses in it, as
+its range 0x4000 0000..0x5FFF FFFF is also that of the float constants from 2.0 up: in Auto only
+where the program's image lies in it or the code addresses SDCR; its option forces it. A memory
+the program holds at both of its addresses is filled at each and not mapped. In Auto an L1/L2
+memory gets its local address only where the code reads or writes there by a reference, and
+otherwise its second address alone (0x0080 0000, the local L2 RAM, is also FLT_MIN); an address
+only built as a constant is not enough. A device chosen by the option gets both. The blocks are
+made late in analysis, after Create Address Tables; constant propagation then runs a second time
+over the code, which takes a few seconds on a large image. An address window counts as holding
+the image only where loaded bytes lie in it. The OMAP-L138's DSP side has the C6748's map
+(SPRS586J); its ARM's blocks are not part of it.
 
 Native lifting latches branches issued in each other's delay windows where that is what
 the hardware runs on every path (`C6000 Nested Branch Lifting`): each such branch records
