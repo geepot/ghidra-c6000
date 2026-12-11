@@ -11,7 +11,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
+import ghidra.app.plugin.core.analysis.AutoAnalysisManager;
 import ghidra.app.services.AbstractAnalyzer;
+import ghidra.app.services.Analyzer;
 import ghidra.app.services.AnalysisPriority;
 import ghidra.app.services.AnalyzerType;
 import ghidra.app.util.importer.MessageLog;
@@ -60,6 +62,8 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 	static final String WINDOW = "EMIFA CS";
 	static final String BLOCK = "megamodule";
 	static final long START = 0x01800000L, SIZE = 0x50000L;
+	/** The plugin's constant propagation (C6000BoundedConstantAnalyzer), by its name. */
+	static final String PROPAGATION = "C6000 Constant Reference Analyzer";
 
 	/** The registers by address, from SPRUFK5A's register tables. */
 	static final Map<Long, String> REGISTERS = registers();
@@ -117,9 +121,11 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 		super(NAME, "Gives the C674x megamodule's registers (SPRUFK5) a volatile memory block and their names",
 			AnalyzerType.INSTRUCTION_ANALYZER);
 		setDefaultEnablement(true);
-		// After the first disassembly, which holds the code that sets the device up, and before
-		// constant propagation reads through these addresses.
-		setPriority(AnalysisPriority.CODE_ANALYSIS.before().before().before());
+		// After Create Address Tables (DATA_TYPE_PROPOGATION.before()): that step takes any two
+		// words whose values lie in memory for a table, and with these blocks in place it turns code
+		// whose words happen to fall in them into pointers. Constant propagation, which ran before,
+		// is run again once blocks are made (propagate).
+		setPriority(AnalysisPriority.DATA_TYPE_PROPOGATION);
 		setSupportsOneTimeAnalysis();
 	}
 
@@ -166,7 +172,22 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 			devices = candidates;
 			changed |= applyDevice(program, log);
 		}
-		return changed | applyWindows(program, log);
+		changed |= applyWindows(program, log);
+		return propagate(program, changed);
+	}
+
+	/**
+	 * Runs constant propagation again over the program's code once blocks are made: it adds
+	 * references only to addresses in memory, and ran before these blocks existed. Skipped where
+	 * the user has turned it off.
+	 */
+	private static boolean propagate(Program program, boolean changed) {
+		if (!changed) return false;
+		AutoAnalysisManager manager = AutoAnalysisManager.getAnalysisManager(program);
+		Analyzer analyzer = manager.getAnalyzer(PROPAGATION);
+		if (analyzer == null || !program.getOptions(Program.ANALYSIS_PROPERTIES).getBoolean(PROPAGATION, false)) return true;
+		manager.scheduleOneTimeAnalysis(analyzer, program.getMemory().getExecuteSet());
+		return true;
 	}
 
 	/** The SYSCFG unlock, or addresses in three peripheral blocks one of which is a system block. */
@@ -354,7 +375,7 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 				why = "option: device";
 				isVolatile = true;
 			}
-			else if (memory.intersects(s, e)) why = "the program's image lies in it";
+			else if (image(memory, s, e)) why = "the program's image lies in it";
 			else if (built.contains(C6000DeviceMaps.ceCfg(cs))) {
 				why = "the code addresses CE" + cs + "CFG";
 				isVolatile = true;
@@ -375,6 +396,13 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 			log.appendMsg(getName(), name + (isVolatile ? " volatile" : " memory") + " (" + why + ")" + (notes.isEmpty() ? "" : "; " + String.join("; ", notes)));
 		}
 		return changed;
+	}
+
+	/** Whether loaded bytes (an initialised block) lie in [s, e]; a block of the user's own without bytes is no image. */
+	private static boolean image(Memory memory, Address s, Address e) {
+		for (MemoryBlock b : memory.getBlocks())
+			if (b.isInitialized() && b.getStart().compareTo(e) <= 0 && b.getEnd().compareTo(s) >= 0) return true;
+		return false;
 	}
 
 	/** Records the constants the code in the set builds, MVK(L) then MVKH, and the megamodule parts they address. */

@@ -367,6 +367,8 @@ def main():
                 elif fixture in ("auto-init", "auto-init-coff", "interrupt-table", "device-map", "device-map-off",
                                  "device-map-family", "device-map-weak", "device-map-unlock"):
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
+                    if fixture == "device-map-family":
+                        command += ["-preScript", "C6000DeviceMapTest.java", "board"]
                 elif fixture == "device-map-c6747":
                     command += ["-preScript", "C6000SetEntry.java", "11800000"]
                 elif fixture == "device-map-option":

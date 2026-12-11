@@ -175,7 +175,10 @@
   unlock (the keys and SYSCFG0's KICK0R/KICK1R, SPRUH79C 10.5.5), or addresses in three
   peripheral blocks, one of them SYSCFG, a PSC or a PLL controller. Each peripheral block the
   code addresses rules out the devices without it there; what all remaining devices share is
-  made. Blocks fill only the gaps the program leaves.
+  made. Blocks fill only the gaps the program leaves. The analyzer runs after Create Address
+  Tables, which with these blocks in place would take code words whose values fall in them for
+  pointer tables and lose the code; constant propagation runs again once blocks are made, for
+  the references that need the memory to exist.
 
   The peripheral registers are named in their blocks, with the block's name in front
   (SYSCFG0_KICK0R, UART1_LSR), from the register tables of SPRUH79C (C6742/C6746/C6748) and
