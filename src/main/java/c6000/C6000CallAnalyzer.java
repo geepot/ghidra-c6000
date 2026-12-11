@@ -1245,8 +1245,13 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 						List<Instruction> window = window(insn);
 						if (window == null) return false;
 						LinkState after = state, beforeSecond = null;
-						Instruction second = null, paired = null;
+						Instruction second = null, paired = null, pairedReturn = null;
 						int secondAt = -1, pairedAt = -1;
+						// The way where this branch goes: what issues in its window on its own predicate runs,
+						// and on the opposite one does not, while nothing in the window writes that register.
+						LinkState taken = state;
+						Register own = predicate(insn) == null ? null : program.getRegister(predicate(insn).replace("!", ""));
+						boolean ownKept = own != null;
 						for (int k = 0; k < window.size(); k++) {
 							Instruction slot = window.get(k);
 							// Another branch in the window is followed only where it is shown not to go when
@@ -1256,17 +1261,36 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 							if (transfer(slot) && !pairedCalls.contains(slot.getMinAddress())) {
 								// A branch shown not to go with this one may come before or after the pair's call:
 								// it is where the walk goes on when this one is not taken.
-								boolean pairs = kept == null && paired == null && through == null && slot.getRegister(0) == null &&
+								boolean same = kept == null && paired == null && pairedReturn == null && through == null &&
 									predicate(insn) != null && predicate(insn).equals(predicate(slot)) &&
 									!baseName(insn).startsWith("CALLP") && !baseName(slot).startsWith("CALLP");
 								// The same predicate means the same outcome only where nothing between writes it.
-								Register guard = pairs ? program.getRegister(predicate(insn).replace("!", "")) : null;
-								for (int j = 0; pairs && j < k; j++) pairs = !mayWrite(window.get(j), guard);
-								if (pairs) { paired = slot; pairedAt = k; pairedCalls.add(slot.getMinAddress()); }
+								Register guard = same ? program.getRegister(predicate(insn).replace("!", "")) : null;
+								for (int j = 0; same && j < k; j++) same = !mayWrite(window.get(j), guard);
+								boolean pairs = same && slot.getRegister(0) == null;
+								// Or a return through B3 that goes with this jump: where both go, it returns from
+								// the code the jump goes to, which runs in its delay slots. B3 must hold the entry
+								// link as it issues.
+								boolean returnsWith = same && b3.equals(slot.getRegister(0));
+								if (returnsWith) {
+									List<Instruction> issued = new ArrayList<>(run);
+									issued.addAll(window.subList(0, k + 1));
+									if (taken == null || !taken.entry() || !settled(issued, taken)) return false;
+									pairedReturn = slot;
+									pairedCalls.add(slot.getMinAddress());
+								}
+								else if (pairs) { paired = slot; pairedAt = k; pairedCalls.add(slot.getMinAddress()); }
 								else if (kept != null || predicate(insn) == null || baseName(slot).startsWith("CALLP") || !excludes(run, window, k)) return false;
 								else if (second == null) { second = slot; beforeSecond = after; secondAt = k; }
 							}
 							if (kept != null && mayWrite(slot, kept)) return false;
+							if (taken != null) {
+								String p = predicate(slot);
+								Boolean runs = !ownKept || p == null ? null : p.equals(predicate(insn)) ? Boolean.TRUE :
+									complementary(insn, slot) ? Boolean.FALSE : null;
+								if (!Boolean.FALSE.equals(runs)) taken = linkStep(slot, taken, b3, runs);
+							}
+							if (ownKept && mayWrite(slot, own)) ownKept = false;
 							after = linkStep(slot, after, b3);
 							if (after == null) return false;
 							if (second == null) seen.add(after.key(slot.getMinAddress()));
@@ -1274,11 +1298,12 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 						// A jump-and-call pair: where both go, the jump lands first and the code it goes to
 						// runs with the call in flight (SPRUFE8B 4.2.6). With B3 saved, that code sets the
 						// link to the instruction the call lands in front of, and the callee comes back there.
-						if (paired != null) {
+						if (pairedReturn != null) returns = true;
+						else if (paired != null) {
 							Address[] to = C6000PacketStagingAnalyzer.hardware(insn).getDefaultFlows();
 							Function entered = to.length == 1 ? program.getFunctionManager().getFunctionAt(to[0]) : null;
 							if (to.length != 1 || entered != null && !entered.equals(mine)) return false;
-							LinkState back = pairReturn(insn, window, pairedAt, after, to[0], b3);
+							LinkState back = taken == null ? null : pairReturn(insn, window, pairedAt, taken, to[0], b3);
 							if (back == null) return false;
 							work.push(back);
 						}
@@ -1455,13 +1480,18 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		 * issues (see {@link #returnsThroughLink(Address)}).
 		 */
 		private LinkState linkStep(Instruction insn, LinkState state, Register b3) {
+			return linkStep(insn, state, b3, null);
+		}
+
+		/** The same, with {@code runs} TRUE where the instruction's predicate is known to hold on the way walked. */
+		private LinkState linkStep(Instruction insn, LinkState state, Register b3, Boolean runs) {
 			Register b15 = program.getRegister("B15");
 			Long sp = state.sp(), slot = state.slot(), link = state.link();
 			Register holder = state.holder();
 			boolean entry = state.entry(), pair = state.pair();
 			Address reload = state.reload();
 			int due = state.due();
-			boolean sure = predicate(insn) == null;
+			boolean sure = predicate(insn) == null || Boolean.TRUE.equals(runs);
 			Register load = loadDestination(insn);
 			boolean writes = load != null ? overlaps(load, b3) : issueWrites(insn).stream().anyMatch(r -> overlaps(r, b3));
 			long[] access = stackAccess(insn);
