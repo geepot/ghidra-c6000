@@ -187,11 +187,15 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 		for (ghidra.program.model.listing.Function function : functions.getFunctions(true)) {
 			monitor.checkCancelled();
 			if (function.isThunk() || function.isExternal()) continue;
-			// A function a person or a symbol table named keeps what its body holds, and only gains:
-			// someone may have set that body.
-			var named = function.getSymbol().getSource();
-			boolean kept = named == ghidra.program.model.symbol.SourceType.USER_DEFINED || named == ghidra.program.model.symbol.SourceType.IMPORTED;
-			var reached = kept ? C6000NestedLiftAnalyzer.reach(program, function) : C6000NestedLiftAnalyzer.fromEntry(program, function);
+			// What the function runs from its entry, p-code branches too: a branch latched behind
+			// another lands where only its p-code says (the landing instruction has no reference for
+			// it). A name says what a function is called, not what its body holds; only the binary's
+			// own symbol table (IMPORTED) can say more, so a function it made keeps its body and only
+			// gains. USER_DEFINED is no such sign: Ghidra gives its own switch labels that source
+			// (JumpTable.writeOverride), and scripts' labels have it too.
+			var reached = C6000NestedLiftAnalyzer.fromEntry(program, function);
+			if (function.getSymbol().getSource() == ghidra.program.model.symbol.SourceType.IMPORTED)
+				reached = new ghidra.program.model.address.AddressSet(C6000NestedLiftAnalyzer.reach(program, function)).union(reached);
 			if (reached.equals(function.getBody())) continue;
 			// Once: code given here that another analyzer took away again stays away. Ghidra's
 			// Shared Return Calls makes a function of a jump target past a body's end, which cuts

@@ -259,6 +259,14 @@
 
 ### Fixed
 
+* `C6000 Unowned Code` fits every function's body to what it runs from its entry, p-code jumps
+  included, whatever its name says. A function with a USER_DEFINED name kept only what its body
+  reached by references, so where a branch latched behind another lands, which only the landing's
+  p-code says, its code was left in no function: a switch's dispatch there, and the case behind it,
+  bookmarked as code nothing jumps to. A label list names functions so, and Ghidra its own switch
+  labels. A function the binary's symbol table made (IMPORTED) still keeps its body and only gains.
+  New fixture `named-landing-reach`.
+
 * `C6000 Unowned Code` no longer gives a function the code behind a latched return's landing.
   Where a return issued in another branch's delay window is latched, the instruction it lands at
   carries the return's flow in the listing, and the walk of what a function runs from its entry
