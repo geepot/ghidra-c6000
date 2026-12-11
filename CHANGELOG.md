@@ -168,7 +168,10 @@
   The option also offers the C6742, C6746, C6748, C6745 and C6747. A device's map comes from its
   data sheet's memory map (SPRS587F, SPRS591F, SPRS590G, SPRS377F): its peripheral register
   blocks, volatile; its memories (L2 ROM read-only, L2 RAM, L1P, L1D, on-chip RAM, SDRAM or
-  DDR2), not volatile, with L2 and L1 at their second address mapped onto the same memory; and
+  DDR2), not volatile, with L2 and L1 at their second address mapped onto the same memory (in
+  Auto a local address only where the code reads or writes there, and otherwise the second
+  address alone: 0080 0000h is also FLT_MIN, and a global holding it would be taken for a
+  pointer); and
   the EMIFA windows, SDRAM at CS0 and async at CS2..CS5, each by its own option (Auto, Memory,
   Device, None). In Auto a window is memory where the program's image lies in it; an async
   window is a volatile block where the code reads or writes in it (not a constant built in

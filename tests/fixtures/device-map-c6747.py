@@ -14,7 +14,8 @@ memory maps; MVK, MVKH, B and NOP from SPRUFE8B. No compiler output.
 
 The C6747's map: McASP2, SPI1 at 01E1 2000h, the LCD controller, USB1, eQEP, the on-chip
 RAM, EMIFB and its SDRAM of 256M; no SYSCFG1, McBSP or DDR2. L2 RAM is the image and the
-rest of 1180 0000h..1183 FFFFh; L2 RAM at 0080 0000h is mapped onto it.
+rest of 1180 0000h..1183 FFFFh; L2 RAM at 0080 0000h is not mapped onto it: in Auto that
+takes a read or write there.
 """
 
 from pathlib import Path

@@ -197,7 +197,10 @@ writes in it (a constant built in its range is not enough: 6666 6667h, in CS5, i
 multiplier that divides by ten) or addresses its CEnCFG. EMIFA SDRAM (CS0) is not made from addresses in it, as its range
 0x4000 0000..0x5FFF FFFF is also that of the float constants from 2.0 up: in Auto only where the
 program's image lies in it or the code addresses SDCR; its option forces it. A memory the program holds at both of its addresses is filled at each and
-not mapped. The blocks are made late in analysis, after Create Address Tables; constant
+not mapped. In Auto an L1/L2 memory gets its local address only where the code reads or
+writes there by a reference, and otherwise its second address alone (0x0080 0000, the local
+L2 RAM, is also FLT_MIN); an address only built as a constant is not enough. A device chosen
+by the option gets both. The blocks are made late in analysis, after Create Address Tables; constant
 propagation then runs a second time over the code, which takes a few seconds on a large image.
 An address window counts as holding the image only where loaded bytes lie in it. The OMAP-L138's DSP side has the C6748's map (SPRS586J); its ARM's blocks are not
 part of it.

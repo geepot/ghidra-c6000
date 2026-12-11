@@ -54,10 +54,10 @@ public class C6000DeviceMapTest extends GhidraScript {
 				reg("SYSCFG1", 0x01e2c000L, 0x1000);
 				reg("EMIFA_CTRL", 0x68000000L, 0x8000);
 				reg("DDR2_CTRL", 0xb0000000L, 0x8000);
-				mem("L2RAM", 0x00800000L, 0x40000, true);
-				mapped("L2RAM_GLOBAL", 0x11800000L, 0x40000, 0x00800000L);
-				mem("L2ROM", 0x00700000L, 0x100000, false);
-				mapped("L2ROM_GLOBAL", 0x11700000L, 0x100000, 0x00700000L);
+				// On-chip memory at its second address alone: the code uses no local address.
+				mem("L2RAM_GLOBAL", 0x11800000L, 0x40000, true);
+				mem("L2ROM_GLOBAL", 0x11700000L, 0x100000, false);
+				none("L2RAM", "L2ROM");
 				mem("DDR2", 0xc0000000L, 0x10000000L, true);
 				// SDCR is written through EMIFA's base.
 				mem("EMIFA_SDRAM", 0x40000000L, 0x20000000L, true);
@@ -117,10 +117,10 @@ public class C6000DeviceMapTest extends GhidraScript {
 				mem("EMIFB_SDRAM", 0xc0000000L, 0x10000000L, true);
 				mem("ONCHIP_RAM", 0x80000000L, 0x20000, true);
 				none("SYSCFG1", "MCBSP0", "DDR2", "DDR2_CTRL", "EMIFA_CS2");
-				// The image is L2 RAM at its second address; the rest of it is filled and the
-				// local address mapped onto it.
+				// The image is L2 RAM at its second address; the rest of it is filled. The code
+				// neither reads nor writes the local address, so in Auto it is not mapped onto it.
 				mem("L2RAM_GLOBAL", 0x11800100L, 0x40000 - 0x100, true);
-				mapped("L2RAM", 0x00800000L, 0x40000, 0x11800000L);
+				none("L2RAM");
 				// Registers by SPRUH91D: its name for the silicon revision register, OCSEL and
 				// OSCDIV (which the C6745 lacks), no RSCTRL.
 				label("SYSCFG0_CHIPREVID", 0x01c14024L);
@@ -160,6 +160,7 @@ public class C6000DeviceMapTest extends GhidraScript {
 				labels(1933);
 			}
 			case "option" -> {
+				// A device chosen by the option: both addresses, as in Auto where the code uses the local.
 				mem("L2RAM", 0x00800000L, 0x10000, true);
 				mapped("L2RAM_GLOBAL", 0x11800000L, 0x10000, 0x00800000L);
 				reg("SPI1", 0x01f0e000L, 0x1000);
