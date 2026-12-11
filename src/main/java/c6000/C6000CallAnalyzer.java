@@ -1239,24 +1239,41 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 						List<Instruction> window = window(insn);
 						if (window == null) return false;
 						LinkState after = state, beforeSecond = null;
-						Instruction second = null;
-						int secondAt = -1;
+						Instruction second = null, paired = null;
+						int secondAt = -1, pairedAt = -1;
 						for (int k = 0; k < window.size(); k++) {
 							Instruction slot = window.get(k);
 							// Another branch in the window is followed only where it is shown not to go when
-							// this one does: then where this one is not taken, the walk goes on at it.
+							// this one does: then where this one is not taken, the walk goes on at it. Or,
+							// on the same predicate, one that goes with this jump: the call of a jump-and-call
+							// pair, followed below.
 							if (transfer(slot)) {
-								if (kept != null || predicate(insn) == null || baseName(slot).startsWith("CALLP") || !excludes(run, window, k)) return false;
-								if (second == null) { second = slot; beforeSecond = after; secondAt = k; }
+								boolean pairs = kept == null && paired == null && second == null && through == null && slot.getRegister(0) == null &&
+									predicate(insn) != null && predicate(insn).equals(predicate(slot)) &&
+									!baseName(insn).startsWith("CALLP") && !baseName(slot).startsWith("CALLP");
+								if (pairs) { paired = slot; pairedAt = k; }
+								else if (paired != null || kept != null || predicate(insn) == null || baseName(slot).startsWith("CALLP") || !excludes(run, window, k)) return false;
+								else if (second == null) { second = slot; beforeSecond = after; secondAt = k; }
 							}
 							if (kept != null && mayWrite(slot, kept)) return false;
 							after = linkStep(slot, after, b3);
 							if (after == null) return false;
 							if (second == null) seen.add(after.key(slot.getMinAddress()));
 						}
+						// A jump-and-call pair: where both go, the jump lands first and the code it goes to
+						// runs with the call in flight (SPRUFE8B 4.2.6). With B3 saved, that code sets the
+						// link to the instruction the call lands in front of, and the callee comes back there.
+						if (paired != null) {
+							Address[] to = C6000PacketStagingAnalyzer.hardware(insn).getDefaultFlows();
+							Function entered = to.length == 1 ? program.getFunctionManager().getFunctionAt(to[0]) : null;
+							if (to.length != 1 || entered != null && !entered.equals(mine)) return false;
+							LinkState back = pairReturn(insn, window, pairedAt, after, to[0], b3);
+							if (back == null) return false;
+							work.push(back);
+						}
 						// With B3 saved, a branch that lands with a link it set, where it returns to, is a call
 						// that comes back there.
-						if (!b3.equals(through) && kept == null && after.saved() && !after.entry() && after.link() != null &&
+						else if (!b3.equals(through) && kept == null && after.saved() && !after.entry() && after.link() != null &&
 							second == null && returnsTo(insn, window, insn.getMinAddress().getNewAddress(after.link())))
 							work.push(new LinkState(insn.getMinAddress().getNewAddress(after.link()), after.sp(), after.slot(), after.pair(), after.holder(), false, null, null, 0));
 						// A far-call trampoline: a branch through another register that holds a constant (SPRAB89B
@@ -1296,6 +1313,37 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				}
 			}
 			return returns;
+		}
+
+		/**
+		 * Where the call of a jump-and-call pair comes back: {@code jump} goes to {@code to}, and the call,
+		 * {@code window.get(callAt)}, lands while the code there runs. That code, walked from {@code state}
+		 * (B3 saved) with no transfer of its own, must write B3 with the address of the instruction the call
+		 * lands in front of: the state there, B3 not the entry link, or null where it does not.
+		 */
+		private LinkState pairReturn(Instruction jump, List<Instruction> window, int callAt, LinkState state, Address to, Register b3) {
+			if (!state.saved()) return null;
+			List<Instruction> path = new ArrayList<>();
+			path.add(jump);
+			path.addAll(window);
+			LinkState walked = state.at(to);
+			Instruction insn = decode(to);
+			for (int n = 0; insn != null && n <= MAX_WINDOW; n++) {
+				path.add(insn);
+				int[] cycles = issueCycles(path);
+				long lands = cycles[1 + callAt] + 1 + DELAY_CYCLES, at = cycles[path.size() - 1];
+				if (at > lands) return null;
+				if (at == lands) {
+					Long link = walked.link();
+					if (walked.entry() || link == null || (link & 0xffffffffL) != insn.getMinAddress().getOffset()) return null;
+					return new LinkState(insn.getMinAddress(), walked.sp(), walked.slot(), walked.pair(), walked.holder(), false, null, null, 0);
+				}
+				if (transfer(insn) || baseName(insn).startsWith("CALLP")) return null;
+				walked = linkStep(insn, walked, b3);
+				if (walked == null) return null;
+				insn = next(insn);
+			}
+			return null;
 		}
 
 		/**
