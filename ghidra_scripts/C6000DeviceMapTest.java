@@ -70,6 +70,26 @@ public class C6000DeviceMapTest extends GhidraScript {
 				label("TIMER3_CMP7", 0x01f0d07cL);
 				unnamed("PSC0_MDCTL16", "PLLC1_PREDIV", "PLLC1_PLLDIV4");
 				peripherals(371);
+				// The other peripherals: PaRAM and shadow regions; registers that share an address;
+				// USB endpoints and queues; the FIFO control blocks; registers the manual misprints.
+				label("EDMA3_CC0_PARAM127_CCNT", 0x01c04ffcL);
+				label("EDMA3_CC1_SHADOW3_QSECR", 0x01e32694L);
+				label("EDMA3_TC2_DFMPPRXY3", 0x01e383d4L);
+				label("UART1_RBR", 0x01d0c000L);
+				label("UART1_THR", 0x01d0c000L);
+				label("USB0_EP4_HOST_RXINTERVAL", 0x01e0054dL);
+				label("USB0_QSTATC63", 0x01e06bf8L);
+				label("MCBSP0_FIFO_CTRL_RFIFOSTS", 0x01d1081cL);
+				label("MCASP0_CTRL_PDSET", 0x01d0001cL);
+				label("VPIF_C1VCFG0", 0x01e170b0L);
+				label("MPU2_PROG7_MPEAR", 0x01e15264L);
+				label("EHRPWM1_PCCTL", 0x01f0203cL);
+				label("HRPWM0_HRCNFG", 0x01f01040L);
+				label("DDR2_CTRL_DRPYC1R", 0xb00000e4L);
+				label("SPI1_INTVEC1", 0x01f0e064L);
+				// SATA is the C6748's alone; eQEP, EMIFB and McASP1 the C6745/C6747's.
+				unnamed("SATA_P0PHYSR", "EQEP0_QPOSCNT", "EMIFB_CTRL_SDCFG", "MCASP1_CTRL_REV");
+				labels(4302);
 			}
 			case "c6747" -> {
 				reg("MCASP2_CTRL", 0x01d08000L, 0x1000);
@@ -93,10 +113,17 @@ public class C6000DeviceMapTest extends GhidraScript {
 				label("GPIO_DIR01", 0x01e26010L);
 				unnamed("PLLC0_RSCTRL", "SYSCFG0_CHIPREVIDR");
 				peripherals(297);
+				label("EQEP1_QCPRDLAT", 0x01f0a040L);
+				label("EMIFB_CTRL_SDCFG", 0xb0000008L);
+				label("MCASP2_AFIFO_AFIFOREV", 0x01d09000L);
+				label("SPI1_SPIFMT3", 0x01e1205cL);
+				unnamed("DDR2_CTRL_SDCR", "MCBSP0_DRR", "VPIF_REVID", "EDMA3_CC1_CCCFG");
+				labels(3152);
 			}
 			case "weak" -> {
 				none("UART0", "I2C0", "SYSCFG0", "L2RAM", "DDR2");
 				peripherals(0);
+				labels(0);
 			}
 			case "unlock" -> {
 				// All five devices: what they share, named where both manuals agree.
@@ -109,6 +136,12 @@ public class C6000DeviceMapTest extends GhidraScript {
 				label("TIMER1_INTCTLSTAT", 0x01c21044L);
 				unnamed("SYSCFG0_CHIPREVIDR", "SYSCFG0_CHIPREVID", "PLLC0_RSCTRL", "PLLC0_OCSEL", "PLLC0_OSCDIV");
 				peripherals(294);
+				// Blocks every device has; not SPI1, which the families place apart, nor USB0.
+				label("EDMA3_CC0_PARAM0_OPT", 0x01c04000L);
+				label("UART0_LSR", 0x01c42014L);
+				label("EMIFA_CTRL_NANDERRVAL2", 0x680000dcL);
+				unnamed("SPI1_SPIGCR0", "USB0_REVID", "SPI0_SPIGCR0");
+				labels(1933);
 			}
 			case "option" -> {
 				mem("L2RAM", 0x00800000L, 0x10000, true);
@@ -119,6 +152,9 @@ public class C6000DeviceMapTest extends GhidraScript {
 				mem("EMIFA_CS4", 0x64000000L, 0x2000000, true);
 				label("PLLC1_EMUCNT1", 0x01e1a1f4L);
 				peripherals(323);
+				label("MCBSP1_XCERE3", 0x01d1103cL);
+				unnamed("MCBSP0_DRR", "USB0_REVID", "UART1_RBR");
+				labels(3299);
 			}
 			default -> {}
 		}
@@ -221,6 +257,17 @@ public class C6000DeviceMapTest extends GhidraScript {
 		for (Symbol s : currentProgram.getSymbolTable().getAllSymbols(false))
 			if (s.getSymbolType() == SymbolType.LABEL && s.getName().matches("(SYSCFG[01]|PSC[01]|PLLC[01]|GPIO|TIMER[0-3])_\\w+")) named++;
 		if (named != want) bad.append(" " + named + " peripheral registers named, want " + want + ";");
+	}
+
+	/** Every name the device map gives: the labels in its volatile blocks but the megamodule. */
+	private void labels(int want) {
+		int named = 0;
+		for (Symbol s : currentProgram.getSymbolTable().getAllSymbols(false)) {
+			MemoryBlock b = currentProgram.getMemory().getBlock(s.getAddress());
+			if (s.getSymbolType() == SymbolType.LABEL && s.getSource() == SourceType.ANALYSIS && b != null && b.isVolatile() &&
+				!b.getName().equals("megamodule")) named++;
+		}
+		if (named != want) bad.append(" " + named + " names in peripheral blocks, want " + want + ";");
 	}
 
 	private void label(String name, long at) {

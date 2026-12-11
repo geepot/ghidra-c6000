@@ -46,8 +46,7 @@ import ghidra.util.task.TaskMonitor;
  * registers, and the cache and memory-protection registers.
  * <p>
  * A device choice adds the device's memory map ({@link C6000DeviceMaps}): its peripheral
- * register blocks (volatile; the registers of the system blocks, GPIO and timers named,
- * {@link C6000PeripheralRegisters}), its memories (L2 and L1 also at their second address, as a mapped
+ * register blocks (volatile, their registers named: {@link C6000PeripheralRegisters}), its memories (L2 and L1 also at their second address, as a mapped
  * block of the same memory), and, by evidence or by option, its EMIFA async windows. Auto adds
  * a device map only on evidence of the family: the SYSCFG unlock (SPRUH79C 10.5.5: the keys
  * built and SYSCFG0's KICK0R and KICK1R addressed), or addresses in three peripheral blocks of
@@ -263,13 +262,16 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 			if (reg.getKey() > range[1] - range[0]) continue;
 			Address at = space.getAddress(range[0] + reg.getKey());
 			if (!memory.contains(at)) continue;
-			try {
-				program.getSymbolTable().createLabel(at, reg.getValue(), SourceType.ANALYSIS);
-				named++;
+			// Registers that share the address, each by its name; the first is the primary one.
+			for (String label : reg.getValue().split("/")) {
+				try {
+					program.getSymbolTable().createLabel(at, label, SourceType.ANALYSIS);
+				}
+				catch (Exception e) {
+					notes.add("no name at " + at + ": " + e.getMessage());
+				}
 			}
-			catch (Exception e) {
-				notes.add("no name at " + at + ": " + e.getMessage());
-			}
+			named++;
 		}
 		return named;
 	}
