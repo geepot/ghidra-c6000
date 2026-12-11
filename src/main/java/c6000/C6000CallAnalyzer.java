@@ -1219,6 +1219,9 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				Instruction insn = decode(state.at());
 				// The straight line walked since, in issue order: where a predicate is proven.
 				List<Instruction> run = new ArrayList<>();
+				// A branch the walk goes on at where the one before it is not taken, on the opposite
+				// predicate with nothing between writing it: it surely goes.
+				Address sure = null;
 				while (true) {
 					if (insn == null || budget-- < 0) return false;
 					// Loops are followed once for each way B3 stands, wherever B15 is.
@@ -1305,8 +1308,12 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 								(entered != null && !entered.equals(mine) && !leaves)) return false;
 							work.push(landed(after.at(flows[0]), run, window));
 						}
-						if (predicate(insn) == null) break;
+						if (predicate(insn) == null || insn.getMinAddress().equals(sure)) break;
 						if (second != null) {
+							Register guard = program.getRegister(predicate(insn).replace("!", ""));
+							boolean opposite = complementary(insn, second);
+							for (int j = 0; opposite && j < secondAt; j++) opposite = !mayWrite(window.get(j), guard);
+							sure = opposite ? second.getMinAddress() : null;
 							state = beforeSecond;
 							run.addAll(window.subList(0, secondAt));
 							insn = second;
