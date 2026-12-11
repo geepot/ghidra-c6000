@@ -29,6 +29,8 @@ import ghidra.program.model.listing.Program;
 import ghidra.program.model.mem.Memory;
 import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.scalar.Scalar;
+import ghidra.program.model.symbol.RefType;
+import ghidra.program.model.symbol.Reference;
 import ghidra.program.model.symbol.SourceType;
 import ghidra.util.exception.CancelledException;
 import ghidra.util.task.TaskMonitor;
@@ -49,10 +51,13 @@ import ghidra.util.task.TaskMonitor;
  * <p>
  * A device choice adds the device's memory map ({@link C6000DeviceMaps}): its peripheral
  * register blocks (volatile, their registers named: {@link C6000PeripheralRegisters}), its memories (L2 and L1 also at their second address, as a mapped
- * block of the same memory), and, by evidence or by option, its EMIFA async windows. Auto adds
- * a device map only on evidence of the family: the SYSCFG unlock (SPRUH79C 10.5.5: the keys
- * built and SYSCFG0's KICK0R and KICK1R addressed), or addresses in three peripheral blocks of
- * which one is SYSCFG, a PSC or a PLL controller. Every peripheral block the code addresses rules
+ * block of the same memory), and, by evidence or by option, its EMIFA windows: SDRAM at CS0 and
+ * async memory at CS2..CS5, chip selects the board may give their pins to something else. Auto
+ * adds a device map only on evidence of the family: the SYSCFG unlock (SPRUH79C 10.5.5: the keys
+ * built and SYSCFG0's KICK0R and KICK1R addressed or written), or addresses in three peripheral
+ * blocks of which one is SYSCFG, a PSC or a PLL controller. An address counts where the code
+ * builds it with MVK(L) and MVKH or reads or writes it by a reference of constant propagation,
+ * which runs before: compiled code often loads a block's base from a variable. Every peripheral block the code addresses rules
  * out the devices that do not have it there, and only what all remaining devices share is made.
  * Nothing replaces memory that is there: blocks fill the gaps the program leaves.
  */
@@ -88,7 +93,7 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 		}
 	}
 
-	/** What an EMIFA async window holds, for its option. */
+	/** What an EMIFA window holds, for its option. */
 	public enum Window {
 		AUTO("Auto"), MEMORY("Memory"), DEVICE("Device (volatile)"), NONE("None");
 
@@ -108,10 +113,17 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 	private enum Part { SELECTOR, POWER_DOWN, DMA, CACHE }
 
 	private DeviceMap mode = DeviceMap.AUTO;
-	private final Window[] windows = { Window.AUTO, Window.AUTO, Window.AUTO, Window.AUTO };
+	/** The EMIFA chip selects with a window: SDRAM at CS0, async memory at CS2..CS5. */
+	private static final int[] CS = { 0, 2, 3, 4, 5 };
+	private final Window[] windows = { Window.AUTO, Window.AUTO, Window.AUTO, Window.AUTO, Window.AUTO };
 	private final Set<Part> seen = EnumSet.noneOf(Part.class);
 	/** Every 32-bit constant the code builds with MVK(L) and MVKH. */
 	private final Set<Long> built = new HashSet<>();
+	/**
+	 * Every address the code reads or writes by a reference (constant propagation's), and those it
+	 * writes: code that loads a register block's base from a variable builds no address.
+	 */
+	private final Set<Long> read = new HashSet<>(), written = new HashSet<>();
 	private boolean megamodule;
 	/** The devices whose map has been applied (their shared part), 0 for none. */
 	private int devices;
@@ -139,6 +151,9 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 		options.registerOption(OPTION, DeviceMap.AUTO, null,
 			"Auto: the megamodule map when the code builds the addresses of its registers, and a device's map " +
 				"on evidence of its family. None: never. Otherwise the map of the chosen megamodule or device.");
+		options.registerOption(WINDOW + 0, Window.AUTO, null,
+			"EMIFA SDRAM window CS0, with a device map. Auto: memory where the program's image lies in it or the code " +
+				"writes SDCR, otherwise none: its addresses are also the float constants from 2.0 up.");
 		for (int cs = 2; cs <= 5; cs++)
 			options.registerOption(WINDOW + cs, Window.AUTO, null,
 				"EMIFA async window CS" + cs + ", with a device map. Auto: memory where the program's image lies in it, " +
@@ -148,7 +163,7 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 	@Override
 	public void optionsChanged(Options options, Program program) {
 		mode = options.getEnum(OPTION, DeviceMap.AUTO);
-		for (int cs = 2; cs <= 5; cs++) windows[cs - 2] = options.getEnum(WINDOW + cs, Window.AUTO);
+		for (int k = 0; k < CS.length; k++) windows[k] = options.getEnum(WINDOW + CS[k], Window.AUTO);
 	}
 
 	@Override
@@ -178,39 +193,61 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 
 	/**
 	 * Runs constant propagation again over the program's code once blocks are made: it adds
-	 * references only to addresses in memory, and ran before these blocks existed. Skipped where
-	 * the user has turned it off.
+	 * references only to addresses in memory (or already referenced), and ran before these blocks
+	 * existed. Then this analyzer once more, after it, for the evidence the new references give (a
+	 * write of SDCR, once EMIFA's registers are a block); that run schedules again only if it makes
+	 * something. Skipped where the user has turned propagation off.
 	 */
 	private static boolean propagate(Program program, boolean changed) {
 		if (!changed) return false;
 		AutoAnalysisManager manager = AutoAnalysisManager.getAnalysisManager(program);
 		Analyzer analyzer = manager.getAnalyzer(PROPAGATION);
 		if (analyzer == null || !program.getOptions(Program.ANALYSIS_PROPERTIES).getBoolean(PROPAGATION, false)) return true;
-		manager.scheduleOneTimeAnalysis(analyzer, program.getMemory().getExecuteSet());
+		AddressSetView code = program.getMemory().getExecuteSet();
+		manager.scheduleOneTimeAnalysis(analyzer, code);
+		Analyzer self = manager.getAnalyzer(NAME);
+		if (self != null) manager.scheduleOneTimeAnalysis(self, code);
 		return true;
 	}
 
 	/** The SYSCFG unlock, or addresses in three peripheral blocks one of which is a system block. */
 	private boolean familyEvidence() {
-		if (built.containsAll(List.of(C6000DeviceMaps.KEY0, C6000DeviceMaps.KEY1, C6000DeviceMaps.KICK0R, C6000DeviceMaps.KICK1R)))
-			return true;
+		if (unlock()) return true;
 		Set<String> touched = touched();
 		return touched.size() >= 3 && touched.stream().anyMatch(C6000DeviceMaps.SYSTEM::contains);
 	}
 
-	/** The peripheral blocks, of any device, that the code builds an address in. */
+	/**
+	 * The keys built and KICK0R and KICK1R addressed: built, or written by a reference (SPRUH79C
+	 * 10.5.5: the unlock is the two writes, however the address is formed).
+	 */
+	private boolean unlock() {
+		return built.containsAll(List.of(C6000DeviceMaps.KEY0, C6000DeviceMaps.KEY1)) &&
+			(built.contains(C6000DeviceMaps.KICK0R) || written.contains(C6000DeviceMaps.KICK0R)) &&
+			(built.contains(C6000DeviceMaps.KICK1R) || written.contains(C6000DeviceMaps.KICK1R));
+	}
+
+	/** The addresses the code builds or reads and writes by a reference. */
+	private Set<Long> addressed() {
+		Set<Long> all = new HashSet<>(built);
+		all.addAll(read);
+		all.addAll(written);
+		return all;
+	}
+
+	/** The peripheral blocks, of any device, that the code addresses. */
 	private Set<String> touched() {
 		Set<String> names = new HashSet<>();
-		for (long v : built)
+		for (long v : addressed())
 			for (C6000DeviceMaps.Block b : C6000DeviceMaps.BLOCKS)
 				if (b.kind() == C6000DeviceMaps.Kind.REG && v >= b.start() && v <= b.end()) names.add(b.name());
 		return names;
 	}
 
-	/** The devices that have a peripheral block at every peripheral address the code builds. */
+	/** The devices that have a peripheral block at every peripheral address the code addresses. */
 	private int candidates() {
 		int mask = C6000DeviceMaps.ALL;
-		for (long v : built) {
+		for (long v : addressed()) {
 			int have = 0;
 			for (C6000DeviceMaps.Block b : C6000DeviceMaps.BLOCKS)
 				if (b.kind() == C6000DeviceMaps.Kind.REG && v >= b.start() && v <= b.end()) have |= b.devices();
@@ -298,8 +335,7 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 	}
 
 	private String evidence() {
-		boolean keys = built.containsAll(List.of(C6000DeviceMaps.KEY0, C6000DeviceMaps.KEY1, C6000DeviceMaps.KICK0R, C6000DeviceMaps.KICK1R));
-		return (keys ? "the SYSCFG unlock; " : "") + "peripheral blocks addressed " + new java.util.TreeSet<>(touched());
+		return (unlock() ? "the SYSCFG unlock; " : "") + "peripheral blocks addressed " + new java.util.TreeSet<>(touched());
 	}
 
 	/**
@@ -356,16 +392,18 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 		if (gaps.isEmpty()) notes.add(name + ": the program already holds all of it");
 	}
 
-	/** The EMIFA async windows, by option or by evidence. */
+	/** The EMIFA windows, by option or by evidence. */
 	private boolean applyWindows(Program program, MessageLog log) {
 		Memory memory = program.getMemory();
 		AddressSpace space = program.getAddressFactory().getDefaultAddressSpace();
 		boolean changed = false;
-		for (int cs = 2; cs <= 5; cs++) {
-			String name = "EMIFA_CS" + cs;
+		Set<Long> addressed = addressed();
+		for (int k = 0; k < CS.length; k++) {
+			int cs = CS[k];
+			String name = cs == 0 ? "EMIFA_SDRAM" : "EMIFA_CS" + cs;
 			long[] r = shared(name, devices);
 			if (r == null || made.contains(name)) continue;
-			Window w = windows[cs - 2];
+			Window w = windows[k];
 			if (w == Window.NONE) continue;
 			Address s = space.getAddress(r[0]), e = space.getAddress(r[1]);
 			String why = null;
@@ -376,12 +414,16 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 				isVolatile = true;
 			}
 			else if (image(memory, s, e)) why = "the program's image lies in it";
-			else if (built.contains(C6000DeviceMaps.ceCfg(cs))) {
+			// SDRAM: an address in it is no evidence, since its range is that of the floats from 2.0 up.
+			else if (cs == 0) {
+				if (written.contains(C6000DeviceMaps.SDCR) || built.contains(C6000DeviceMaps.SDCR)) why = "the code addresses SDCR";
+			}
+			else if (addressed.contains(C6000DeviceMaps.ceCfg(cs))) {
 				why = "the code addresses CE" + cs + "CFG";
 				isVolatile = true;
 			}
 			else {
-				for (long v : built)
+				for (long v : addressed)
 					if (v >= r[0] && v <= r[1]) {
 						why = "the code addresses it";
 						isVolatile = true;
@@ -405,7 +447,10 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 		return false;
 	}
 
-	/** Records the constants the code in the set builds, MVK(L) then MVKH, and the megamodule parts they address. */
+	/**
+	 * Records the constants the code in the set builds, MVK(L) then MVKH, and the megamodule parts
+	 * they address; and the addresses its references read and write.
+	 */
 	private void scan(Program program, AddressSetView set, TaskMonitor monitor) throws CancelledException {
 		Map<Register, Long> low = new HashMap<>();
 		Address last = null;
@@ -414,6 +459,13 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 			// A gap is another run of code: a low half from before it is not this one's.
 			if (last == null || !insn.getMinAddress().equals(last)) low.clear();
 			last = insn.getMaxAddress().next();
+			for (Reference ref : insn.getReferencesFrom()) {
+				RefType type = ref.getReferenceType();
+				if (!ref.isMemoryReference() || !ref.getToAddress().isMemoryAddress()) continue;
+				long to = ref.getToAddress().getOffset();
+				if (type.isWrite()) written.add(to);
+				else if (type.isRead()) read.add(to);
+			}
 			String mnemonic = insn.getMnemonicString();
 			if (insn.getNumOperands() != 2 || !mnemonic.startsWith("MVK")) continue;
 			Scalar value = insn.getScalar(0);

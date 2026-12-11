@@ -59,6 +59,7 @@ public class C6000DeviceMapTest extends GhidraScript {
 				mem("L2ROM", 0x00700000L, 0x100000, false);
 				mapped("L2ROM_GLOBAL", 0x11700000L, 0x100000, 0x00700000L);
 				mem("DDR2", 0xc0000000L, 0x10000000L, true);
+				// SDCR is written through EMIFA's base.
 				mem("EMIFA_SDRAM", 0x40000000L, 0x20000000L, true);
 				// The C6746 lacks these.
 				none("SATA", "LCDC", "USB1", "ONCHIP_RAM", "EMIFB_CTRL", "MCASP1_CTRL");
@@ -160,7 +161,8 @@ public class C6000DeviceMapTest extends GhidraScript {
 				mapped("L2RAM_GLOBAL", 0x11800000L, 0x10000, 0x00800000L);
 				reg("SPI1", 0x01f0e000L, 0x1000);
 				reg("SYSCFG0", 0x01c14000L, 0x1000);
-				none("SPI0", "MMCSD0", "UART1", "MCBSP0", "EMIFA_CS2", "EMIFA_CS3", "EMIFA_CS5");
+				// No SDCR written: no EMIFA SDRAM, though the device has it.
+				none("SPI0", "MMCSD0", "UART1", "MCBSP0", "EMIFA_CS2", "EMIFA_CS3", "EMIFA_CS5", "EMIFA_SDRAM");
 				mem("EMIFA_CS4", 0x64000000L, 0x2000000, true);
 				label("PLLC1_EMUCNT1", 0x01e1a1f4L);
 				peripherals(323);

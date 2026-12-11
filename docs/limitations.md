@@ -185,12 +185,17 @@ chosen. Names are labels only: no structure types are applied, so a PaRAM set or
 reads as separate words. Where a manual misprints a name or an address (MPU2 PROG7_MPEAR; three
 of VPIF channel 1's names) the layout of the other instances is used. In Auto it is applied only on evidence of
 the family (the SYSCFG unlock, or three peripheral blocks addressed with one system block) on
-top of the megamodule's, and narrowed by the peripheral blocks the code addresses: code that
+top of the megamodule's, and narrowed by the peripheral blocks the code addresses. An address
+counts where MVK(L) and MVKH build it or where constant propagation's reference reads or writes
+it, as a store through a block's base loaded from a variable; with the variable not yet
+initialised (no cinit applied), that address is unknown and does not count. Code that
 addresses only blocks every device has gets only what every device has (L2 RAM of 64K, the
 C6742's, and no SPI1, which the two families place differently). Choose the device for its
 full map. NAND mode (NANDFCR) is not read: what the code stores is not followed, only the
-addresses it builds, so a NAND window counts as addressed only where its addresses or its
-CEnCFG are built. A memory the program holds at both of its addresses is filled at each and
+addresses it builds or references, so a NAND window counts as addressed only where its
+addresses or its CEnCFG are. EMIFA SDRAM (CS0) is not made from addresses in it, as its range
+0x4000 0000..0x5FFF FFFF is also that of the float constants from 2.0 up: in Auto only where the
+program's image lies in it or the code addresses SDCR; its option forces it. A memory the program holds at both of its addresses is filled at each and
 not mapped. The blocks are made late in analysis, after Create Address Tables; constant
 propagation then runs a second time over the code, which takes a few seconds on a large image.
 An address window counts as holding the image only where loaded bytes lie in it. The OMAP-L138's DSP side has the C6748's map (SPRS586J); its ARM's blocks are not
