@@ -154,6 +154,17 @@
 
 ### Added
 
+* `C6000 Device Memory Map`: the registers of the C674x and C64x+ megamodule (TI SPRUFK5A,
+  SPRU871: interrupt controller, power-down controller, IDMA, bandwidth management, cache
+  control, MAR and memory protection, 502 registers at 0180 0000h..0184 C064h) get a volatile,
+  uninitialised `megamodule` block and their names. Without a block the decompiler treats them
+  as memory: a read-back nothing uses is deleted, and a polled register is read once. The
+  analyzer's option *Device memory map* is Auto, None or C674x/C64x+ megamodule. Auto applies
+  the map only where the code builds, with MVK(L) and MVKH, register addresses from two of the
+  megamodule's parts: the C64x shares these languages without a megamodule, and has cache
+  control registers of the same names (SPRU610). Memory that is already there is left as it
+  is. See docs/limitations.md.
+
 * `C6000 Data Page`: B14, the data page pointer, gets the value the start-up code loads into it
   at every function but the one that loads it, so B14-relative accesses to near data read as
   the globals they address instead of offsets from `unaff_B14`. The value is taken only where

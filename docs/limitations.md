@@ -164,6 +164,20 @@ read. Variables are written into new memory where the image has none at their ru
 into a block of their own split out of memory that is there but not initialised, and over
 zeros; memory that already holds other bytes is left as it is.
 
+`C6000 Device Memory Map` gives the registers of the C674x and C64x+ megamodule (SPRUFK5A,
+SPRU871) a volatile block and their names. The C64x shares these languages without a
+megamodule, but has cache control registers of the same names (SPRU610). So in Auto the
+analyzer decides from the code alone, and cache registers alone are not enough: it counts
+register addresses that MVK(L) and MVKH build into the same register in straight-line code, and
+needs them from at least two of the interrupt selector and exception registers, the power-down
+controller, the IDMA and bandwidth registers, and the cache and memory-protection registers. An
+address built any other way, or only the event registers at the start of the space, does not
+count; set the option to C674x/C64x+ megamodule for such a program. Where memory already covers
+part of 0180 0000h..0184 FFFFh no block is made and only the registers inside that memory are
+named. AEGMUX0 and AEGMUX1 are not named: they exist on devices with advanced event triggering
+only, and both guides give them at 0181 0140h, outside the interrupt controller. The
+peripherals of a particular device are not part of the map.
+
 Native lifting latches branches issued in each other's delay windows where that is what
 the hardware runs on every path (`C6000 Nested Branch Lifting`): each such branch records
 its predicate and target as it issues, and the instruction it lands behind transfers. Two
