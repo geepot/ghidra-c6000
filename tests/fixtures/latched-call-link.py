@@ -33,23 +33,31 @@ Control, known-good as a jump: f5 is f4 with MVK 1,B0 beside h5's [!B0] B, so B0
 the BNOP and the call: the call goes even where the jump does not, with no link set for it, and h5 is
 not shown to come back through its link.
 
+f6 is f4 with h6's [!B0] B going to a return, and the epilogue in its delay slots: B3 back from A11,
+A11 reloaded. Where the BNOP does not go, B0 is zero and that branch surely does: nothing runs on past
+its window, where the link is gone. f6's landing must be a call, which falls through to ret6.
+
+Control, known-good as a jump: f7 is f6 with no call in h7 and MVK 1,B0 between its BNOP and its
+[!B0] B: that branch is shown not to go with the BNOP, but it never goes, so h7 runs on past its
+window into hj7 with its link gone, and is not shown to come back through it.
+
 Hand-written assembly (cl6x 8.5.0 -mv6740 --abi=eabi --no_compress, linked with the command file below
 and --unused_section_elimination=off), no firmware bytes. The shape is the one a compiled firmware image
 has, with its restores of saved registers replaced by ADDs. C6000LatchedCallLinkTest.java prepare
-makes f, g and k, and the same of each copy (f2 to f5), functions with no name (SourceType.DEFAULT),
-and leaves h to h5 none.
+makes f, g and k, and the same of each copy (f2 to f7), functions with no name (SourceType.DEFAULT),
+and leaves h to h7 none.
 
 WORDS are the linked image's 32-bit words from 0x1000 (no compact packets), the same values in either
 byte order. Linker command file:
 
     -heap 0
     -stack 0
-    MEMORY { CODE: o=0x1000 l=0x400 }
+    MEMORY { CODE: o=0x1000 l=0x500 }
     SECTIONS { .text > CODE }
 
 Source:
 
-            .global f, f2, f3, f4, f5
+            .global f, f2, f3, f4, f5, f6, f7
             .sect ".text"
             .nocmp
     f:      MV      .L2     B3,B13
@@ -245,6 +253,94 @@ Source:
             NOP             5
     g5:     ADDK    .S1     0x10,A4
             B       .S2     B3
+            NOP             5
+            .align  32
+    f6:     MV      .L2     B3,B13
+            CMPEQ   .L2     2,B4,B0
+      [!B0] OR      .L2     0,B13,B3
+    ||[!B0] B       .S1     g6
+      [ B0] B       .S1     h6
+      [!B0] ADD     .L1     1,A4,A4
+      [!B0] ADD     .L1     2,A4,A4
+      [!B0] ADD     .L1     3,A4,A4
+      [!B0] ADD     .S1     4,A4,A4
+            ADDKPC  .S2     ret6,B3,0
+    ret6:   ADDK    .S1     0x55,A4
+            MV      .L2     B13,B3
+            B       .S2     B3
+            NOP             5
+    h6:     MV      .L1X    B3,A11
+    ||      STW     .D2T1   A11,*B15--[2]
+            CALLP   .S2     k6,B3
+            CMPLT   .L1     3,B5,A0
+            CMPEQ   .L2     3,B5,B0
+      [ A0] B       .S1     hout6
+    ||[ A0] MVK     .S2     0,B0
+            NOP             5
+      [ B0] BNOP    .S1     hj6,3
+      [!B0] B       .S1     hret6
+      [ B0] B       .S1     k6
+            MV      .L2X    A11,B3
+            LDW     .D2T1   *++B15[2],A11
+            NOP             2
+    hj6:    ADDKPC  .S2     back6,B3,4
+    back6:  ADDK    .S1     0x20,A4
+    hout6:  MV      .L2X    A11,B3
+            LDW     .D2T1   *++B15[2],A11
+            NOP             4
+            B       .S2     B3
+            NOP             5
+    hret6:  B       .S2     B3
+            NOP             5
+    k6:     ADDK    .S1     1,A4
+            B       .S2     B3
+            NOP             5
+    g6:     ADDK    .S1     0x10,A4
+            B       .S2     B3
+            NOP             5
+            .align  32
+    f7:     MV      .L2     B3,B13
+            CMPEQ   .L2     2,B4,B0
+      [!B0] OR      .L2     0,B13,B3
+    ||[!B0] B       .S1     g7
+      [ B0] B       .S1     h7
+      [!B0] ADD     .L1     1,A4,A4
+      [!B0] ADD     .L1     2,A4,A4
+      [!B0] ADD     .L1     3,A4,A4
+      [!B0] ADD     .S1     4,A4,A4
+            ADDKPC  .S2     ret7,B3,0
+    ret7:   ADDK    .S1     0x55,A4
+            MV      .L2     B13,B3
+            B       .S2     B3
+            NOP             5
+    h7:     MV      .L1X    B3,A11
+    ||      STW     .D2T1   A11,*B15--[2]
+            CALLP   .S2     k7,B3
+            CMPLT   .L1     3,B5,A0
+            CMPEQ   .L2     3,B5,B0
+      [ A0] B       .S1     hout7
+    ||[ A0] MVK     .S2     0,B0
+            NOP             5
+      [ B0] BNOP    .S1     hj7,3
+            MVK     .L2     1,B0
+      [!B0] B       .S1     hret7
+            MV      .L2X    A11,B3
+            LDW     .D2T1   *++B15[2],A11
+            NOP             3
+    hj7:    ADDKPC  .S2     back7,B3,4
+    back7:  ADDK    .S1     0x20,A4
+    hout7:  MV      .L2X    A11,B3
+            LDW     .D2T1   *++B15[2],A11
+            NOP             4
+            B       .S2     B3
+            NOP             5
+    hret7:  B       .S2     B3
+            NOP             5
+    k7:     ADDK    .S1     1,A4
+            B       .S2     B3
+            NOP             5
+    g7:     ADDK    .S1     0x10,A4
+            B       .S2     B3
             NOP             5"""
 
 from pathlib import Path
@@ -278,6 +374,18 @@ WORDS = [
     0x0004A35A, 0x20000590, 0x02002050, 0x00004000, 0x01858162, 0x02001050, 0x01AC1FDA, 0x05BC52E4,
     0x00006000, 0x000C0362, 0x00008000, 0x020000D0, 0x000C0362, 0x00008000, 0x02000850, 0x000C0362,
     0x00008000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+    0x068C0FDA, 0x00104A5A, 0x31B40FDB, 0x30001410, 0x20000710, 0x32102058, 0x32104058, 0x32106058,
+    0x321081A0, 0x01820162, 0x02002AD0, 0x01B40FDA, 0x000C0362, 0x00008000, 0x058C1FD9, 0x05BC54F4,
+    0x10000A92, 0x00147AD8, 0x00146A5A, 0xC0000711, 0xC000002A, 0x00008000, 0x200C6120, 0x30000990,
+    0x20000690, 0x01AC1FDA, 0x05BC52E4, 0x00002000, 0x01858162, 0x02001050, 0x01AC1FDA, 0x05BC52E4,
+    0x00006000, 0x000C0362, 0x00008000, 0x000C0362, 0x00008000, 0x020000D0, 0x000C0362, 0x00008000,
+    0x02000850, 0x000C0362, 0x00008000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+    0x068C0FDA, 0x00104A5A, 0x31B40FDB, 0x30001410, 0x20000710, 0x32102058, 0x32104058, 0x32106058,
+    0x321081A0, 0x01820162, 0x02002AD0, 0x01B40FDA, 0x000C0362, 0x00008000, 0x058C1FD9, 0x05BC54F4,
+    0x10000A92, 0x00147AD8, 0x00146A5A, 0xC0000711, 0xC000002A, 0x00008000, 0x200C6120, 0x0004A35A,
+    0x30000590, 0x01AC1FDA, 0x05BC52E4, 0x00004000, 0x01858162, 0x02001050, 0x01AC1FDA, 0x05BC52E4,
+    0x00006000, 0x000C0362, 0x00008000, 0x000C0362, 0x00008000, 0x020000D0, 0x000C0362, 0x00008000,
+    0x02000850, 0x000C0362, 0x00008000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
 ]
 
 
