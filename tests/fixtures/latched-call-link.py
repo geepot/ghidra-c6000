@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""A branch latched behind another whose link ADDKPC writes in its last delay slot is a call, also
+when its target is code of the caller's body that saves the link first: the code behind its landing
+runs when the callee returns. Usage: IMAGE [be].
+
+f's [!B0] B to g issues at cycle 0 and its [B0] B to h at cycle 1, in g's window (SPRUFE8B 4.2.6,
+p. 594 and Table 4-11: five delay slots between a branch and its target code; B p. 151). ADDKPC
+writes ret to B3 at cycle 6, the fifth delay slot of the branch to h (SPRUFE8B 4.2.1, p. 588:
+single-cycle instructions complete in E1), so h returns to ret: with b == 2, f runs h and then ret.
+h is no function of its own and nearer to the branch than g, so it reads as f's own code. It saves
+its link in A11, a register a call preserves (SPRAB89B 3.2), and on [B0] jumps to hj with BNOP and
+calls k with a B in that BNOP's last delay slot: the jump lands first, ADDKPC at hj sets the link to
+back, and the call lands in front of back, so k returns there (the jump-and-call pair cl6x emits;
+SPRUFE8B 4.2.6; BNOP p. 165; ADDKPC p. 113). h then gets B3 back from A11 and returns through it.
+C6000 Nested Branch Lifting latches f's two branches; the landing of the branch to h must be a call,
+which falls through to ret, and f's body and C must hold ret.
+
+Control, known-good as a jump: f2 is f with hj2's ADDKPC one NOP cycle short, so the link it sets is
+the instruction before the one k2's call lands in front of; h2 is then not shown to come back through
+its link, and f2's branch to h2 stays a jump.
+
+Hand-written assembly (cl6x 8.5.0 -mv6740 --abi=eabi --no_compress, linked with the command file below
+and --unused_section_elimination=off), no firmware bytes. The shape is the one a compiled firmware image
+has, with its restores of saved registers replaced by ADDs. C6000LatchedCallLinkTest.java prepare
+makes f, g, k, f2, g2 and k2 functions with no name (SourceType.DEFAULT), and leaves h and h2 none.
+
+WORDS are the linked image's 32-bit words from 0x1000 (no compact packets), the same values in either
+byte order. Linker command file:
+
+    -heap 0
+    -stack 0
+    MEMORY { CODE: o=0x1000 l=0x200 }
+    SECTIONS { .text > CODE }
+
+Source:
+
+            .global f, f2
+            .sect ".text"
+            .nocmp
+    f:      MV      .L2     B3,B13
+            CMPEQ   .L2     2,B4,B0
+      [!B0] OR      .L2     0,B13,B3
+    ||[!B0] B       .S1     g
+      [ B0] B       .S1     h
+      [!B0] ADD     .L1     1,A4,A4
+      [!B0] ADD     .L1     2,A4,A4
+      [!B0] ADD     .L1     3,A4,A4
+      [!B0] ADD     .S1     4,A4,A4
+            ADDKPC  .S2     ret,B3,0
+    ret:    ADDK    .S1     0x55,A4
+            MV      .L2     B13,B3
+            B       .S2     B3
+            NOP             5
+    h:      MV      .L1X    B3,A11
+    ||      STW     .D2T1   A11,*B15--[2]
+            CMPEQ   .L2     3,B5,B0
+      [ B0] BNOP    .S1     hj,4
+      [ B0] B       .S1     k
+            ADDK    .S1     0x40,A4
+            B       .S1     hout
+            NOP             5
+    hj:     ADDKPC  .S2     back,B3,4
+    back:   ADDK    .S1     0x20,A4
+    hout:   MV      .L2X    A11,B3
+            LDW     .D2T1   *++B15[2],A11
+            NOP             4
+            B       .S2     B3
+            NOP             5
+    k:      ADDK    .S1     1,A4
+            B       .S2     B3
+            NOP             5
+    g:      ADDK    .S1     0x10,A4
+            B       .S2     B3
+            NOP             5
+            .align  32
+    f2:      MV      .L2     B3,B13
+            CMPEQ   .L2     2,B4,B0
+      [!B0] OR      .L2     0,B13,B3
+    ||[!B0] B       .S1     g2
+      [ B0] B       .S1     h2
+      [!B0] ADD     .L1     1,A4,A4
+      [!B0] ADD     .L1     2,A4,A4
+      [!B0] ADD     .L1     3,A4,A4
+      [!B0] ADD     .S1     4,A4,A4
+            ADDKPC  .S2     ret2,B3,0
+    ret2:    ADDK    .S1     0x55,A4
+            MV      .L2     B13,B3
+            B       .S2     B3
+            NOP             5
+    h2:      MV      .L1X    B3,A11
+    ||      STW     .D2T1   A11,*B15--[2]
+            CMPEQ   .L2     3,B5,B0
+      [ B0] BNOP    .S1     hj2,4
+      [ B0] B       .S1     k2
+            ADDK    .S1     0x40,A4
+            B       .S1     hout2
+            NOP             5
+    hj2:     ADDKPC  .S2     back2,B3,3
+    back2:   ADDK    .S1     0x20,A4
+    hout2:   MV      .L2X    A11,B3
+            LDW     .D2T1   *++B15[2],A11
+            NOP             4
+            B       .S2     B3
+            NOP             5
+    k2:      ADDK    .S1     1,A4
+            B       .S2     B3
+            NOP             5
+    g2:      ADDK    .S1     0x10,A4
+            B       .S2     B3
+            NOP             5"""
+
+from pathlib import Path
+import struct
+import sys
+
+WORDS = [
+    0x068C0FDA, 0x00104A5A, 0x31B40FDB, 0x30001010, 0x20000710, 0x32102058, 0x32104058, 0x32106058,
+    0x321081A0, 0x01820162, 0x02002AD0, 0x01B40FDA, 0x000C0362, 0x00008000, 0x058C1FD9, 0x05BC54F4,
+    0x00146A5A, 0x20068120, 0x20000690, 0x02002050, 0x00000410, 0x00008000, 0x01878162, 0x02001050,
+    0x01AC1FDA, 0x05BC52E4, 0x00006000, 0x000C0362, 0x00008000, 0x020000D0, 0x000C0362, 0x00008000,
+    0x02000850, 0x000C0362, 0x00008000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+    0x068C0FDA, 0x00104A5A, 0x31B40FDB, 0x30001010, 0x20000710, 0x32102058, 0x32104058, 0x32106058,
+    0x321081A0, 0x01820162, 0x02002AD0, 0x01B40FDA, 0x000C0362, 0x00008000, 0x058C1FD9, 0x05BC54F4,
+    0x00146A5A, 0x20068120, 0x20000690, 0x02002050, 0x00000410, 0x00008000, 0x01876162, 0x02001050,
+    0x01AC1FDA, 0x05BC52E4, 0x00006000, 0x000C0362, 0x00008000, 0x020000D0, 0x000C0362, 0x00008000,
+    0x02000850, 0x000C0362, 0x00008000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+]
+
+
+def main():
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != "be"):
+        raise SystemExit(__doc__)
+    endian = ">" if len(sys.argv) == 3 else "<"
+    image = bytearray(4 * len(WORDS))
+    for index, word in enumerate(WORDS):
+        struct.pack_into(endian + "I", image, 4 * index, word)
+    Path(sys.argv[1]).write_bytes(image)
+
+
+if __name__ == "__main__":
+    main()
