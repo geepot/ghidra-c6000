@@ -6,8 +6,9 @@
 // ADDKPC at 0x1024, must call h and fall through to ret, and f's body and C hold ret. f2's, whose h2
 // sets a link the call does not land in front of, stays a jump; f3's, whose h3 calls first, is a call
 // too, and so are f4's, whose h4 has a branch on the other predicate inside its pair, and f6's, whose
-// h6 has its epilogue in that branch's window; f5's and f7's, whose h5 and h7 rewrite B0 between
-// their BNOP and the branch behind it, stay jumps. Run as preScript with "prepare", then as postScript.
+// h6 has its epilogue in that branch's window, and f8's, whose h8 returns from inside its BNOP's
+// window; f5's and f7's, whose h5 and h7 rewrite B0 between their BNOP and the branch behind it, and
+// f9's and f10's, whose h9 and h10 return without B3 given back, stay jumps. Run as preScript with "prepare", then as postScript.
 import ghidra.app.cmd.function.CreateFunctionCmd;
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.script.GhidraScript;
@@ -19,13 +20,16 @@ public class C6000LatchedCallLinkTest extends GhidraScript {
 		F4 = 0x11e0L, LANDING4 = 0x1204L, RET4 = 0x1208L, H4 = 0x1218L, K4 = 0x1268L, G4 = 0x1274L,
 		F5 = 0x1280L, LANDING5 = 0x12a4L, H5 = 0x12b8L, K5 = 0x130cL, G5 = 0x1318L,
 		F6 = 0x1340L, LANDING6 = 0x1364L, RET6 = 0x1368L, H6 = 0x1378L, K6 = 0x13d4L, G6 = 0x13e0L,
-		F7 = 0x1400L, LANDING7 = 0x1424L, H7 = 0x1438L, K7 = 0x1494L, G7 = 0x14a0L;
+		F7 = 0x1400L, LANDING7 = 0x1424L, H7 = 0x1438L, K7 = 0x1494L, G7 = 0x14a0L,
+		F8 = 0x14c0L, LANDING8 = 0x14e4L, RET8 = 0x14e8L, H8 = 0x14f8L, K8 = 0x1548L, G8 = 0x1554L,
+		F9 = 0x1560L, LANDING9 = 0x1584L, H9 = 0x1598L, K9 = 0x15e8L, G9 = 0x15f4L,
+		F10 = 0x1600L, LANDING10 = 0x1624L, H10 = 0x1638L, K10 = 0x1688L, G10 = 0x1694L;
 
 	@Override
 	protected void run() throws Exception {
 		if (java.util.Arrays.asList(getScriptArgs()).contains("prepare")) {
 			currentProgram.getSymbolTable().addExternalEntryPoint(toAddr(F));
-			for (long at : new long[] { F, G, K, F2, G2, K2, F3, G3, K3, F4, G4, K4, F5, G5, K5, F6, G6, K6, F7, G7, K7 }) {
+			for (long at : new long[] { F, G, K, F2, G2, K2, F3, G3, K3, F4, G4, K4, F5, G5, K5, F6, G6, K6, F7, G7, K7, F8, G8, K8, F9, G9, K9, F10, G10, K10 }) {
 				disassemble(toAddr(at));
 				if (!new CreateFunctionCmd(toAddr(at)).applyTo(currentProgram, monitor))
 					throw new AssertionError("latched-call-link: no function made at " + toAddr(at));
@@ -75,6 +79,13 @@ public class C6000LatchedCallLinkTest extends GhidraScript {
 		if (!landing6.getFlowType().isCall() || landing6.getFallThrough() == null || !landing6.getFallThrough().equals(toAddr(RET6)))
 			throw new AssertionError("latched-call-link: f6's landing at " + toAddr(LANDING6) + " is " + landing6.getFlowType() +
 				", not a call that returns to " + toAddr(RET6));
+		// h8 returns on [B0] from inside its BNOP's window, with B3 given back first.
+		var landing8 = getInstructionAt(toAddr(LANDING8));
+		if (landing8 == null || !java.util.Arrays.asList(landing8.getFlows()).contains(toAddr(H8)))
+			throw new AssertionError("latched-call-link: f8's branch to h8 does not land at " + toAddr(LANDING8) + " (" + landing8 + ")");
+		if (!landing8.getFlowType().isCall() || landing8.getFallThrough() == null || !landing8.getFallThrough().equals(toAddr(RET8)))
+			throw new AssertionError("latched-call-link: f8's landing at " + toAddr(LANDING8) + " is " + landing8.getFlowType() +
+				", not a call that returns to " + toAddr(RET8));
 		// The control: hj2's link is one instruction early, so h2 is not shown to return through it.
 		var landing2 = getInstructionAt(toAddr(LANDING2));
 		if (landing2 == null || !java.util.Arrays.asList(landing2.getFlows()).contains(toAddr(H2)))
@@ -93,6 +104,18 @@ public class C6000LatchedCallLinkTest extends GhidraScript {
 			throw new AssertionError("latched-call-link: f7's branch to h7 does not land at " + toAddr(LANDING7) + " (" + landing7 + ")");
 		if (landing7.getFlowType().isCall())
 			throw new AssertionError("latched-call-link: f7's landing at " + toAddr(LANDING7) + " is a call, though h7 runs on with its link gone");
+		// The control: h9's return reads B3 before it is given back.
+		var landing9 = getInstructionAt(toAddr(LANDING9));
+		if (landing9 == null || !java.util.Arrays.asList(landing9.getFlows()).contains(toAddr(H9)))
+			throw new AssertionError("latched-call-link: f9's branch to h9 does not land at " + toAddr(LANDING9) + " (" + landing9 + ")");
+		if (landing9.getFlowType().isCall())
+			throw new AssertionError("latched-call-link: f9's landing at " + toAddr(LANDING9) + " is a call, though h9 returns through B3 as its call left it");
+		// The control: h10 gives B3 back only on the other predicate.
+		var landing10 = getInstructionAt(toAddr(LANDING10));
+		if (landing10 == null || !java.util.Arrays.asList(landing10.getFlows()).contains(toAddr(H10)))
+			throw new AssertionError("latched-call-link: f10's branch to h10 does not land at " + toAddr(LANDING10) + " (" + landing10 + ")");
+		if (landing10.getFlowType().isCall())
+			throw new AssertionError("latched-call-link: f10's landing at " + toAddr(LANDING10) + " is a call, though h10 gives B3 back only where its return does not go");
 		println("C6000_LATCHED_CALL_LINK_OK");
 	}
 }
