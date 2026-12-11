@@ -71,6 +71,7 @@ CORE = [
     case("ldw-align-call", "LdwAlignCall", "C6000_LDW_ALIGN_CALL_OK", None, analysis=True),
     case("predicate-rewrite", "PredicateRewrite", "C6000_PREDICATE_REWRITE_OK", None, analysis=True),
     case("latched-call-link", "LatchedCallLink", "C6000_LATCHED_CALL_LINK_OK", None, analysis=True),
+    case("landing-window", "LandingWindow", "C6000_LANDING_WINDOW_OK", None, analysis=True),
     case("entry-call", "EntryCall", "C6000_ENTRY_CALL_OK", None, analysis=True),
     case("interrupt-table", "InterruptTable", "C6000_INTERRUPT_TABLE_OK", None, analysis=True),
     case("auto-init", "AutoInit", "C6000_AUTO_INIT_OK", None, analysis=True),
@@ -432,6 +433,8 @@ def main():
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
                 elif fixture == "latched-call-link":
                     command += ["-preScript", "C6000LatchedCallLinkTest.java", "prepare"]
+                elif fixture == "landing-window":
+                    command += ["-preScript", "C6000LandingWindowTest.java", "prepare"]
                 elif fixture == "wide-call-window":
                     command += ["-preScript", "C6000WideCallWindowTest.java", "prepare"]
                 elif fixture == "far-call-pair":
