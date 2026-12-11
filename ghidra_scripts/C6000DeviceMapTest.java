@@ -63,8 +63,8 @@ public class C6000DeviceMapTest extends GhidraScript {
 				mem("EMIFA_SDRAM", 0x40000000L, 0x20000000L, true);
 				// The C6746 lacks these.
 				none("SATA", "LCDC", "USB1", "ONCHIP_RAM", "EMIFB_CTRL", "MCASP1_CTRL");
-				// CS2 is addressed (around the board block), CS3's configuration register is; CS4
-				// and CS5 nothing.
+				// CS2 is read (around the board block), CS3's configuration register is addressed;
+				// CS4 nothing, CS5 only a constant built in it.
 				reg("EMIFA_CS2", 0x60001000L, 0x1fff000);
 				reg("EMIFA_CS3", 0x62000000L, 0x2000000);
 				none("EMIFA_CS4", "EMIFA_CS5");

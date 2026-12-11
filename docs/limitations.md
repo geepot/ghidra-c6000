@@ -192,8 +192,9 @@ initialised (no cinit applied), that address is unknown and does not count. Code
 addresses only blocks every device has gets only what every device has (L2 RAM of 64K, the
 C6742's, and no SPI1, which the two families place differently). Choose the device for its
 full map. NAND mode (NANDFCR) is not read: what the code stores is not followed, only the
-addresses it builds or references, so a NAND window counts as addressed only where its
-addresses or its CEnCFG are. EMIFA SDRAM (CS0) is not made from addresses in it, as its range
+addresses it builds or references, so a NAND window counts only where the code reads or
+writes in it (a constant built in its range is not enough: 6666 6667h, in CS5, is the
+multiplier that divides by ten) or addresses its CEnCFG. EMIFA SDRAM (CS0) is not made from addresses in it, as its range
 0x4000 0000..0x5FFF FFFF is also that of the float constants from 2.0 up: in Auto only where the
 program's image lies in it or the code addresses SDCR; its option forces it. A memory the program holds at both of its addresses is filled at each and
 not mapped. The blocks are made late in analysis, after Create Address Tables; constant
