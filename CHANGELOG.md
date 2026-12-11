@@ -183,14 +183,16 @@
   made. Blocks fill only the gaps the program leaves. The analyzer runs after Create Address
   Tables, which with these blocks in place would take code words whose values fall in them for
   pointer tables and lose the code; constant propagation runs again once blocks are made, for
-  the references that need the memory to exist.
+  the references that need the memory to exist. References that pass adds to addresses outside
+  memory and outside every device's map (small integers a register held, as 32h) are removed.
 
   The peripheral registers are named in their blocks, with the block's name in front
   (SYSCFG0_KICK0R, UART1_LSR), from the register tables of SPRUH79C (C6742/C6746/C6748) and
   SPRUH91D (C6745/C6747): the system blocks, GPIO, timers, EDMA3 (with the PaRAM by set and
   entry, EDMA3_CC0_PARAM5_OPT, and the shadow regions), the serial ports, USB, EMAC, video,
   PWM and capture units, memory controllers and protection units. Registers that share an
-  address (UART1_RBR and UART1_THR) get both names. A register is named only where every
+  address (UART1_RBR and UART1_THR) get both names. Each block's base carries the block's own name as its
+  primary label: a pointer to the base reads GPIO, not the register at offset 0. A register is named only where every
   remaining device has it at that offset by that name. Blocks that hold data (the McASP and
   McBSP data ports, the EMAC control module RAM) are not named.
 

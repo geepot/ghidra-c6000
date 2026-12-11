@@ -128,6 +128,12 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 	/** The devices whose map has been applied (their shared part), 0 for none. */
 	private int devices;
 	private final Set<String> made = new HashSet<>();
+	/**
+	 * While the extra propagation pass is pending: the code it runs over, and the references from
+	 * that code to addresses outside memory before it (propagate). Null otherwise.
+	 */
+	private AddressSetView pending;
+	private Set<List<Long>> unmappedBefore;
 
 	public C6000DeviceMapAnalyzer() {
 		super(NAME, "Gives the C674x megamodule's registers (SPRUFK5) a volatile memory block and their names",
@@ -169,7 +175,9 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 	@Override
 	public boolean added(Program program, AddressSetView set, TaskMonitor monitor, MessageLog log) throws CancelledException {
 		if (mode == DeviceMap.NONE) return false;
+		// The scan first: references to a device's addresses not yet in memory are evidence.
 		scan(program, set, monitor);
+		if (pending != null && set.contains(pending)) prune(program, monitor);
 		boolean family = mode.device != 0 || mode == DeviceMap.AUTO && seen.size() >= 2 && familyEvidence();
 		boolean changed = false;
 		if (!megamodule && (mode != DeviceMap.AUTO || seen.size() >= 2 || family)) {
@@ -196,18 +204,64 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 	 * references only to addresses in memory (or already referenced), and ran before these blocks
 	 * existed. Then this analyzer once more, after it, for the evidence the new references give (a
 	 * write of SDCR, once EMIFA's registers are a block); that run schedules again only if it makes
-	 * something. Skipped where the user has turned propagation off.
+	 * something. Skipped where the user has turned propagation off. The pass is for references into
+	 * the device's addresses: those it adds anywhere else outside memory that run removes (prune).
 	 */
-	private static boolean propagate(Program program, boolean changed) {
+	private boolean propagate(Program program, boolean changed) {
 		if (!changed) return false;
 		AutoAnalysisManager manager = AutoAnalysisManager.getAnalysisManager(program);
 		Analyzer analyzer = manager.getAnalyzer(PROPAGATION);
 		if (analyzer == null || !program.getOptions(Program.ANALYSIS_PROPERTIES).getBoolean(PROPAGATION, false)) return true;
 		AddressSetView code = program.getMemory().getExecuteSet();
-		manager.scheduleOneTimeAnalysis(analyzer, code);
 		Analyzer self = manager.getAnalyzer(NAME);
-		if (self != null) manager.scheduleOneTimeAnalysis(self, code);
+		if (self == null) return true;
+		if (pending == null) {
+			pending = new AddressSet(code);
+			unmappedBefore = unmapped(program, code);
+		}
+		manager.scheduleOneTimeAnalysis(analyzer, code);
+		manager.scheduleOneTimeAnalysis(self, code);
 		return true;
+	}
+
+	/** The references from the code in {@code set} to addresses outside memory, as (from, to, operand). */
+	private static Set<List<Long>> unmapped(Program program, AddressSetView set) {
+		Set<List<Long>> refs = new HashSet<>();
+		Memory memory = program.getMemory();
+		for (Instruction insn : program.getListing().getInstructions(set, true))
+			for (Reference ref : insn.getReferencesFrom())
+				if (ref.isMemoryReference() && ref.getToAddress().isMemoryAddress() && !memory.contains(ref.getToAddress()))
+					refs.add(key(ref));
+		return refs;
+	}
+
+	private static List<Long> key(Reference ref) {
+		return List.of(ref.getFromAddress().getOffset(), ref.getToAddress().getOffset(), (long) ref.getOperandIndex());
+	}
+
+	/** Whether a block of any device's map holds {@code address}. */
+	private static boolean mapped(long address) {
+		for (C6000DeviceMaps.Block b : C6000DeviceMaps.BLOCKS)
+			if (address >= b.start() && address <= b.end()) return true;
+		return false;
+	}
+
+	/**
+	 * Removes the references the extra propagation pass added to addresses outside memory and
+	 * outside every device's map: small integers a register held, taken for addresses.
+	 */
+	private void prune(Program program, TaskMonitor monitor) throws CancelledException {
+		Memory memory = program.getMemory();
+		var refs = program.getReferenceManager();
+		for (Instruction insn : program.getListing().getInstructions(pending, true)) {
+			monitor.checkCancelled();
+			for (Reference ref : insn.getReferencesFrom())
+				if (ref.isMemoryReference() && ref.getSource() != SourceType.USER_DEFINED && ref.getToAddress().isMemoryAddress() &&
+					!memory.contains(ref.getToAddress()) && !mapped(ref.getToAddress().getOffset()) && !unmappedBefore.contains(key(ref)))
+					refs.delete(ref);
+		}
+		pending = null;
+		unmappedBefore = null;
 	}
 
 	/** The SYSCFG unlock, or addresses in three peripheral blocks one of which is a system block. */
@@ -322,6 +376,17 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 				if ((devices & d) != 0 && (b.devices() & d) != 0 && b.name().equals(name) && b.start() != range[0]) return 0;
 		Memory memory = program.getMemory();
 		AddressSpace space = program.getAddressFactory().getDefaultAddressSpace();
+		// The block's name first, at its base, as the primary label: code holds the base in a
+		// pointer and adds the offset, and a pointer named after the register at offset 0 misleads.
+		Address base = space.getAddress(range[0]);
+		if (memory.contains(base)) {
+			try {
+				program.getSymbolTable().createLabel(base, name, SourceType.ANALYSIS).setPrimary();
+			}
+			catch (Exception e) {
+				notes.add("no name at " + base + ": " + e.getMessage());
+			}
+		}
 		int named = 0;
 		for (Map.Entry<Long, String> reg : C6000PeripheralRegisters.shared(name, devices).entrySet()) {
 			if (reg.getKey() > range[1] - range[0]) continue;

@@ -81,6 +81,9 @@ public class C6000DeviceMapTest extends GhidraScript {
 				label("PLLC1_PLLM", 0x01e1a110L);
 				label("GPIO_INTSTAT8", 0x01e260d4L);
 				label("TIMER3_CMP7", 0x01f0d07cL);
+				base("GPIO", 0x01e26000L);
+				base("UART1", 0x01d0c000L);
+				label("GPIO_REVID", 0x01e26000L);
 				unnamed("PSC0_MDCTL16", "PLLC1_PREDIV", "PLLC1_PLLDIV4");
 				peripherals(371);
 				// The other peripherals: PaRAM and shadow regions; registers that share an address;
@@ -278,15 +281,24 @@ public class C6000DeviceMapTest extends GhidraScript {
 		if (named != want) bad.append(" " + named + " peripheral registers named, want " + want + ";");
 	}
 
-	/** Every name the device map gives: the labels in its volatile blocks but the megamodule. */
+	/**
+	 * Every register name the device map gives: the labels in its volatile blocks but the
+	 * megamodule, and but each block's own name at its base (base).
+	 */
 	private void labels(int want) {
 		int named = 0;
 		for (Symbol s : currentProgram.getSymbolTable().getAllSymbols(false)) {
 			MemoryBlock b = currentProgram.getMemory().getBlock(s.getAddress());
 			if (s.getSymbolType() == SymbolType.LABEL && s.getSource() == SourceType.ANALYSIS && b != null && b.isVolatile() &&
-				!b.getName().equals("megamodule")) named++;
+				!b.getName().equals("megamodule") && !s.getName().equals(b.getName())) named++;
 		}
 		if (named != want) bad.append(" " + named + " names in peripheral blocks, want " + want + ";");
+	}
+
+	/** The block's own name, the primary label at its base, ahead of the register there. */
+	private void base(String name, long at) {
+		Symbol s = currentProgram.getSymbolTable().getPrimarySymbol(toAddr(at));
+		if (s == null || !s.getName().equals(name)) bad.append(" primary at " + Long.toHexString(at) + " " + s + ", want " + name + ";");
 	}
 
 	private void label(String name, long at) {
