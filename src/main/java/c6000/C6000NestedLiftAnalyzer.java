@@ -643,8 +643,10 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			}
 			// What issues in a jump's delay window runs before the jump takes effect (SPRUFE8B 3.4), also
 			// where the listing marks none of it as a delay slot: a branch through a register with a
-			// second branch issued in its window, or BNOP with fewer than five NOPs.
-			if (entryOnly && insn.getFlowType().isJump() && !C6000PacketStagingAnalyzer.inert(insn)) {
+			// second branch issued in its window, or BNOP with fewer than five NOPs. The instruction's
+			// own flow: one a latched branch lands behind has that branch's flow in the listing, and
+			// issues no branch, so no window follows it.
+			if (entryOnly && C6000PacketStagingAnalyzer.hardware(insn).getFlowType().isJump() && !C6000PacketStagingAnalyzer.inert(insn)) {
 				if (walker == null) walker = new C6000CallAnalyzer.Walker(program);
 				List<Instruction> window = walker.delayWindow(insn);
 				if (window != null) for (Instruction slot : window) next.add(slot.getMinAddress());

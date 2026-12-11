@@ -259,6 +259,13 @@
 
 ### Fixed
 
+* `C6000 Unowned Code` no longer gives a function the code behind a latched return's landing.
+  Where a return issued in another branch's delay window is latched, the instruction it lands at
+  carries the return's flow in the listing, and the walk of what a function runs from its entry
+  took that for a branch issued there and added the five delay cycles behind it. Code that no
+  flow reaches stayed in the function instead of being noted as code in no function. New fixture
+  `landing-window`.
+
 * `C6000 Nested Branch Lifting` lands a latched branch as a call where its target, code it reads as
   the caller's own, saves B3 and comes back through it. A link to such code is kept only where a
   walk shows the code returns through B3, and that walk gave up at the branches cl6x puts in a
