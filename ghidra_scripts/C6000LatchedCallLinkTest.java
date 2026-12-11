@@ -5,7 +5,8 @@
 // comes back through it after a jump-and-call pair: it is a call that returns to ret. Its landing, the
 // ADDKPC at 0x1024, must call h and fall through to ret, and f's body and C hold ret. f2's, whose h2
 // sets a link the call does not land in front of, stays a jump; f3's, whose h3 calls first, is a call
-// too. Run as preScript with "prepare", then as postScript.
+// too, and so is f4's, whose h4 has a branch on the other predicate inside its pair; f5's, whose h5
+// rewrites the pair's predicate, stays a jump. Run as preScript with "prepare", then as postScript.
 import ghidra.app.cmd.function.CreateFunctionCmd;
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.script.GhidraScript;
@@ -13,13 +14,15 @@ import ghidra.app.script.GhidraScript;
 public class C6000LatchedCallLinkTest extends GhidraScript {
 	private static final long F = 0x1000L, TO_H = 0x1010L, LANDING = 0x1024L, RET = 0x1028L, G = 0x1080L, H = 0x1038L, K = 0x1074L,
 		F2 = 0x10a0L, LANDING2 = 0x10c4L, H2 = 0x10d8L, K2 = 0x1114L, G2 = 0x1120L,
-		F3 = 0x1140L, LANDING3 = 0x1164L, RET3 = 0x1168L, H3 = 0x1178L, K3 = 0x11c4L, G3 = 0x11d0L;
+		F3 = 0x1140L, LANDING3 = 0x1164L, RET3 = 0x1168L, H3 = 0x1178L, K3 = 0x11c4L, G3 = 0x11d0L,
+		F4 = 0x11e0L, LANDING4 = 0x1204L, RET4 = 0x1208L, H4 = 0x1218L, K4 = 0x1268L, G4 = 0x1274L,
+		F5 = 0x1280L, LANDING5 = 0x12a4L, H5 = 0x12b8L, K5 = 0x130cL, G5 = 0x1318L;
 
 	@Override
 	protected void run() throws Exception {
 		if (java.util.Arrays.asList(getScriptArgs()).contains("prepare")) {
 			currentProgram.getSymbolTable().addExternalEntryPoint(toAddr(F));
-			for (long at : new long[] { F, G, K, F2, G2, K2, F3, G3, K3 }) {
+			for (long at : new long[] { F, G, K, F2, G2, K2, F3, G3, K3, F4, G4, K4, F5, G5, K5 }) {
 				disassemble(toAddr(at));
 				if (!new CreateFunctionCmd(toAddr(at)).applyTo(currentProgram, monitor))
 					throw new AssertionError("latched-call-link: no function made at " + toAddr(at));
@@ -55,12 +58,25 @@ public class C6000LatchedCallLinkTest extends GhidraScript {
 		if (!landing3.getFlowType().isCall() || landing3.getFallThrough() == null || !landing3.getFallThrough().equals(toAddr(RET3)))
 			throw new AssertionError("latched-call-link: f3's landing at " + toAddr(LANDING3) + " is " + landing3.getFlowType() +
 				", not a call that returns to " + toAddr(RET3));
+		// h4's pair has a branch on the other predicate between the jump and the call.
+		var landing4 = getInstructionAt(toAddr(LANDING4));
+		if (landing4 == null || !java.util.Arrays.asList(landing4.getFlows()).contains(toAddr(H4)))
+			throw new AssertionError("latched-call-link: f4's branch to h4 does not land at " + toAddr(LANDING4) + " (" + landing4 + ")");
+		if (!landing4.getFlowType().isCall() || landing4.getFallThrough() == null || !landing4.getFallThrough().equals(toAddr(RET4)))
+			throw new AssertionError("latched-call-link: f4's landing at " + toAddr(LANDING4) + " is " + landing4.getFlowType() +
+				", not a call that returns to " + toAddr(RET4));
 		// The control: hj2's link is one instruction early, so h2 is not shown to return through it.
 		var landing2 = getInstructionAt(toAddr(LANDING2));
 		if (landing2 == null || !java.util.Arrays.asList(landing2.getFlows()).contains(toAddr(H2)))
 			throw new AssertionError("latched-call-link: f2's branch to h2 does not land at " + toAddr(LANDING2) + " (" + landing2 + ")");
 		if (landing2.getFlowType().isCall())
 			throw new AssertionError("latched-call-link: f2's landing at " + toAddr(LANDING2) + " is a call, though h2's link is not where k2's call lands");
+		// The control: h5 rewrites B0 between its BNOP and its call, so the call may go alone.
+		var landing5 = getInstructionAt(toAddr(LANDING5));
+		if (landing5 == null || !java.util.Arrays.asList(landing5.getFlows()).contains(toAddr(H5)))
+			throw new AssertionError("latched-call-link: f5's branch to h5 does not land at " + toAddr(LANDING5) + " (" + landing5 + ")");
+		if (landing5.getFlowType().isCall())
+			throw new AssertionError("latched-call-link: f5's landing at " + toAddr(LANDING5) + " is a call, though h5's call may go without its jump");
 		println("C6000_LATCHED_CALL_LINK_OK");
 	}
 }
