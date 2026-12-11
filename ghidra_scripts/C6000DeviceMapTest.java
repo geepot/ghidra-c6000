@@ -19,6 +19,13 @@ public class C6000DeviceMapTest extends GhidraScript {
 	@Override
 	protected void run() throws Exception {
 		String mode = getScriptArgs().length > 0 ? getScriptArgs()[0] : "";
+		if (mode.equals("board")) {
+			// A block of the user's own in CS2, without bytes, as an import script makes for a board
+			// device: it is no image, so CS2 stays a device window around it.
+			var b = currentProgram.getMemory().createUninitializedBlock("board", toAddr(0x60000000L), 0x1000, false);
+			b.setVolatile(true);
+			return;
+		}
 		if (mode.equals("prepare")) {
 			Options options = currentProgram.getOptions(Program.ANALYSIS_PROPERTIES);
 			option(options, "C6000 Device Memory Map.Device memory map", "C6742");
@@ -32,7 +39,11 @@ public class C6000DeviceMapTest extends GhidraScript {
 			if (mm != null) bad.append(" megamodule block made;");
 			if (!getSymbols("INTMUX1", null).isEmpty() || !getSymbols("L2CFG", null).isEmpty()) bad.append(" registers named;");
 		}
-		else megamodule(mm);
+		else {
+			megamodule(mm);
+			// The device-map fixture reads INTMUX1.
+			if (mode.equals("on")) referenced("INTMUX1", 0x01800104L);
+		}
 		switch (mode) {
 			case "family" -> {
 				// The C6746 and the C6748 share these.
@@ -51,8 +62,9 @@ public class C6000DeviceMapTest extends GhidraScript {
 				mem("EMIFA_SDRAM", 0x40000000L, 0x20000000L, true);
 				// The C6746 lacks these.
 				none("SATA", "LCDC", "USB1", "ONCHIP_RAM", "EMIFB_CTRL", "MCASP1_CTRL");
-				// CS2 is addressed, CS3's configuration register is; CS4 and CS5 nothing.
-				reg("EMIFA_CS2", 0x60000000L, 0x2000000);
+				// CS2 is addressed (around the board block), CS3's configuration register is; CS4
+				// and CS5 nothing.
+				reg("EMIFA_CS2", 0x60001000L, 0x1fff000);
 				reg("EMIFA_CS3", 0x62000000L, 0x2000000);
 				none("EMIFA_CS4", "EMIFA_CS5");
 				// Registers by SPRUH79C: SYSCFG0 and 1, PSC0 (16 modules) and PSC1 (32), PLLC0 and
@@ -168,6 +180,11 @@ public class C6000DeviceMapTest extends GhidraScript {
 		Enum current = options.getEnum(name, null);
 		if (current == null) throw new AssertionError("no option " + name);
 		options.setEnum(name, Enum.valueOf(current.getDeclaringClass(), value));
+	}
+
+	/** Constant propagation, run again once the block is there, refers to the register at {@code at}. */
+	private void referenced(String name, long at) {
+		if (!currentProgram.getReferenceManager().hasReferencesTo(toAddr(at))) bad.append(" no reference to " + name + ";");
 	}
 
 	private void megamodule(MemoryBlock block) {

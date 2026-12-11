@@ -191,7 +191,9 @@ C6742's, and no SPI1, which the two families place differently). Choose the devi
 full map. NAND mode (NANDFCR) is not read: what the code stores is not followed, only the
 addresses it builds, so a NAND window counts as addressed only where its addresses or its
 CEnCFG are built. A memory the program holds at both of its addresses is filled at each and
-not mapped. The OMAP-L138's DSP side has the C6748's map (SPRS586J); its ARM's blocks are not
+not mapped. The blocks are made late in analysis, after Create Address Tables; constant
+propagation then runs a second time over the code, which takes a few seconds on a large image.
+An address window counts as holding the image only where loaded bytes lie in it. The OMAP-L138's DSP side has the C6748's map (SPRS586J); its ARM's blocks are not
 part of it.
 
 Native lifting latches branches issued in each other's delay windows where that is what
