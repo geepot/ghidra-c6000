@@ -411,9 +411,13 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 	}
 
 	/**
-	 * A memory at its local and its second address: where the program holds one side, the other
-	 * is mapped onto it; where it holds neither, the local side is made and the second mapped
-	 * onto it; where it holds parts of both, the gaps of each are filled apart.
+	 * A memory at its local and its second address. Where the program holds one side, the other
+	 * is mapped onto it; where it holds neither, the local side is made and the second mapped onto
+	 * it; where it holds parts of both, the gaps of each are filled apart. In Auto an address the
+	 * program does not hold is made only where the code reads or writes there, and where it holds
+	 * neither and the code does not use the local address, the second is made alone: 0080 0000h,
+	 * the local L2 RAM, is also FLT_MIN, and with memory there a global holding that float is
+	 * taken for a pointer. Compiled code addresses on-chip memory at its second address.
 	 */
 	private void memoryPair(Program program, String name, long[] local, long[] global, List<String> notes) {
 		Memory memory = program.getMemory();
@@ -427,11 +431,17 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 			notes.add(name + ": the program holds parts at both addresses; not mapped onto each other");
 			return;
 		}
+		boolean useLocal = mode != DeviceMap.AUTO || accessed(local);
+		if (!atLocal && !atGlobal && !useLocal) {
+			fill(program, name + "_GLOBAL", global[0], global[1], false, write, notes);
+			return;
+		}
 		if (!atLocal && !atGlobal) fill(program, name, local[0], local[1], false, write, notes);
 		long[] to = atGlobal ? global : local, from = atGlobal ? local : global;
 		String mapped = atGlobal ? name : name + "_GLOBAL";
 		if (atGlobal) fill(program, name + "_GLOBAL", global[0], global[1], false, write, notes);
 		else if (atLocal) fill(program, name, local[0], local[1], false, write, notes);
+		if (atGlobal && !useLocal || atLocal && mode == DeviceMap.AUTO && !accessed(global)) return;
 		try {
 			MemoryBlock b = memory.createByteMappedBlock(mapped, space.getAddress(from[0]), space.getAddress(to[0]), from[1] - from[0] + 1, false);
 			b.setWrite(write);
@@ -440,6 +450,11 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 		catch (Exception e) {
 			notes.add(mapped + " not mapped: " + e.getMessage());
 		}
+	}
+
+	/** Whether the code reads or writes in [range[0], range[1]] by a reference. */
+	private boolean accessed(long[] range) {
+		return accessed().stream().anyMatch(v -> v >= range[0] && v <= range[1]);
 	}
 
 	/** Makes uninitialised blocks over the parts of [start, end] that hold no memory yet. */
