@@ -177,10 +177,14 @@
   code addresses rules out the devices without it there; what all remaining devices share is
   made. Blocks fill only the gaps the program leaves.
 
-  The registers of SYSCFG0/1, PSC0/1, PLLC0/1, GPIO and the timers are named in their blocks,
-  with the block's name in front (SYSCFG0_KICK0R, TIMER1_TCR), from the register tables of
-  SPRUH79C (C6742/C6746/C6748) and SPRUH91D (C6745/C6747). A register is named only where every
-  remaining device has it at that offset by that name.
+  The peripheral registers are named in their blocks, with the block's name in front
+  (SYSCFG0_KICK0R, UART1_LSR), from the register tables of SPRUH79C (C6742/C6746/C6748) and
+  SPRUH91D (C6745/C6747): the system blocks, GPIO, timers, EDMA3 (with the PaRAM by set and
+  entry, EDMA3_CC0_PARAM5_OPT, and the shadow regions), the serial ports, USB, EMAC, video,
+  PWM and capture units, memory controllers and protection units. Registers that share an
+  address (UART1_RBR and UART1_THR) get both names. A register is named only where every
+  remaining device has it at that offset by that name. Blocks that hold data (the McASP and
+  McBSP data ports, the EMAC control module RAM) are not named.
 
 * `C6000 Data Page`: B14, the data page pointer, gets the value the start-up code loads into it
   at every function but the one that loads it, so B14-relative accesses to near data read as

@@ -178,11 +178,12 @@ named. AEGMUX0 and AEGMUX1 are not named: they exist on devices with advanced ev
 only, and both guides give them at 0181 0140h, outside the interrupt controller.
 
 A device map (C6742, C6746, C6748, C6745, C6747) has the blocks of the data sheets' memory
-maps, named. Of the peripheral registers only those of SYSCFG0/1, PSC0/1, PLLC0/1, GPIO and the
-timers are named so far (SPRUH79C, SPRUH91D), as SYSCFG0_KICK0R; where the remaining devices'
-manuals differ (PLLC0 RSCTRL, OCSEL and OSCDIV; the silicon revision register, CHIPREVIDR or
-CHIPREVID) the register is not named until the device is narrowed or chosen. The other
-peripherals' blocks are made without names. In Auto it is applied only on evidence of
+maps, named, and their registers by the TRMs (SPRUH79C, SPRUH91D), as SYSCFG0_KICK0R. Where the
+remaining devices' manuals differ (PLLC0 RSCTRL, OCSEL and OSCDIV; the silicon revision
+register, CHIPREVIDR or CHIPREVID) the register is not named until the device is narrowed or
+chosen. Names are labels only: no structure types are applied, so a PaRAM set or a USB endpoint
+reads as separate words. Where a manual misprints a name or an address (MPU2 PROG7_MPEAR; three
+of VPIF channel 1's names) the layout of the other instances is used. In Auto it is applied only on evidence of
 the family (the SYSCFG unlock, or three peripheral blocks addressed with one system block) on
 top of the megamodule's, and narrowed by the peripheral blocks the code addresses: code that
 addresses only blocks every device has gets only what every device has (L2 RAM of 64K, the
