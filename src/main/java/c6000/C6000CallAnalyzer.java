@@ -1210,6 +1210,9 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			java.util.Deque<LinkState> work = new java.util.ArrayDeque<>(List.of(new LinkState(target, 0L, null, false, null, true, null, null, 0)));
 			Set<LinkState> seen = new HashSet<>();
 			boolean returns = false;
+			// The calls of jump-and-call pairs: each goes exactly when its jump does, which pairReturn
+			// follows, so anywhere else the walk meets one it does not go.
+			Set<Address> pairedCalls = new HashSet<>();
 			int budget = 8 * MAX_WINDOW;
 			while (!work.isEmpty()) {
 				LinkState state = work.pop();
@@ -1229,7 +1232,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					state = linkStep(insn, state, b3);
 					if (state == null) return false;
 					if (callp) { insn = next(insn); continue; }
-					if (transfer(insn)) {
+					if (transfer(insn) && !pairedCalls.contains(insn.getMinAddress())) {
 						Register through = insn.getRegister(0);
 						if (b3.equals(through)) {
 							if (!state.entry() || !settled(run, state)) return false;
@@ -1247,12 +1250,17 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 							// this one does: then where this one is not taken, the walk goes on at it. Or,
 							// on the same predicate, one that goes with this jump: the call of a jump-and-call
 							// pair, followed below.
-							if (transfer(slot)) {
-								boolean pairs = kept == null && paired == null && second == null && through == null && slot.getRegister(0) == null &&
+							if (transfer(slot) && !pairedCalls.contains(slot.getMinAddress())) {
+								// A branch shown not to go with this one may come before or after the pair's call:
+								// it is where the walk goes on when this one is not taken.
+								boolean pairs = kept == null && paired == null && through == null && slot.getRegister(0) == null &&
 									predicate(insn) != null && predicate(insn).equals(predicate(slot)) &&
 									!baseName(insn).startsWith("CALLP") && !baseName(slot).startsWith("CALLP");
-								if (pairs) { paired = slot; pairedAt = k; }
-								else if (paired != null || kept != null || predicate(insn) == null || baseName(slot).startsWith("CALLP") || !excludes(run, window, k)) return false;
+								// The same predicate means the same outcome only where nothing between writes it.
+								Register guard = pairs ? program.getRegister(predicate(insn).replace("!", "")) : null;
+								for (int j = 0; pairs && j < k; j++) pairs = !mayWrite(window.get(j), guard);
+								if (pairs) { paired = slot; pairedAt = k; pairedCalls.add(slot.getMinAddress()); }
+								else if (kept != null || predicate(insn) == null || baseName(slot).startsWith("CALLP") || !excludes(run, window, k)) return false;
 								else if (second == null) { second = slot; beforeSecond = after; secondAt = k; }
 							}
 							if (kept != null && mayWrite(slot, kept)) return false;
