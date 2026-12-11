@@ -259,6 +259,14 @@
 
 ### Fixed
 
+* `C6000 Nested Branch Lifting` no longer takes a write that reads its own guard for a constant.
+  To decide a branch's predicate, the planner evaluates the last write to the register with the
+  guard given two sample values, and kept what both gave: `[A0] CMPEQ 2,A0,A0` gives 0 for both,
+  so a second `[!A0] B` behind the first was taken as always going. Its landing then had no test
+  and no fall-through, and code that runs when neither branch goes was in neither the C nor the
+  body. A write whose p-code reads the guard again, beyond the predicate's test, now gives no
+  constant. New fixture `predicate-rewrite`.
+
 * `C6000 Packet Staging` masks an `LDW` to a word address only where its base register may hold,
   as the load runs, a constant that is no word address. It follows the constants through the
   p-code the decompiler reads, from the entry: a call leaves only the registers the calling

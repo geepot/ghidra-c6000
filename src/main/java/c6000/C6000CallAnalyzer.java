@@ -4026,20 +4026,30 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				seeds.add(new long[] { r.getAddress().getOffset(), r.getMinimumByteSize(), entry.getValue()[0] });
 			}
 			// Running means its predicate held: the register is zero under [!R], and under [R] only not
-			// zero. A result that then depends on which nonzero value it holds ([B0] SUB B0,1,B0) is no
-			// constant, so evaluate with two of them and keep what both give.
-			// ponytail: two samples, not a proof; make the evaluator symbolic in the guard if one ever agrees by accident
+			// zero. A result that then depends on which nonzero value it holds ([B0] SUB B0,1,B0, or
+			// [A0] CMPEQ 2,A0,A0, which two samples other than 2 both give 0) is no constant: the
+			// p-code reads the guard once for the predicate's test, and a write that reads it again
+			// depends on its value.
 			String p = predicate(insn);
 			Register guard = p == null ? null : program.getRegister(p.replace("!", ""));
 			// A guard whose whole value is already known needs no sample.
 			long[] held = guard == null ? null : known.get(guard);
 			if (held != null && held[1] == FULL) guard = null;
+			ghidra.program.model.pcode.PcodeOp[] pcode = C6000PacketStagingAnalyzer.hardwarePcode(insn);
+			if (guard != null && !p.startsWith("!")) {
+				int reads = 0;
+				for (ghidra.program.model.pcode.PcodeOp op : pcode)
+					for (var in : op.getInputs())
+						if (in.isRegister() && in.getOffset() < guard.getAddress().getOffset() + guard.getMinimumByteSize() &&
+							guard.getAddress().getOffset() < in.getOffset() + in.getSize()) reads++;
+				if (reads > 1) return null;
+			}
 			long[] samples = guard == null ? new long[] { 0 } : p.startsWith("!") ? new long[] { 0 } : new long[] { 1, 0x5a5aa5a7L };
 			Long value = null;
 			for (int k = 0; k < samples.length; k++) {
 				List<long[]> seeded = new ArrayList<>(seeds);
 				if (guard != null) seeded.add(new long[] { guard.getAddress().getOffset(), guard.getMinimumByteSize(), samples[k] });
-				Long one = C6000LoopCounterProof.constantOutput(program.getLanguage(), C6000PacketStagingAnalyzer.hardwarePcode(insn),
+				Long one = C6000LoopCounterProof.constantOutput(program.getLanguage(), pcode,
 					register.getAddress().getOffset(), register.getMinimumByteSize(), seeded);
 				if (one == null || (k > 0 && !one.equals(value))) return null;
 				value = one;
