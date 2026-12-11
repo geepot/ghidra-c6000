@@ -2,6 +2,8 @@
 package c6000;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
@@ -15,6 +17,8 @@ import ghidra.app.services.AnalyzerType;
 import ghidra.app.util.importer.MessageLog;
 import ghidra.framework.options.Options;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressRange;
+import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.address.AddressSetView;
 import ghidra.program.model.address.AddressSpace;
 import ghidra.program.model.lang.Register;
@@ -40,10 +44,20 @@ import ghidra.util.task.TaskMonitor;
  * MVK(L) and MVKH, the addresses of registers from at least two parts of the megamodule: the
  * interrupt selector and exception registers, the power-down controller, the IDMA and bandwidth
  * registers, and the cache and memory-protection registers.
+ * <p>
+ * A device choice adds the device's memory map ({@link C6000DeviceMaps}): its peripheral
+ * register blocks (volatile), its memories (L2 and L1 also at their second address, as a mapped
+ * block of the same memory), and, by evidence or by option, its EMIFA async windows. Auto adds
+ * a device map only on evidence of the family: the SYSCFG unlock (SPRUH79C 10.5.5: the keys
+ * built and SYSCFG0's KICK0R and KICK1R addressed), or addresses in three peripheral blocks of
+ * which one is SYSCFG, a PSC or a PLL controller. Every peripheral block the code addresses rules
+ * out the devices that do not have it there, and only what all remaining devices share is made.
+ * Nothing replaces memory that is there: blocks fill the gaps the program leaves.
  */
 public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 	static final String NAME = "C6000 Device Memory Map";
 	static final String OPTION = "Device memory map";
+	static final String WINDOW = "EMIFA CS";
 	static final String BLOCK = "megamodule";
 	static final long START = 0x01800000L, SIZE = 0x50000L;
 
@@ -51,11 +65,32 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 	static final Map<Long, String> REGISTERS = registers();
 
 	public enum DeviceMap {
-		AUTO("Auto"), NONE("None"), MEGAMODULE("C674x/C64x+ megamodule");
+		AUTO("Auto", 0), NONE("None", 0), MEGAMODULE("C674x/C64x+ megamodule", 0),
+		C6742("C6742", C6000DeviceMaps.C6742), C6746("C6746", C6000DeviceMaps.C6746),
+		C6748("C6748", C6000DeviceMaps.C6748), C6747("C6747", C6000DeviceMaps.C6747),
+		C6745("C6745", C6000DeviceMaps.C6745);
+
+		private final String label;
+		final int device;
+
+		DeviceMap(String label, int device) {
+			this.label = label;
+			this.device = device;
+		}
+
+		@Override
+		public String toString() {
+			return label;
+		}
+	}
+
+	/** What an EMIFA async window holds, for its option. */
+	public enum Window {
+		AUTO("Auto"), MEMORY("Memory"), DEVICE("Device (volatile)"), NONE("None");
 
 		private final String label;
 
-		DeviceMap(String label) {
+		Window(String label) {
 			this.label = label;
 		}
 
@@ -69,8 +104,14 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 	private enum Part { SELECTOR, POWER_DOWN, DMA, CACHE }
 
 	private DeviceMap mode = DeviceMap.AUTO;
+	private final Window[] windows = { Window.AUTO, Window.AUTO, Window.AUTO, Window.AUTO };
 	private final Set<Part> seen = EnumSet.noneOf(Part.class);
-	private boolean applied;
+	/** Every 32-bit constant the code builds with MVK(L) and MVKH. */
+	private final Set<Long> built = new HashSet<>();
+	private boolean megamodule;
+	/** The devices whose map has been applied (their shared part), 0 for none. */
+	private int devices;
+	private final Set<String> made = new HashSet<>();
 
 	public C6000DeviceMapAnalyzer() {
 		super(NAME, "Gives the C674x megamodule's registers (SPRUFK5) a volatile memory block and their names",
@@ -90,28 +131,221 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 	@Override
 	public void registerOptions(Options options, Program program) {
 		options.registerOption(OPTION, DeviceMap.AUTO, null,
-			"Auto: apply the C674x/C64x+ megamodule map when the code builds the addresses of its registers. " +
-				"None: never. C674x/C64x+ megamodule: always.");
+			"Auto: the megamodule map when the code builds the addresses of its registers, and a device's map " +
+				"on evidence of its family. None: never. Otherwise the map of the chosen megamodule or device.");
+		for (int cs = 2; cs <= 5; cs++)
+			options.registerOption(WINDOW + cs, Window.AUTO, null,
+				"EMIFA async window CS" + cs + ", with a device map. Auto: memory where the program's image lies in it, " +
+					"a volatile block where the code addresses it or its CE" + cs + "CFG, otherwise none.");
 	}
 
 	@Override
 	public void optionsChanged(Options options, Program program) {
 		mode = options.getEnum(OPTION, DeviceMap.AUTO);
+		for (int cs = 2; cs <= 5; cs++) windows[cs - 2] = options.getEnum(WINDOW + cs, Window.AUTO);
 	}
 
 	@Override
 	public boolean added(Program program, AddressSetView set, TaskMonitor monitor, MessageLog log) throws CancelledException {
-		if (applied || mode == DeviceMap.NONE) return false;
-		if (mode == DeviceMap.AUTO) {
-			scan(program, set, monitor);
-			if (seen.size() < 2) return false;
+		if (mode == DeviceMap.NONE) return false;
+		scan(program, set, monitor);
+		boolean family = mode.device != 0 || mode == DeviceMap.AUTO && seen.size() >= 2 && familyEvidence();
+		boolean changed = false;
+		if (!megamodule && (mode != DeviceMap.AUTO || seen.size() >= 2 || family)) {
+			megamodule = true;
+			apply(program, log);
+			changed = true;
 		}
-		applied = true;
-		apply(program, log);
-		return true;
+		if (!family) return changed;
+		int candidates = mode.device != 0 ? mode.device : candidates();
+		if (candidates == 0) {
+			if (devices == 0) log.appendMsg(getName(), "device map: the peripheral blocks the code addresses fit no one device; none made");
+			return changed;
+		}
+		if (candidates != devices) {
+			devices = candidates;
+			changed |= applyDevice(program, log);
+		}
+		return changed | applyWindows(program, log);
 	}
 
-	/** Adds the parts whose registers the code in the set builds an address of, MVK(L) then MVKH. */
+	/** The SYSCFG unlock, or addresses in three peripheral blocks one of which is a system block. */
+	private boolean familyEvidence() {
+		if (built.containsAll(List.of(C6000DeviceMaps.KEY0, C6000DeviceMaps.KEY1, C6000DeviceMaps.KICK0R, C6000DeviceMaps.KICK1R)))
+			return true;
+		Set<String> touched = touched();
+		return touched.size() >= 3 && touched.stream().anyMatch(C6000DeviceMaps.SYSTEM::contains);
+	}
+
+	/** The peripheral blocks, of any device, that the code builds an address in. */
+	private Set<String> touched() {
+		Set<String> names = new HashSet<>();
+		for (long v : built)
+			for (C6000DeviceMaps.Block b : C6000DeviceMaps.BLOCKS)
+				if (b.kind() == C6000DeviceMaps.Kind.REG && v >= b.start() && v <= b.end()) names.add(b.name());
+		return names;
+	}
+
+	/** The devices that have a peripheral block at every peripheral address the code builds. */
+	private int candidates() {
+		int mask = C6000DeviceMaps.ALL;
+		for (long v : built) {
+			int have = 0;
+			for (C6000DeviceMaps.Block b : C6000DeviceMaps.BLOCKS)
+				if (b.kind() == C6000DeviceMaps.Kind.REG && v >= b.start() && v <= b.end()) have |= b.devices();
+			if (have != 0) mask &= have;
+		}
+		return mask;
+	}
+
+	/** The part of the block named {@code name} that every device in {@code devices} has; null if one lacks it. */
+	private static long[] shared(String name, int devices) {
+		long start = Long.MIN_VALUE, end = Long.MAX_VALUE;
+		for (int d = 1; d <= C6000DeviceMaps.ALL; d <<= 1) {
+			if ((devices & d) == 0) continue;
+			C6000DeviceMaps.Block row = null;
+			for (C6000DeviceMaps.Block b : C6000DeviceMaps.BLOCKS)
+				if (b.name().equals(name) && (b.devices() & d) != 0) row = b;
+			if (row == null) return null;
+			start = Math.max(start, row.start());
+			end = Math.min(end, row.end());
+		}
+		return start <= end ? new long[] { start, end } : null;
+	}
+
+	private static String devices(int mask) {
+		List<String> names = new ArrayList<>();
+		for (int k = 0; k < C6000DeviceMaps.DEVICE_NAMES.length; k++)
+			if ((mask & 1 << k) != 0) names.add(C6000DeviceMaps.DEVICE_NAMES[k]);
+		return String.join("/", names);
+	}
+
+	/** Makes the blocks all of {@link #devices} share that are not made yet. */
+	private boolean applyDevice(Program program, MessageLog log) {
+		Map<String, C6000DeviceMaps.Kind> kinds = new LinkedHashMap<>();
+		for (C6000DeviceMaps.Block b : C6000DeviceMaps.BLOCKS) kinds.putIfAbsent(b.name(), b.kind());
+		List<String> notes = new ArrayList<>();
+		int before = made.size();
+		for (Map.Entry<String, C6000DeviceMaps.Kind> e : kinds.entrySet()) {
+			String name = e.getKey();
+			if (made.contains(name) || e.getValue() == C6000DeviceMaps.Kind.ASYNC || e.getValue() == C6000DeviceMaps.Kind.MIRROR) continue;
+			long[] r = shared(name, devices);
+			if (r == null) continue;
+			if (e.getValue() == C6000DeviceMaps.Kind.REG) fill(program, name, r[0], r[1], true, true, notes);
+			else {
+				long[] g = shared(name + "_GLOBAL", devices);
+				if (g == null || g[1] - g[0] != r[1] - r[0]) fill(program, name, r[0], r[1], false, !name.startsWith("L2ROM"), notes);
+				else memoryPair(program, name, r, g, notes);
+			}
+			made.add(name);
+		}
+		log.appendMsg(getName(), "device map of " + devices(devices) + (mode == DeviceMap.AUTO ? " (Auto: " + evidence() + ")" : "") +
+			": " + (made.size() - before) + " blocks" + (notes.isEmpty() ? "" : "; " + String.join("; ", notes)));
+		return made.size() > before;
+	}
+
+	private String evidence() {
+		boolean keys = built.containsAll(List.of(C6000DeviceMaps.KEY0, C6000DeviceMaps.KEY1, C6000DeviceMaps.KICK0R, C6000DeviceMaps.KICK1R));
+		return (keys ? "the SYSCFG unlock; " : "") + "peripheral blocks addressed " + new java.util.TreeSet<>(touched());
+	}
+
+	/**
+	 * A memory at its local and its second address: where the program holds one side, the other
+	 * is mapped onto it; where it holds neither, the local side is made and the second mapped
+	 * onto it; where it holds parts of both, the gaps of each are filled apart.
+	 */
+	private void memoryPair(Program program, String name, long[] local, long[] global, List<String> notes) {
+		Memory memory = program.getMemory();
+		AddressSpace space = program.getAddressFactory().getDefaultAddressSpace();
+		boolean write = !name.startsWith("L2ROM");
+		boolean atLocal = memory.intersects(space.getAddress(local[0]), space.getAddress(local[1]));
+		boolean atGlobal = memory.intersects(space.getAddress(global[0]), space.getAddress(global[1]));
+		if (atLocal && atGlobal) {
+			fill(program, name, local[0], local[1], false, write, notes);
+			fill(program, name + "_GLOBAL", global[0], global[1], false, write, notes);
+			notes.add(name + ": the program holds parts at both addresses; not mapped onto each other");
+			return;
+		}
+		if (!atLocal && !atGlobal) fill(program, name, local[0], local[1], false, write, notes);
+		long[] to = atGlobal ? global : local, from = atGlobal ? local : global;
+		String mapped = atGlobal ? name : name + "_GLOBAL";
+		if (atGlobal) fill(program, name + "_GLOBAL", global[0], global[1], false, write, notes);
+		else if (atLocal) fill(program, name, local[0], local[1], false, write, notes);
+		try {
+			MemoryBlock b = memory.createByteMappedBlock(mapped, space.getAddress(from[0]), space.getAddress(to[0]), from[1] - from[0] + 1, false);
+			b.setWrite(write);
+			b.setComment("the same memory as " + space.getAddress(to[0]));
+		}
+		catch (Exception e) {
+			notes.add(mapped + " not mapped: " + e.getMessage());
+		}
+	}
+
+	/** Makes uninitialised blocks over the parts of [start, end] that hold no memory yet. */
+	private static void fill(Program program, String name, long start, long end, boolean isVolatile, boolean write, List<String> notes) {
+		Memory memory = program.getMemory();
+		AddressSpace space = program.getAddressFactory().getDefaultAddressSpace();
+		AddressSet gaps = new AddressSet(space.getAddress(start), space.getAddress(end)).subtract(memory);
+		int k = 0;
+		for (AddressRange g : gaps) {
+			String n = k++ == 0 ? name : name + "_" + k;
+			try {
+				MemoryBlock b = memory.createUninitializedBlock(n, g.getMinAddress(), g.getLength(), false);
+				b.setRead(true);
+				b.setWrite(write);
+				b.setExecute(false);
+				b.setVolatile(isVolatile);
+			}
+			catch (Exception e) {
+				notes.add(n + " not made: " + e.getMessage());
+			}
+		}
+		if (gaps.isEmpty()) notes.add(name + ": the program already holds all of it");
+	}
+
+	/** The EMIFA async windows, by option or by evidence. */
+	private boolean applyWindows(Program program, MessageLog log) {
+		Memory memory = program.getMemory();
+		AddressSpace space = program.getAddressFactory().getDefaultAddressSpace();
+		boolean changed = false;
+		for (int cs = 2; cs <= 5; cs++) {
+			String name = "EMIFA_CS" + cs;
+			long[] r = shared(name, devices);
+			if (r == null || made.contains(name)) continue;
+			Window w = windows[cs - 2];
+			if (w == Window.NONE) continue;
+			Address s = space.getAddress(r[0]), e = space.getAddress(r[1]);
+			String why = null;
+			boolean isVolatile = false;
+			if (w == Window.MEMORY) why = "option: memory";
+			else if (w == Window.DEVICE) {
+				why = "option: device";
+				isVolatile = true;
+			}
+			else if (memory.intersects(s, e)) why = "the program's image lies in it";
+			else if (built.contains(C6000DeviceMaps.ceCfg(cs))) {
+				why = "the code addresses CE" + cs + "CFG";
+				isVolatile = true;
+			}
+			else {
+				for (long v : built)
+					if (v >= r[0] && v <= r[1]) {
+						why = "the code addresses it";
+						isVolatile = true;
+						break;
+					}
+			}
+			if (why == null) continue;
+			List<String> notes = new ArrayList<>();
+			fill(program, name, r[0], r[1], isVolatile, true, notes);
+			made.add(name);
+			changed = true;
+			log.appendMsg(getName(), name + (isVolatile ? " volatile" : " memory") + " (" + why + ")" + (notes.isEmpty() ? "" : "; " + String.join("; ", notes)));
+		}
+		return changed;
+	}
+
+	/** Records the constants the code in the set builds, MVK(L) then MVKH, and the megamodule parts they address. */
 	private void scan(Program program, AddressSetView set, TaskMonitor monitor) throws CancelledException {
 		Map<Register, Long> low = new HashMap<>();
 		Address last = null;
@@ -131,6 +365,7 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 				Long l = low.remove(dst);
 				if (l == null) continue;
 				long address = (value.getUnsignedValue() & 0xffffL) << 16 | l;
+				built.add(address);
 				Part part = part(address);
 				if (part != null && REGISTERS.containsKey(address)) seen.add(part);
 			}
@@ -183,7 +418,7 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 			}
 		}
 		log.appendMsg(getName(), "C674x megamodule map: " + named + " of " + REGISTERS.size() + " registers named" +
-			(mode == DeviceMap.AUTO ? " (Auto: the code builds register addresses of " + seen + ")" : "") +
+			(mode == DeviceMap.AUTO ? " (Auto: the code builds register addresses of " + seen + (seen.size() < 2 ? "; device family evidence" : "") + ")" : "") +
 			(notes.isEmpty() ? "" : "; " + String.join("; ", notes)));
 	}
 

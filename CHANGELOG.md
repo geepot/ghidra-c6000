@@ -165,6 +165,18 @@
   control registers of the same names (SPRU610). Memory that is already there is left as it
   is. See docs/limitations.md.
 
+  The option also offers the C6742, C6746, C6748, C6745 and C6747. A device's map comes from its
+  data sheet's memory map (SPRS587F, SPRS591F, SPRS590G, SPRS377F): its peripheral register
+  blocks, volatile; its memories (L2 ROM read-only, L2 RAM, L1P, L1D, on-chip RAM, SDRAM or
+  DDR2), not volatile, with L2 and L1 at their second address mapped onto the same memory; and
+  the EMIFA async windows CS2..CS5 each by its own option (Auto, Memory, Device, None). In Auto
+  a window is memory where the program's image lies in it, and a volatile block where the code
+  addresses it or its CEnCFG. Auto applies a device map on evidence of the family: the SYSCFG
+  unlock (the keys and SYSCFG0's KICK0R/KICK1R, SPRUH79C 10.5.5), or addresses in three
+  peripheral blocks, one of them SYSCFG, a PSC or a PLL controller. Each peripheral block the
+  code addresses rules out the devices without it there; what all remaining devices share is
+  made. Blocks fill only the gaps the program leaves.
+
 * `C6000 Data Page`: B14, the data page pointer, gets the value the start-up code loads into it
   at every function but the one that loads it, so B14-relative accesses to near data read as
   the globals they address instead of offsets from `unaff_B14`. The value is taken only where

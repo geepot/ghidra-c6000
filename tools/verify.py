@@ -73,6 +73,10 @@ CORE = [
     case("auto-init-coff-decoded", "AutoInitCoff", "C6000_AUTO_INIT_COFF_OK", None, ["decoded"], analysis=True),
     case("device-map", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["on"], analysis=True),
     case("device-map-off", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["off"], analysis=True),
+    case("device-map-family", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["family"], analysis=True),
+    case("device-map-c6747", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["c6747"], analysis=True),
+    case("device-map-weak", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["weak"], analysis=True),
+    case("device-map-option", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["option"], analysis=True),
     case("unreferenced", "Unreferenced", "C6000_UNREFERENCED_OFF_OK", None, ["off"], analysis=True),
     case("unreferenced-on", "Unreferenced", "C6000_UNREFERENCED_ON_OK", None, ["on"], analysis=True),
     case("wide-call-window", "WideCallWindow", "C6000_WIDE_CALL_WINDOW_OK", None, analysis=True),
@@ -178,6 +182,8 @@ CORE = [
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact", "elf-code-pointer", "elf-code-pointer-callp"}
 GZF = {"upgrade-v1"}
+# Raw images loaded elsewhere than 0x1000.
+LOAD_BASE = {"device-map-c6747": "0x11800000"}
 TI = [
     case("pipeline-store-tail", "PipelineStoreTail", "C6000_PIPELINE_STORE_TAIL_OK", "json", ["cases.json", "results.json"]),
     case("caller-tail", "CallerTail", "C6000_CALLER_TAIL_OK", "json", ["cases.json", "results.json"]),
@@ -343,7 +349,7 @@ def main():
                      *(directory / m for m in manifests), *(["be"] if endian == "be" else [])],
                     directory / "generate.log", local_env, args.timeout)
                 loader = (["ElfLoader"] if fixture in ELF else ["GzfLoader"] if fixture in GZF
-                          else ["BinaryLoader", "-loader-baseAddr", "0x1000"])
+                          else ["BinaryLoader", "-loader-baseAddr", LOAD_BASE.get(fixture, "0x1000")])
                 command = [install / "support/analyzeHeadless", project, f"case-{index}",
                            "-import", image, "-loader", *loader,
                            # A packed program carries its own language.
@@ -357,8 +363,13 @@ def main():
                     command += ["-preScript", "C6000PreemptedJumpTest.java", "prepare"]
                 elif fixture in ("unreferenced", "unreferenced-on"):
                     command += ["-preScript", "C6000UnreferencedTest.java", "prepare", "on" if fixture.endswith("-on") else "off"]
-                elif fixture in ("auto-init", "auto-init-coff", "interrupt-table", "device-map", "device-map-off"):
+                elif fixture in ("auto-init", "auto-init-coff", "interrupt-table", "device-map", "device-map-off",
+                                 "device-map-family", "device-map-weak"):
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
+                elif fixture == "device-map-c6747":
+                    command += ["-preScript", "C6000SetEntry.java", "11800000"]
+                elif fixture == "device-map-option":
+                    command += ["-preScript", "C6000DeviceMapTest.java", "prepare"]
                 elif fixture == "auto-init-coff-decoded":
                     command += ["-preScript", "C6000AutoInitCoffTest.java", "prepare"]
                 elif fixture == "entry-call":

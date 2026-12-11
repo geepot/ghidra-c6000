@@ -1,57 +1,173 @@
 // SPDX-License-Identifier: Apache-2.0
 // @category C6000
-// The C674x megamodule map of a tests/fixtures/device-map.py image is applied in Auto, and that of
-// a tests/fixtures/device-map-off.py image is not. Run as postScript after auto-analysis with
-// 0x1000 as the entry; argument "on" or "off".
+// The megamodule and device maps of the tests/fixtures/device-map*.py images. As preScript with
+// "prepare": sets the device-map-option fixture's options and its entry. As postScript after auto-analysis:
+// "on", "off", "family", "c6747", "weak" or "option", the fixture's expectations.
 
 import ghidra.app.script.GhidraScript;
+import ghidra.framework.options.Options;
+import ghidra.program.model.address.AddressSet;
+import ghidra.program.model.listing.Program;
 import ghidra.program.model.mem.MemoryBlock;
+import ghidra.program.model.symbol.SourceType;
 import ghidra.program.model.symbol.Symbol;
+import ghidra.program.model.symbol.SymbolType;
 
 public class C6000DeviceMapTest extends GhidraScript {
 	private final StringBuilder bad = new StringBuilder();
 
 	@Override
 	protected void run() throws Exception {
-		boolean on = getScriptArgs().length > 0 && getScriptArgs()[0].equals("on");
-		MemoryBlock block = currentProgram.getMemory().getBlock("megamodule");
-		if (on) {
-			if (block == null) bad.append(" no megamodule block;");
-			else {
-				if (!block.getStart().equals(toAddr(0x01800000L)) || block.getSize() != 0x50000L)
-					bad.append(" block " + block.getStart() + " size " + Long.toHexString(block.getSize()) + ", want 01800000 size 50000;");
-				if (!block.isVolatile()) bad.append(" block not volatile;");
-				if (block.isInitialized()) bad.append(" block initialized;");
-				if (block.isExecute()) bad.append(" block executable;");
-			}
-			// One register from each table the map is read from: interrupt controller, power-down,
-			// IDMA, bandwidth, cache control, MAR, memory protection, L2 power-down.
-			label("EVTFLAG0", 0x01800000L);
-			label("INTMUX1", 0x01800104L);
-			label("INTDMASK", 0x01800188L);
-			label("PDCCMD", 0x01810000L);
-			label("IDMA1_COUNT", 0x01820110L);
-			label("MDMAARBE", 0x0182020cL);
-			label("L1DCFG", 0x01840040L);
-			label("L1DINV", 0x01845048L);
-			label("MAR255", 0x018483fcL);
-			label("L2MPPA63", 0x0184a2fcL);
-			label("L1DMPPA31", 0x0184ae7cL);
-			label("L2PDSTAT1", 0x0184c064L);
-			// Every register of SPRUFK5A's tables but the two below, and nothing else.
-			int named = 0;
-			for (Symbol s : currentProgram.getSymbolTable().getSymbols(new ghidra.program.model.address.AddressSet(toAddr(0x01800000L), toAddr(0x0184ffffL)), ghidra.program.model.symbol.SymbolType.LABEL, true))
-				named++;
-			if (named != 502) bad.append(" " + named + " registers named, want 502;");
-			// Left out on purpose: only on AET devices, and given outside the interrupt controller.
-			if (!getSymbols("AEGMUX0", null).isEmpty()) bad.append(" AEGMUX0 named;");
+		String mode = getScriptArgs().length > 0 ? getScriptArgs()[0] : "";
+		if (mode.equals("prepare")) {
+			Options options = currentProgram.getOptions(Program.ANALYSIS_PROPERTIES);
+			option(options, "C6000 Device Memory Map.Device memory map", "C6742");
+			option(options, "C6000 Device Memory Map.EMIFA CS4", "MEMORY");
+			currentProgram.getSymbolTable().addExternalEntryPoint(toAddr(0x1000L));
+			return;
 		}
-		else {
-			if (block != null) bad.append(" megamodule block made;");
+		boolean megamodule = !mode.equals("off");
+		MemoryBlock mm = currentProgram.getMemory().getBlock("megamodule");
+		if (!megamodule) {
+			if (mm != null) bad.append(" megamodule block made;");
 			if (!getSymbols("INTMUX1", null).isEmpty() || !getSymbols("L2CFG", null).isEmpty()) bad.append(" registers named;");
 		}
-		if (bad.length() > 0) throw new AssertionError("device-map " + (on ? "on" : "off") + ":" + bad);
+		else megamodule(mm);
+		switch (mode) {
+			case "family" -> {
+				// The C6746 and the C6748 share these.
+				reg("MCBSP0", 0x01d10000L, 0x800);
+				reg("UPP", 0x01e16000L, 0x1000);
+				reg("TIMER3", 0x01f0d000L, 0x1000);
+				reg("SPI1", 0x01f0e000L, 0x1000);
+				reg("SYSCFG1", 0x01e2c000L, 0x1000);
+				reg("EMIFA_CTRL", 0x68000000L, 0x8000);
+				reg("DDR2_CTRL", 0xb0000000L, 0x8000);
+				mem("L2RAM", 0x00800000L, 0x40000, true);
+				mapped("L2RAM_GLOBAL", 0x11800000L, 0x40000, 0x00800000L);
+				mem("L2ROM", 0x00700000L, 0x100000, false);
+				mapped("L2ROM_GLOBAL", 0x11700000L, 0x100000, 0x00700000L);
+				mem("DDR2", 0xc0000000L, 0x10000000L, true);
+				mem("EMIFA_SDRAM", 0x40000000L, 0x20000000L, true);
+				// The C6746 lacks these.
+				none("SATA", "LCDC", "USB1", "ONCHIP_RAM", "EMIFB_CTRL", "MCASP1_CTRL");
+				// CS2 is addressed, CS3's configuration register is; CS4 and CS5 nothing.
+				reg("EMIFA_CS2", 0x60000000L, 0x2000000);
+				reg("EMIFA_CS3", 0x62000000L, 0x2000000);
+				none("EMIFA_CS4", "EMIFA_CS5");
+			}
+			case "c6747" -> {
+				reg("MCASP2_CTRL", 0x01d08000L, 0x1000);
+				reg("SPI1", 0x01e12000L, 0x1000);
+				reg("LCDC", 0x01e13000L, 0x1000);
+				reg("USB1", 0x01e25000L, 0x1000);
+				reg("EQEP1", 0x01f0a000L, 0x1000);
+				reg("EMIFB_CTRL", 0xb0000000L, 0x8000);
+				mem("EMIFB_SDRAM", 0xc0000000L, 0x10000000L, true);
+				mem("ONCHIP_RAM", 0x80000000L, 0x20000, true);
+				none("SYSCFG1", "MCBSP0", "DDR2", "DDR2_CTRL", "EMIFA_CS2");
+				// The image is L2 RAM at its second address; the rest of it is filled and the
+				// local address mapped onto it.
+				mem("L2RAM_GLOBAL", 0x11800100L, 0x40000 - 0x100, true);
+				mapped("L2RAM", 0x00800000L, 0x40000, 0x11800000L);
+			}
+			case "weak" -> none("UART0", "I2C0", "SYSCFG0", "L2RAM", "DDR2");
+			case "option" -> {
+				mem("L2RAM", 0x00800000L, 0x10000, true);
+				mapped("L2RAM_GLOBAL", 0x11800000L, 0x10000, 0x00800000L);
+				reg("SPI1", 0x01f0e000L, 0x1000);
+				reg("SYSCFG0", 0x01c14000L, 0x1000);
+				none("SPI0", "MMCSD0", "UART1", "MCBSP0", "EMIFA_CS2", "EMIFA_CS3", "EMIFA_CS5");
+				mem("EMIFA_CS4", 0x64000000L, 0x2000000, true);
+			}
+			default -> {}
+		}
+		if (bad.length() > 0) throw new AssertionError("device-map " + mode + ":" + bad);
 		println("C6000_DEVICE_MAP_OK");
+	}
+
+	/** Sets an enum analysis option by its constant's name, with the enum class of its default. */
+	@SuppressWarnings({ "unchecked", "rawtypes" })
+	private static void option(Options options, String name, String value) {
+		Enum current = options.getEnum(name, null);
+		if (current == null) throw new AssertionError("no option " + name);
+		options.setEnum(name, Enum.valueOf(current.getDeclaringClass(), value));
+	}
+
+	private void megamodule(MemoryBlock block) {
+		if (block == null) {
+			bad.append(" no megamodule block;");
+			return;
+		}
+		if (!block.getStart().equals(toAddr(0x01800000L)) || block.getSize() != 0x50000L)
+			bad.append(" block " + block.getStart() + " size " + Long.toHexString(block.getSize()) + ", want 01800000 size 50000;");
+		if (!block.isVolatile()) bad.append(" block not volatile;");
+		if (block.isInitialized()) bad.append(" block initialized;");
+		if (block.isExecute()) bad.append(" block executable;");
+		// One register from each table the map is read from: interrupt controller, power-down,
+		// IDMA, bandwidth, cache control, MAR, memory protection, L2 power-down.
+		label("EVTFLAG0", 0x01800000L);
+		label("INTMUX1", 0x01800104L);
+		label("INTDMASK", 0x01800188L);
+		label("PDCCMD", 0x01810000L);
+		label("IDMA1_COUNT", 0x01820110L);
+		label("MDMAARBE", 0x0182020cL);
+		label("L1DCFG", 0x01840040L);
+		label("L1DINV", 0x01845048L);
+		label("MAR255", 0x018483fcL);
+		label("L2MPPA63", 0x0184a2fcL);
+		label("L1DMPPA31", 0x0184ae7cL);
+		label("L2PDSTAT1", 0x0184c064L);
+		// Every register of SPRUFK5A's tables but the two below, and nothing else.
+		int named = 0;
+		for (Symbol s : currentProgram.getSymbolTable().getSymbols(new AddressSet(toAddr(0x01800000L), toAddr(0x0184ffffL)), SymbolType.LABEL, true))
+			named++;
+		if (named != 502) bad.append(" " + named + " registers named, want 502;");
+		// Left out on purpose: only on AET devices, and given outside the interrupt controller.
+		if (!getSymbols("AEGMUX0", null).isEmpty()) bad.append(" AEGMUX0 named;");
+	}
+
+	private MemoryBlock block(String name, long start, long size) {
+		MemoryBlock b = currentProgram.getMemory().getBlock(name);
+		if (b == null) {
+			bad.append(" no block " + name + ";");
+			return null;
+		}
+		if (b.getStart().getOffset() != start || b.getSize() != size)
+			bad.append(" " + name + " at " + b.getStart() + " size " + Long.toHexString(b.getSize()) + ", want " + Long.toHexString(start) + " size " + Long.toHexString(size) + ";");
+		if (b.isInitialized() || b.isExecute()) bad.append(" " + name + " initialized or executable;");
+		return b;
+	}
+
+	private void reg(String name, long start, long size) {
+		MemoryBlock b = block(name, start, size);
+		if (b != null && !b.isVolatile()) bad.append(" " + name + " not volatile;");
+	}
+
+	private void mem(String name, long start, long size, boolean write) {
+		MemoryBlock b = block(name, start, size);
+		if (b == null) return;
+		if (b.isVolatile()) bad.append(" " + name + " volatile;");
+		if (b.isWrite() != write) bad.append(" " + name + " write " + b.isWrite() + ";");
+		if (b.isMapped()) bad.append(" " + name + " mapped;");
+	}
+
+	private void mapped(String name, long start, long size, long onto) {
+		MemoryBlock b = currentProgram.getMemory().getBlock(name);
+		if (b == null) {
+			bad.append(" no block " + name + ";");
+			return;
+		}
+		if (b.getStart().getOffset() != start || b.getSize() != size)
+			bad.append(" " + name + " at " + b.getStart() + " size " + Long.toHexString(b.getSize()) + ";");
+		var info = b.getSourceInfos().get(0).getMappedRange();
+		if (!b.isMapped() || info.isEmpty() || info.get().getMinAddress().getOffset() != onto)
+			bad.append(" " + name + " not mapped onto " + Long.toHexString(onto) + ";");
+	}
+
+	private void none(String... names) {
+		for (String n : names)
+			if (currentProgram.getMemory().getBlock(n) != null) bad.append(" block " + n + " made;");
 	}
 
 	private void label(String name, long at) {
@@ -59,6 +175,6 @@ public class C6000DeviceMapTest extends GhidraScript {
 		if (found.size() != 1 || found.get(0).getAddress().getOffset() != at)
 			bad.append(" " + name + " at " + (found.isEmpty() ? "nowhere" : found.get(0).getAddress()) + ", want " + Long.toHexString(at) + ";");
 		for (Symbol s : found)
-			if (s.getSource() != ghidra.program.model.symbol.SourceType.ANALYSIS) bad.append(" " + name + " source " + s.getSource() + ";");
+			if (s.getSource() != SourceType.ANALYSIS) bad.append(" " + name + " source " + s.getSource() + ";");
 	}
 }
