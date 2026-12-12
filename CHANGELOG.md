@@ -260,15 +260,19 @@
 ### Fixed
 
 * `C6000 Nested Branch Lifting` lands a latched branch as a call where its target, code it reads as
-  the caller's own, saves B3 and comes back through it after a jump-and-call pair. A link to such
-  code is kept only where the walk shows the code returns through B3, and the walk gave up at a
-  second branch in a jump's window on the same predicate. It now follows the pair as the hardware
-  runs it: the jump lands first, the code there sets the link, and the call comes back where it
-  lands. Before, a cl6x callee with such a pair inside, reached by a branch whose link ADDKPC set,
-  was lifted as a jump: the C kept the return address as a value and lost the code behind the
-  call. The walk also shows that two branches do not both go from the code after the callee's
-  last call of its own, where it gave up on any path with a call in it. New fixture
-  `latched-call-link`.
+  the caller's own, saves B3 and comes back through it. A link to such code is kept only where a
+  walk shows the code returns through B3, and that walk gave up at the branches cl6x puts in a
+  jump's delay window. It now runs such a window as the hardware does. Where a jump and a call on
+  one predicate are a pair, the jump lands first, the code there sets the link, and the call comes
+  back where it lands; a branch on the other predicate in the pair's window is followed where the
+  jump does not go. A branch that surely goes (the other predicate, not written since) ends the
+  walk at its target. A return through B3 issued in the window, on the jump's predicate or on
+  none, is the callee's return where B3 holds the entry link as it issues. Where a branch goes,
+  the walk goes on with what issues in its window on its predicate run and what issues on the
+  other one not. Two branches are shown apart from the code after the callee's last call of its
+  own, where the walk gave up on any path with a call in it. Before, a cl6x callee with such a
+  window, reached by a branch whose link ADDKPC set, was lifted as a jump: the C kept the return
+  address as a value and lost the code behind the call. New fixture `latched-call-link`.
 
 * `C6000 Nested Branch Lifting` no longer takes a write that reads its own guard for a constant.
   To decide a branch's predicate, the planner evaluates the last write to the register with the
