@@ -196,8 +196,25 @@ set and nothing outside the plan enters the code they run from the issue of the 
 branch still in flight when its branch issued (a fetch packet header, which is no
 instruction, is no way in, and nor is a branch of the plan's own that the listing does not
 show yet); only landings inside the
-stretch qualify, because a run stops outside it once nothing is in flight. The listing is
-then checked again and put back if it does not match.
+stretch qualify, because a run stops outside it once nothing is in flight. Returns that land
+together are the exception (`returnsTogether`): two or more returns latched to land behind one
+instruction, where every run that passes it has one of them set though none on every run, are
+made sure together, also past the stretch, where a run that arrives with nothing in flight
+counts as none set. A return issued past the stretch on a way no run takes counts where it is
+unpredicated and lands in its own straight-line window. Ways in are checked against the
+union of the returns' paths, since a run may fall onto the landing from where another of them
+is in flight, and a `CPKT` header is stepped over there as well. A return landing that every
+run passes with its latch clear is dropped from the plan (`dropDead`), so the instruction keeps
+its fall-through and the C loses a dead return; a call's landing and a jump's are kept. A
+landing that no run reaches at all, while its branch lands elsewhere on every run, is dropped
+too, but only where it would sit beside a landing of another kind, a mix Ghidra cannot type. The
+listing is then checked again and put back if it does not match. Where a lifting leaves a sure
+landing, the function's body is refitted: narrowed to the plugin's own reach (`fromEntry`,
+which follows a latched branch's fixed target, steps over packet headers and small undecoded
+gaps, takes in a jump's delay window and stops at another routine's entry), never widened, and
+a stored switch whose branch left the body moves to the function that now holds it. An
+instruction outside the stretch may carry another stretch's landings beside the plan's, two at
+most, only on a plain instruction and only of the plan's own kind (issues #139, #140).
 After the liftings, a row where only returns land is made sure as well when no way runs
 on past it: every way in issues a latched branch that lands there, or falls in from an
 unpredicated jump or return of the listing's own whose last delay cycle the row issues
@@ -219,6 +236,14 @@ still jumped to behind the row, the fall-through stays and the decompiler settle
 branch that lands on a settled row is compared with the hardware again, and the row is put
 back if one no longer matches. The look-back that finds what is in flight before a stretch
 (`Walker.before`, `linkReach`) steps over a `CPKT` header, which issues nothing.
+The two routes compose: `returnsTogether` decides while planning, where the runs show it, and
+the settle pass takes only rows with no sure landing yet, so it covers what the planner could
+not see, such as a return of the listing's own beside a latched one.
+
+A nest left native (its plan refused or dropped, or a user's override standing) still runs its
+window: after the liftings of a pass, each native branch with a nested transfer whose window is
+not decoded gets its missing slots decoded as plain code, from each slot itself, and added to its
+function's body, before the settle pass walks the rows. The nest keeps its warning.
 
 After the nests, each branch whose window `C6000 Entered Delay Windows` released (issue
 #52) is latched with the same plan and check, so it lands behind its slots. It goes beside
