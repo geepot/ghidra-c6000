@@ -154,6 +154,51 @@
 
 ### Added
 
+* `C6000 Device Memory Map`: the registers of the C674x and C64x+ megamodule (TI SPRUFK5A,
+  SPRU871: interrupt controller, power-down controller, IDMA, bandwidth management, cache
+  control, MAR and memory protection, 502 registers at 0180 0000h..0184 C064h) get a volatile,
+  uninitialised `megamodule` block and their names. Without a block the decompiler treats them
+  as memory: a read-back nothing uses is deleted, and a polled register is read once. The
+  analyzer's option *Device memory map* is Auto, None or C674x/C64x+ megamodule. Auto applies
+  the map only where the code builds, with MVK(L) and MVKH, register addresses from two of the
+  megamodule's parts: the C64x shares these languages without a megamodule, and has cache
+  control registers of the same names (SPRU610). Memory that is already there is left as it
+  is. See docs/limitations.md.
+
+  The option also offers the C6742, C6746, C6748, C6745 and C6747. A device's map comes from its
+  data sheet's memory map (SPRS587F, SPRS591F, SPRS590G, SPRS377F): its peripheral register
+  blocks, volatile; its memories (L2 ROM read-only, L2 RAM, L1P, L1D, on-chip RAM, SDRAM or
+  DDR2), not volatile, with L2 and L1 at their second address mapped onto the same memory (in
+  Auto a local address only where the code reads or writes there, and otherwise the second
+  address alone: 0080 0000h is also FLT_MIN, and a global holding it would be taken for a
+  pointer); and the EMIFA windows, SDRAM at CS0 and async at CS2..CS5, each by its own option
+  (Auto, Memory, Device, None). In Auto a window is memory where the program's image lies in it;
+  an async window is a volatile block where the code reads or writes in it (not a constant built
+  in its range, as the divide-by-ten multiplier 6666 6667h in CS5) or addresses its CEnCFG, and
+  SDRAM is memory where the code addresses SDCR (an address in SDRAM's range is no evidence: it
+  is also a float constant from 2.0 up). Auto applies a device map on evidence of the family:
+  the SYSCFG unlock (the keys built and written to SYSCFG0's KICK0R/KICK1R, SPRUH79C 10.5.5), or
+  addresses in three peripheral blocks, one of them SYSCFG, a PSC or a PLL controller. An
+  address counts where the code builds it with MVK(L)/MVKH or reads or writes it by a
+  constant-propagation reference, as through a block's base loaded from a variable. Each
+  peripheral block the code addresses rules out the devices without it there; what all remaining
+  devices share is made. Blocks fill only the gaps the program leaves. The analyzer runs after
+  Create Address Tables, which with these blocks in place would take code words whose values
+  fall in them for pointer tables and lose the code; constant propagation runs again once blocks
+  are made, for the references that need the memory to exist. References that pass adds to
+  addresses outside memory and outside every device's map (small integers a register held, as
+  32h) are removed.
+
+  The peripheral registers are named in their blocks, with the block's name in front
+  (SYSCFG0_KICK0R, UART1_LSR), from the register tables of SPRUH79C (C6742/C6746/C6748) and
+  SPRUH91D (C6745/C6747): the system blocks, GPIO, timers, EDMA3 (with the PaRAM by set and
+  entry, EDMA3_CC0_PARAM5_OPT, and the shadow regions), the serial ports, USB, EMAC, video, PWM
+  and capture units, memory controllers and protection units. Registers that share an address
+  (UART1_RBR and UART1_THR) get both names. Each block's base carries the block's own name as
+  its primary label: a pointer to the base reads GPIO, not the register at offset 0. A register
+  is named only where every remaining device has it at that offset by that name. Blocks that
+  hold data (the McASP and McBSP data ports, the EMAC control module RAM) are not named.
+
 * `C6000 Data Page`: B14, the data page pointer, gets the value the start-up code loads into it
   at every function but the one that loads it, so B14-relative accesses to near data read as
   the globals they address instead of offsets from `unaff_B14`. The value is taken only where
