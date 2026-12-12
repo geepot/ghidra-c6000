@@ -259,9 +259,61 @@
 
 ### Fixed
 
+* `C6000 Nested Branch Lifting` lands a latched branch as a call where its target, code it reads as
+  the caller's own, saves B3 and comes back through it. A link to such code is kept only where a
+  walk shows the code returns through B3, and that walk gave up at the branches cl6x puts in a
+  jump's delay window. It now runs such a window as the hardware does. Where a jump and a call on
+  one predicate are a pair, the jump lands first, the code there sets the link, and the call comes
+  back where it lands; a branch on the other predicate in the pair's window is followed where the
+  jump does not go. A branch that surely goes (the other predicate, not written since) ends the
+  walk at its target. A return through B3 issued in the window, on the jump's predicate or on
+  none, is the callee's return where B3 holds the entry link as it issues. Where a branch goes,
+  the walk goes on with what issues in its window on its predicate run and what issues on the
+  other one not. Two branches are shown apart from the code after the callee's last call of its
+  own, where the walk gave up on any path with a call in it. Before, a cl6x callee with such a
+  window, reached by a branch whose link ADDKPC set, was lifted as a jump: the C kept the return
+  address as a value and lost the code behind the call. New fixture `latched-call-link`.
+
+* `C6000 Nested Branch Lifting` no longer takes a write that reads its own guard for a constant.
+  To decide a branch's predicate, the planner evaluates the last write to the register with the
+  guard given two sample values, and kept what both gave: `[A0] CMPEQ 2,A0,A0` gives 0 for both,
+  so a second `[!A0] B` behind the first was taken as always going. Its landing then had no test
+  and no fall-through, and code that runs when neither branch goes was in neither the C nor the
+  body. A write whose p-code reads the guard again, beyond the predicate's test, now gives no
+  constant. New fixture `predicate-rewrite`.
+
+* `C6000 Packet Staging` masks an `LDW` to a word address only where its base register may hold,
+  as the load runs, a constant that is no word address. It follows the constants through the
+  p-code the decompiler reads, from the entry: a call leaves only the registers the calling
+  convention keeps, and paths join by union. Before, one such constant anywhere in a function
+  masked every `LDW` through that register, so loads through a call's result or a reloaded
+  pointer decompiled as `*(uint *)((int)p - ((uint)p & 3))`. Loads the walk cannot reach are
+  masked as before. New fixture `ldw-align-call`.
+
+* `C6000 Unowned Code` gives a function made at a switch's case back to the switch's function
+  whatever its name, unless the binary's symbol table made it (IMPORTED). Ghidra names a switch's
+  cases with USER_DEFINED labels, and a function at a case takes that name, so such a function was
+  taken for one a person named and stayed. New fixture `named-case-fold`.
+
 * `B IRP` and `B NRP` are returns. They leave an interrupt or exception handler for the code it
   interrupted (SPRUFE8B 3.12), and were lifted as computed jumps: the decompiler looked for a
   jump table behind each and reported that it found none.
+
+* `C6000 Constant Reference Analyzer` gives the same result at every Max Threads setting. Ghidra's
+  walks ran side by side and read what the others were writing: a speculative reference to an
+  address outside memory is kept only where a reference already goes there, which another walk
+  might just have made, and data and disassembly at a walk's targets appeared while other walks
+  read the listing. The walks now run in batches whose function windows do not overlap: within a
+  batch each walk sees the program as the batch began, its data and disassembly follow at the
+  batch's end in address order, and a walk that left out a reference outside memory walks again
+  once the batch has made one there, as it would have seen it walking after the others. New
+  fixture `batch-shared-target`, which failed at the default of two threads and passed at one.
+
+* `C6000 Shared Return Calls` takes the place of Ghidra's Shared Return Calls (turned off in the pspec):
+  the same analysis, but a switch's branch through a register, with several computed targets, is no jump
+  to one target. Ghidra's scan kept the first flow, made a function of a case past the next
+  function and cut it out of the switch's function, and where that function could not be made the
+  cut stayed. New fixtures `switch-cases-past-function` and `tail-jump-stub`.
 
 * An instruction that a latched jump through a register and a latched call or return both land
   behind decompiles. The decompiler rejects a relative branch over a call or a return to the
@@ -273,6 +325,27 @@
   calls of it are jumps that Ghidra's Shared Return Calls turned into tail calls because the
   function stood there. Those jumps are jumps again. Before, they counted as calls, the case
   stayed a function and the other cases were left in no function (seen on Ghidra 12.1.4).
+
+* `C6000 Nested Branch Lifting` takes the instructions it decodes in a delay window for its own when
+  it asks whether anything comes in between a branch and its landing. Native disassembly leaves a
+  window with another transfer in it undecoded, and the planner decodes it itself, but each of its
+  instructions counted as a way in: the landing of an unconditional loop-back with a call in its
+  window was not sure, the window's last instruction fell through into the next function, and a
+  return landing behind it lost its sure bit too. The lifting also decodes a latched jump's target
+  where nothing has. New fixture `nest-window-sure`.
+
+* `C6000 Unowned Code` keeps the switch tables a function stored when it gives that function back
+  as a switch's case. Removing the function removed its namespace, and the tables in it, so a
+  switch inside the case lost its table once the case joined the switch's function. `C6000 Jump
+  Tables` does not always write the table again: a nest latched since can hide the bound from
+  it. The decompiler then gave "Could not recover jumptable" and treated the switch as a call. A
+  table now goes to the function that holds its branch, unless that one has its own. New fixture
+  `case-function-switch`.
+* `C6000 Code Pointers` makes no function at a switch's case where no function owns the switch.
+  A settled return landing (`C6000 Nested Branch Lifting`) gives up the code behind it, a
+  recovered switch included, and its jump table still names each case: every case became a
+  function of its own, named `caseD_N`, that nothing calls. A case a switch jumps to is that
+  switch's code, whoever owns the switch. New fixture `settled-switch-cases`.
 
 * `C6000 Code Pointers` and `C6000 Unreferenced Functions` take code that is not decoded yet for
   a routine where it decodes, one instruction after another, up to a branch that is always
@@ -907,6 +980,55 @@
   `[A1] B B4` and a return such as `[A1] B B3` were lifted with their slots on the
   not-taken path only. A predicated return whose cut window no cut supports any more is
   still released when its full window cannot be proven (issue #70).
+* Returns that land together behind one instruction, one of them set on every run that passes
+  it though none on every run, make that instruction return: it has no fall-through into the
+  code behind, also where it lies past the latched stretch, and also where one of the returns
+  is the return of a routine the stretch calls, falling in from that routine's window. The
+  decompiler took the code behind into the function, often the next function, as dead code.
+  This is decided while planning, where the runs show it; the settle pass above covers the rows
+  it leaves (SPRUFE8B 3.4). New fixture `complementary-returns`, nested-window case `rettwo`.
+* A latched return that no run issues on any way to its landing is dropped from the plan, so
+  the C loses a dead `if (p == 0) return` (SPRUFE8B 3.6). Fixture `return-landing`.
+* Where a lifting leaves a sure landing, the function's body is fitted again to the code its
+  entry still reaches, by the plugin's own reach, which only takes code out: it follows a latched
+  branch's fixed target, takes in a jump's delay window, steps over packet headers and small
+  undecoded gaps, and stops at another routine's entry, which is queued as a function of its own.
+  A stored switch whose branch leaves the body moves to the function that now holds it; the
+  decompiler read every table in a function's override namespace and died on one it could not
+  reach. The jump-table analyzer's own refit is narrowed the same way. Fixtures
+  `return-landing-body`, `-switch`, `-owned`, `-narrow`, `return-window-entry`,
+  `return-window-switch`, `return-window-hole`.
+* A delay slot that a jump enters from outside its window falls through: the jump brings no
+  branch in flight (SPRUFE8B 3.4). A switch's guard that jumps into the default's return window
+  lost the dispatch and every case's first word.
+* Latch targets are fixed at function entry, as the latches are, so a function does not read a
+  latched target as an input. Fixtures `latch-pc-input`, `latched-call-loop`; `latched-routine`
+  guards the link kept for a latched call into a routine that saves it (the callee-link rule
+  above).
+* An instruction outside a latched stretch may carry another stretch's landings beside the
+  plan's, two at most, on a plain instruction and of the plan's own kind: a loop's latched call
+  that lands where a call before the loop lands called only on its first pass (issues #139,
+  #140). Mixed kinds stay refused, as Ghidra cannot type such a flow. Fixture
+  `shared-landing-kinds`; nested-window case `adjsame` is now known-good.
+* A nest left native keeps its delay window's code: each missing slot is decoded and added to
+  the function's body, also for a branch with parallel slots (SPRUFE8B 4.2.6). Fixture
+  `native-nested-window`; nested-window cases `kpreearly` and `entmany` warn at the nested
+  branch now.
+* A register branch with no known target names no callee at its listed flow (SPRUFE8B `B`,
+  register form): a function was made behind the call's packet, inside its caller. Fixture
+  `register-call-flow`.
+* A latched landing that no run of the plan reaches, while its branch lands elsewhere on every
+  run, is left out where it would sit beside a landing of another kind: a loop's latched call
+  issued one packet after the unconditional loop-back has its address-order landing past the
+  loop, and on a row that carries another stretch's return landing the mixed kinds left the flow
+  INVALID and the decompiler dropped the block (SPRUFE8B 4.2.6). Such landings stay elsewhere:
+  left out everywhere, they changed the decompiler's view of registers on ways that do pass the
+  row. Fixture `unreached-call-landing`.
+* Regression guards: `return-in-last-nop`, `guarded-switch`, `empty-table-walk`,
+  `shared-landing-fallthrough`, and `unreached-call-target`: the settle pass above leaves the
+  row at the end of `unreached-call-landing`'s function with no fall-through, so the latched
+  call's target block is no longer pulled into the caller's graph as unreachable (it fails with
+  the settle pass switched off).
 
 ## 1.3.0 - 2026-11-18
 

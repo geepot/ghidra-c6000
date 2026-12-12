@@ -280,8 +280,14 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 		// Code of a function that jumps or falls in makes it part of that function; padding that no
 		// function owns, decoded on the way past a return's delay slots, does not.
 		var functions = program.getFunctionManager();
-		for (Reference ref : program.getReferenceManager().getReferencesTo(at))
-			if (ref.getReferenceType().isJump() && functions.getFunctionContaining(ref.getFromAddress()) != null) return false;
+		// So does a switch's: a case its jump table names is the switch's code, also where no function
+		// owns the switch any more (code a settled return landing gave up, C6000NestedLiftAnalyzer.settle).
+		for (Reference ref : program.getReferenceManager().getReferencesTo(at)) {
+			if (!ref.getReferenceType().isJump()) continue;
+			if (functions.getFunctionContaining(ref.getFromAddress()) != null) return false;
+			Instruction from = listing.getInstructionAt(ref.getFromAddress());
+			if (from != null && from.getFlowType().isComputed() && from.getFlows().length > 1) return false;
+		}
 		Instruction prior = listing.getInstructionBefore(at);
 		if (prior == null || !at.equals(prior.getFallThrough())) return true;
 		if (functions.getFunctionContaining(prior.getMinAddress()) == null) {
