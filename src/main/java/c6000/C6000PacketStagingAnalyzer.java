@@ -375,16 +375,258 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 	}
 
 	/**
-	 * The function's LDWs through a register it also gives a constant that is no word address: one
-	 * with a low bit set, or in the last word of the address space, as the -1 cl6x's _args_main
-	 * tests __c_args__ against. Followed to such a load, the decompiler makes a four-byte varnode
-	 * there, past the end of the space, and gives up on the function; these loads drop the low
-	 * bits of their address (LDW_ALIGN, c6000_sem_ldw). A constant is what MVK, or MVK/MVKL
-	 * and MVKH on one register, write.
-	 * ponytail: any such constant anywhere in the function marks every LDW through the register;
-	 * follow the constant to the load if marking more than needed ever shows in the C.
+	 * The function's LDWs whose base register may hold, as the load runs, a constant that is no
+	 * word address: one with a low bit set, or in the last word of the address space, as the -1
+	 * cl6x's _args_main tests __c_args__ against. Followed to such a load, the decompiler makes a
+	 * four-byte varnode there, past the end of the space, and gives up on the function; these loads
+	 * drop the low bits of their address (LDW_ALIGN, c6000_sem_ldw).
+	 * The constants are followed through the p-code the decompiler reads, from the entry along
+	 * fall-throughs and p-code jumps: a register holds a few possible constants, or none known. A
+	 * call keeps only the calling convention's unaffected registers; a load, or an op this does not
+	 * evaluate, leaves no constant. Paths join by union, so a constant on any path counts. Only
+	 * loads {@link #everyLoad} marks are marked, and all of them where the walk cannot follow: a
+	 * load it never reaches (behind a jump through a register with no known target), or a long walk.
 	 */
 	private static Set<Address> unaligned(Program program, Function function) {
+		Set<Address> rough = everyLoad(program, function);
+		if (rough.isEmpty()) return rough;
+		var listing = program.getListing();
+		var body = function.getBody();
+		var model = function.getCallingConvention() != null ? function.getCallingConvention() :
+			program.getCompilerSpec().getDefaultCallingConvention();
+		Set<Long> kept = new java.util.HashSet<>();
+		if (model != null) for (Varnode v : model.getUnaffectedList()) if (v.isRegister()) kept.add(key(v));
+		Map<Address, Map<Long, Set<Long>>> in = new HashMap<>();
+		Instruction entry = listing.getInstructionAt(function.getEntryPoint());
+		if (entry == null) return rough;
+		in.put(entry.getMinAddress(), new HashMap<>());
+		java.util.Deque<Address> work = new java.util.ArrayDeque<>(List.of(entry.getMinAddress()));
+		// ponytail: a bound on the instructions walked; past it, the rough marks stand.
+		for (int budget = 50_000; !work.isEmpty(); budget--) {
+			if (budget == 0) return rough;
+			Address at = work.pop();
+			Instruction insn = listing.getInstructionAt(at);
+			if (insn == null) continue;
+			List<Map.Entry<Address, Map<Long, Set<Long>>>> exits = new ArrayList<>();
+			run(insn, in.get(at), kept, exits);
+			for (var exit : exits) {
+				Address to = exit.getKey();
+				if (!body.contains(to) || listing.getInstructionAt(to) == null) continue;
+				Map<Long, Set<Long>> old = in.get(to);
+				Map<Long, Set<Long>> joined = old == null ? exit.getValue() : join(old, exit.getValue());
+				if (old == null || !joined.equals(old)) {
+					in.put(to, joined);
+					work.add(to);
+				}
+			}
+		}
+		Set<Address> marked = new java.util.TreeSet<>();
+		for (Address at : rough) {
+			Map<Long, Set<Long>> state = in.get(at);
+			if (state == null) {
+				marked.add(at);
+				continue;
+			}
+			for (Object part : hardware(listing.getInstructionAt(at)).getOpObjects(0)) {
+				if (!(part instanceof Register r)) continue;
+				Set<Long> values = state.get(key(r.getAddress().getOffset(), r.getMinimumByteSize()));
+				if (values != null && values.stream().anyMatch(C6000PacketStagingAnalyzer::noWord)) marked.add(at);
+			}
+		}
+		return marked;
+	}
+
+	/** At most this many constants per register; past it, only "some constant that is no word address" is kept. */
+	private static final int CONSTANTS = 8;
+	/** Stands for a constant that is no word address among more than {@link #CONSTANTS}. */
+	private static final long NO_WORD = Long.MIN_VALUE;
+
+	private static boolean noWord(long value) {
+		return value == NO_WORD || (value & 3) != 0 || (value & 0xffffffffL) >= 0xfffffffcL;
+	}
+
+	private static long key(Varnode v) {
+		return key(v.getOffset(), v.getSize());
+	}
+
+	private static long key(long offset, int size) {
+		return offset << 8 | size;
+	}
+
+	private static Map<Long, Set<Long>> join(Map<Long, Set<Long>> a, Map<Long, Set<Long>> b) {
+		Map<Long, Set<Long>> joined = new HashMap<>(a);
+		for (var e : b.entrySet()) joined.merge(e.getKey(), e.getValue(), C6000PacketStagingAnalyzer::union);
+		return joined;
+	}
+
+	private static Set<Long> union(Set<Long> a, Set<Long> b) {
+		Set<Long> u = new java.util.TreeSet<>(a);
+		u.addAll(b);
+		return capped(u);
+	}
+
+	private static Set<Long> capped(Set<Long> values) {
+		if (values.size() <= CONSTANTS) return values;
+		return values.stream().anyMatch(C6000PacketStagingAnalyzer::noWord) ? Set.of(NO_WORD) : null;
+	}
+
+	/**
+	 * Run one instruction's p-code on {@code state} (registers and temporaries; its own jumps by
+	 * op index) and add where it goes on, with the state there.
+	 */
+	private static void run(Instruction insn, Map<Long, Set<Long>> state, Set<Long> kept,
+			List<Map.Entry<Address, Map<Long, Set<Long>>>> exits) {
+		PcodeOp[] ops = insn.getPcode();
+		List<Map<Long, Set<Long>>> at = new ArrayList<>();
+		for (int i = 0; i <= ops.length; i++) at.add(null);
+		at.set(0, new HashMap<>(state));
+		for (int i = 0, guard = 0; i < ops.length && guard < 10_000; i++, guard++) {
+			Map<Long, Set<Long>> now = at.get(i);
+			if (now == null) continue;
+			PcodeOp op = ops[i];
+			int code = op.getOpcode();
+			Map<Long, Set<Long>> next = new HashMap<>(now);
+			boolean falls = true;
+			switch (code) {
+				case PcodeOp.BRANCH, PcodeOp.CBRANCH -> {
+					Varnode target = op.getInput(0);
+					if (target.isConstant()) {
+						int to = i + (int) target.getOffset();
+						if (to >= 0 && to <= ops.length) {
+							var old = at.get(to);
+							var joined = old == null ? next : join(old, next);
+							if (old == null || !joined.equals(old)) {
+								at.set(to, joined);
+								// A jump back in the op list: run from there again.
+								if (to <= i) i = to - 1;
+							}
+						}
+					}
+					else if (target.isAddress()) exits.add(Map.entry(target.getAddress(), next));
+					falls = code == PcodeOp.CBRANCH;
+				}
+				case PcodeOp.BRANCHIND -> {
+					// A return through B3, or a jump nothing resolved: the decompiler follows it
+					// nowhere either. Code only it reaches keeps the rough marks.
+					for (Address to : insn.getFlows()) exits.add(Map.entry(to, next));
+					falls = false;
+				}
+				case PcodeOp.RETURN -> falls = false;
+				case PcodeOp.CALL, PcodeOp.CALLIND -> next.keySet().removeIf(k -> k >= 0 && !kept.contains(k));
+				default -> {
+					Varnode out = op.getOutput();
+					if (out != null) write(next, out, value(op, now));
+				}
+			}
+			if (falls && i + 1 <= ops.length) {
+				var old = at.get(i + 1);
+				at.set(i + 1, old == null ? next : join(old, next));
+			}
+		}
+		Map<Long, Set<Long>> end = at.get(ops.length);
+		if (end != null && insn.getFallThrough() != null) {
+			// Temporaries end with the instruction.
+			end.keySet().removeIf(k -> k < 0);
+			exits.add(Map.entry(insn.getFallThrough(), end));
+		}
+		for (var exit : exits) exit.getValue().keySet().removeIf(k -> k < 0);
+	}
+
+	/** Registers are keyed by offset and size; temporaries by a negative key, so they end with the instruction. */
+	private static long slot(Varnode v) {
+		return v.isRegister() ? key(v) : v.isUnique() ? -1 - key(v) : Long.MIN_VALUE;
+	}
+
+	private static void write(Map<Long, Set<Long>> state, Varnode out, Set<Long> values) {
+		long k = slot(out);
+		if (k == Long.MIN_VALUE) return;
+		if (out.isRegister()) {
+			// A write ends what is known of every register it overlaps (a pair and its halves).
+			long lo = out.getOffset(), hi = lo + out.getSize();
+			state.keySet().removeIf(o -> {
+				if (o < 0) return false;
+				long offset = o >>> 8, size = o & 0xff;
+				return offset < hi && lo < offset + size;
+			});
+		}
+		if (values == null) state.remove(k);
+		else state.put(k, values);
+	}
+
+	private static Set<Long> read(Varnode v, Map<Long, Set<Long>> state) {
+		if (v.isConstant()) return Set.of(v.getOffset());
+		long k = slot(v);
+		return k == Long.MIN_VALUE ? null : state.get(k);
+	}
+
+	/** What the op may write, as constants; null where nothing is known. */
+	private static Set<Long> value(PcodeOp op, Map<Long, Set<Long>> state) {
+		int code = op.getOpcode();
+		int n = op.getNumInputs();
+		List<Set<Long>> inputs = new ArrayList<>();
+		for (int i = 0; i < n; i++) {
+			Set<Long> v = read(op.getInput(i), state);
+			if (v == null) return null;
+			inputs.add(v);
+		}
+		boolean someNoWord = inputs.stream().anyMatch(v -> v.contains(NO_WORD));
+		if (code == PcodeOp.COPY) return inputs.get(0);
+		if (someNoWord) return Set.of(NO_WORD);
+		int size = op.getOutput().getSize();
+		long mask = size >= 8 ? -1L : (1L << (8 * size)) - 1;
+		Set<Long> out = new java.util.TreeSet<>();
+		if (n == 1) {
+			for (long a : inputs.get(0)) {
+				Long r = switch (code) {
+					case PcodeOp.INT_ZEXT -> a;
+					case PcodeOp.INT_SEXT -> {
+						int from = op.getInput(0).getSize();
+						long sign = 1L << (8 * from - 1);
+						yield from >= 8 ? a : (a & ((sign << 1) - 1)) - ((a & sign) << 1);
+					}
+					case PcodeOp.INT_NEGATE -> ~a;
+					case PcodeOp.INT_2COMP -> -a;
+					default -> null;
+				};
+				if (r == null) return null;
+				out.add(r & mask);
+				if (out.size() > CONSTANTS) return capped(out);
+			}
+			return out;
+		}
+		if (n != 2) return null;
+		for (long a : inputs.get(0)) for (long b : inputs.get(1)) {
+			Long r = switch (code) {
+				case PcodeOp.INT_ADD -> a + b;
+				case PcodeOp.INT_SUB -> a - b;
+				case PcodeOp.INT_AND -> a & b;
+				case PcodeOp.INT_OR -> a | b;
+				case PcodeOp.INT_XOR -> a ^ b;
+				case PcodeOp.INT_MULT -> a * b;
+				case PcodeOp.INT_LEFT -> b >= 64 ? 0L : a << b;
+				case PcodeOp.INT_RIGHT -> b >= 64 ? 0L : a >>> b;
+				case PcodeOp.INT_SRIGHT -> {
+					int bits = 8 * op.getInput(0).getSize();
+					long signed = bits >= 64 ? a : (a << (64 - bits)) >> (64 - bits);
+					yield signed >> Math.min(b, 63);
+				}
+				case PcodeOp.SUBPIECE -> b >= 8 ? 0L : a >>> (8 * b);
+				case PcodeOp.PIECE -> (a << (8 * op.getInput(1).getSize())) | b;
+				default -> null;
+			};
+			if (r == null) return null;
+			out.add(r & mask);
+			if (out.size() > CONSTANTS) return capped(out);
+		}
+		return out;
+	}
+
+	/**
+	 * Every LDW of the function through a register it gives a constant that is no word address
+	 * anywhere (see {@link #unaligned}): what {@link #unaligned} marks where its walk cannot follow
+	 * the constants. A constant is what MVK, or MVK/MVKL and MVKH on one register, write.
+	 */
+	private static Set<Address> everyLoad(Program program, Function function) {
 		Set<Address> marked = new java.util.TreeSet<>();
 		if (program.getRegister(LDW_ALIGN) == null) return marked;
 		Map<Register, Long> low = new HashMap<>();
