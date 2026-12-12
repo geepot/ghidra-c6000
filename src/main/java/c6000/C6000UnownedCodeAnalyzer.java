@@ -28,6 +28,9 @@ import ghidra.program.model.listing.BookmarkType;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.Program;
+import ghidra.program.model.pcode.HighFunction;
+import ghidra.program.model.pcode.JumpTable;
+import ghidra.program.model.symbol.Namespace;
 import ghidra.util.Msg;
 import ghidra.util.exception.CancelledException;
 import ghidra.util.task.TaskMonitor;
@@ -68,9 +71,17 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 	private static final java.util.Map<Program, java.util.Map<Address, ghidra.program.model.address.AddressSet>> REFITTED =
 		java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
+	/**
+	 * The stored switch tables of functions given back below, for the function that holds each
+	 * branch once one does (C6000 Jump Tables may no longer read the table off the code by then).
+	 */
+	private static final java.util.Map<Program, List<JumpTable>> UNHOMED =
+		java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
 	@Override
 	public void analysisEnded(Program program) {
 		GIVEN_BACK.remove(program);
+		UNHOMED.remove(program);
 		TRIED.remove(program);
 		REFITTED.remove(program);
 	}
@@ -90,10 +101,10 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 		for (ghidra.program.model.listing.Function function : functions.getFunctions(true)) made0.add(function);
 		for (ghidra.program.model.listing.Function function : made0) {
 			monitor.checkCancelled();
-			// (Not one a person or a symbol table named. Ghidra's own switch labels are ANALYSIS.)
-			var source = function.getSymbol().getSource();
-			if (function.isThunk() || source == ghidra.program.model.symbol.SourceType.USER_DEFINED ||
-				source == ghidra.program.model.symbol.SourceType.IMPORTED ||
+			// (Not one the binary's own symbol table made. A name says nothing more: Ghidra gives its
+			// own switch labels USER_DEFINED (JumpTable.writeOverride), and a case function takes the
+			// case's label as its name.)
+			if (function.isThunk() || function.getSymbol().getSource() == ghidra.program.model.symbol.SourceType.IMPORTED ||
 				program.getSymbolTable().isExternalEntryPoint(function.getEntryPoint())) continue;
 			boolean called = false, switched = false, returned = false;
 			List<Instruction> tails = new ArrayList<>();
@@ -127,6 +138,8 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 			// a function of a jump target that lies past another function), and the two would take
 			// turns for ever.
 			if (!GIVEN_BACK.computeIfAbsent(program, p -> new java.util.HashSet<>()).add(function.getEntryPoint())) continue;
+			// Removing a function removes its namespace, and with it the switch tables stored there.
+			UNHOMED.computeIfAbsent(program, p -> new ArrayList<>()).addAll(storedSwitches(program, function));
 			functions.removeFunction(function.getEntryPoint());
 			for (Instruction tail : tails) tail.setFlowOverride(ghidra.program.model.listing.FlowOverride.NONE);
 			cases++;
@@ -174,11 +187,15 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 		for (ghidra.program.model.listing.Function function : functions.getFunctions(true)) {
 			monitor.checkCancelled();
 			if (function.isThunk() || function.isExternal()) continue;
-			// A function a person or a symbol table named keeps what its body holds, and only gains:
-			// someone may have set that body.
-			var named = function.getSymbol().getSource();
-			boolean kept = named == ghidra.program.model.symbol.SourceType.USER_DEFINED || named == ghidra.program.model.symbol.SourceType.IMPORTED;
-			var reached = kept ? C6000NestedLiftAnalyzer.reach(program, function) : C6000NestedLiftAnalyzer.fromEntry(program, function);
+			// What the function runs from its entry, p-code branches too: a branch latched behind
+			// another lands where only its p-code says (the landing instruction has no reference for
+			// it). A name says what a function is called, not what its body holds; only the binary's
+			// own symbol table (IMPORTED) can say more, so a function it made keeps its body and only
+			// gains. USER_DEFINED is no such sign: Ghidra gives its own switch labels that source
+			// (JumpTable.writeOverride), and scripts' labels have it too.
+			var reached = C6000NestedLiftAnalyzer.fromEntry(program, function);
+			if (function.getSymbol().getSource() == ghidra.program.model.symbol.SourceType.IMPORTED)
+				reached = new ghidra.program.model.address.AddressSet(C6000NestedLiftAnalyzer.reach(program, function)).union(reached);
 			if (reached.equals(function.getBody())) continue;
 			// Once: code given here that another analyzer took away again stays away. Ghidra's
 			// Shared Return Calls makes a function of a jump target past a body's end, which cuts
@@ -196,10 +213,51 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 				// Another function took some of it meanwhile: leave the body as it is.
 			}
 		}
+		rehome(program);
 		List<Run> runs = runs(program, monitor);
 		for (Run run : runs) note(program, run.start(), run.count(), run.bytes(), run.into());
 		if (!runs.isEmpty()) Msg.info(this, getName() + "> " + runs.size() + " run(s) of code in no function");
 		return true;
+	}
+
+	/** Every switch table stored in {@code function}'s override namespace (HighFunction). */
+	static List<JumpTable> storedSwitches(Program program, Function function) {
+		List<JumpTable> tables = new ArrayList<>();
+		var symtab = program.getSymbolTable();
+		Namespace space = HighFunction.findOverrideSpace(function);
+		if (space == null) return tables;
+		for (var it = symtab.getChildren(space.getSymbol()); it.hasNext();) {
+			var child = it.next();
+			if (!(child.getObject() instanceof Namespace jmp) || !child.getName().startsWith("jmp_")) continue;
+			JumpTable table = JumpTable.readOverride(jmp, symtab);
+			if (table != null) tables.add(table);
+		}
+		return tables;
+	}
+
+	/**
+	 * Writes each table a given-back function stored to the function now holding its branch, unless
+	 * that one has a table for it already. One whose branch no function holds yet waits for a later pass.
+	 */
+	private static void rehome(Program program) {
+		List<JumpTable> waiting = UNHOMED.get(program);
+		if (waiting == null) return;
+		var symtab = program.getSymbolTable();
+		for (var it = waiting.iterator(); it.hasNext();) {
+			JumpTable table = it.next();
+			Address branch = table.getSwitchAddress();
+			Function owner = program.getFunctionManager().getFunctionContaining(branch);
+			if (owner == null) continue;
+			it.remove();
+			Namespace space = HighFunction.findOverrideSpace(owner);
+			if (space != null && symtab.getNamespace("jmp_" + branch, space) != null) continue;
+			try {
+				table.writeOverride(owner);
+			}
+			catch (ghidra.util.exception.InvalidInputException e) {
+				Msg.warn(C6000UnownedCodeAnalyzer.class, "switch at " + branch + " not kept: " + e.getMessage());
+			}
+		}
 	}
 
 	/** A run of decoded code no function owns: its first real instruction, its size, and the function that falls into it, if one does. */
