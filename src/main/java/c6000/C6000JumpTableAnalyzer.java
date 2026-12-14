@@ -646,7 +646,7 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 	}
 
 	/** True when {@code function} already carries a switch override for the branch at {@code at}. */
-	private static boolean hasOverride(Program program, Function function, Address at) {
+	static boolean hasOverride(Program program, Function function, Address at) {
 		for (Symbol symbol : program.getSymbolTable().getSymbols(at)) {
 			Function owner = overrideOwner(symbol);
 			if (symbol.getName().equals("switch") && owner != null &&

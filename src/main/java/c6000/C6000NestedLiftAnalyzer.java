@@ -928,6 +928,11 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 							ghidra.program.model.symbol.SourceType.ANALYSIS, ref.getOperandIndex());
 					}
 				}
+				// A switch override belongs to the jump it describes, and a latched register branch's jump now
+				// runs where it lands, as its references do (kept): an override left at the branch names an
+				// address with no indirect jump, and the decompiler process dies on it.
+				for (var latch : plan.latches())
+					if (latch.target() == null) moveSwitch(program, latch.branch().getMinAddress(), latch.land().getMinAddress());
 				// Ghidra rewrites every CALL of an instruction to the target of its primary call
 				// reference. One that lands two calls to different functions must have none, or the
 				// decompiler shows the first callee twice (issue #158).
@@ -1054,6 +1059,39 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		catch (ghidra.program.database.function.OverlappingFunctionException e) {
 			Msg.warn(C6000NestedLiftAnalyzer.class, function.getEntryPoint() + ": body not narrowed: " + e.getMessage());
 		}
+	}
+
+	/**
+	 * Moves the switch override written for the register branch at {@code branch} to {@code land}, where the
+	 * branch, now latched, lands and its indirect jump runs: the same cases, under the function that holds the
+	 * landing, unless that one already has its own. The override at the branch is removed either way.
+	 */
+	static void moveSwitch(Program program, Address branch, Address land) {
+		if (branch.equals(land)) return;
+		var symtab = program.getSymbolTable();
+		Function owner = program.getFunctionManager().getFunctionContaining(branch);
+		Namespace space = owner == null ? null : ghidra.program.model.pcode.HighFunction.findOverrideSpace(owner);
+		Namespace jmp = space == null ? null : symtab.getNamespace("jmp_" + branch, space);
+		if (jmp == null) return;
+		// The cases by their index: an override read back keeps its destinations only in its override, so
+		// JumpTable.getCases has none (Ghidra 12.2 JumpTable(Address, ArrayList, boolean, int)).
+		java.util.TreeMap<Integer, Address> cases = new java.util.TreeMap<>();
+		for (var syms = symtab.getSymbols(jmp); syms.hasNext();) {
+			var sym = syms.next();
+			if (sym.getName().matches("case_[0-9]+")) cases.put(Integer.parseInt(sym.getName().substring(5)), sym.getAddress());
+		}
+		Function to = program.getFunctionManager().getFunctionContaining(land);
+		try {
+			if (!cases.isEmpty() && to != null && !C6000JumpTableAnalyzer.hasOverride(program, to, land))
+				new ghidra.program.model.pcode.JumpTable(land, new ArrayList<>(cases.values()), true, 0).writeOverride(to);
+		}
+		catch (ghidra.util.exception.InvalidInputException e) {
+			Msg.warn(C6000NestedLiftAnalyzer.class, "switch at " + branch + " not moved to " + land + ": " + e.getMessage());
+		}
+		List<ghidra.program.model.symbol.Symbol> labels = new ArrayList<>();
+		for (var syms = symtab.getSymbols(jmp); syms.hasNext();) labels.add(syms.next());
+		for (var sym : labels) symtab.removeSymbolSpecial(sym);
+		symtab.removeSymbolSpecial(jmp.getSymbol());
 	}
 
 	/**

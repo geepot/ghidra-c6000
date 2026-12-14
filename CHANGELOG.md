@@ -317,6 +317,12 @@
 
 ### Fixed
 
+* `C6000 Nested Branch Lifting` moves a switch override with the register branch it describes
+  when it latches that branch: the branch's references already went to where it lands, where its
+  indirect jump now runs, but the override stayed at the branch, which has no indirect jump. The
+  decompiler process died on such a function. Now the landing has the switch, with the table's cases.
+  New fixture `latched-switch`.
+
 * `C6000 Jump Tables` recovers a switch whose out-of-range flag is cleared on the predicate of a
   branch that leaves before the dispatch can issue, one packet or more before that branch. Where the
   dispatch runs, that branch was not taken, and since a condition register is tested at the
