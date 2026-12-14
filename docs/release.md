@@ -67,6 +67,9 @@ version, or 808
 The runner checks 191 core fixture/language imports (five through Ghidra's ELF loader and
 one packed program) and twelve TI-assembled fixture imports per endian: 406 per Ghidra
 version, or 812
+The runner checks 192 core fixture/language imports (five through Ghidra's ELF loader and
+one packed program) and twelve TI-assembled fixture imports per endian: 408 per Ghidra
+version, or 816
 across the matrix. The core
 count includes all four timing variants for the CPU, resource and delayed-call-timing fixtures. Native
 decompiler checks retain their 15/30-second limits. Run the headed checks in a
