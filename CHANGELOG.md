@@ -200,7 +200,11 @@
   fall in them for pointer tables and lose the code; constant propagation runs again once blocks
   are made, for the references that need the memory to exist. References that pass adds to
   addresses outside memory and outside every device's map (small integers a register held, as
-  32h) are removed.
+  32h) are removed. Ghidra's Data Reference analysis takes the address of code it cannot decode
+  yet for a pointer where the word there reads as an address in memory, and an instruction word
+  can read as one in a register block (MVK 40h,A3 is 0180 2028h); `C6000 Device Map Pointers`
+  removes such a pointer in executable memory where no register is at its value, so the code
+  becomes a function as without the block. A pointer to a named register stays.
 
   The peripheral registers are named in their blocks, with the block's name in front
   (SYSCFG0_KICK0R, UART1_LSR), from the register tables of SPRUH79C (C6742/C6746/C6748) and
