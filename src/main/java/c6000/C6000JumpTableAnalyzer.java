@@ -372,6 +372,19 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 		whole.add(branch);
 		int[] cycles = walker.issueCycles(whole);
 		List<Integer> fallen = new ArrayList<>();
+		// The same holds before such a branch: the condition register is tested at the beginning of E1 for
+		// every instruction (SPRUFE8B 3.6), so one on the branch's predicate whose flag is unchanged up to the
+		// branch runs only where the branch goes. Not for a branch on the flag of the jump the path takes,
+		// which the walk below may find idle.
+		List<Integer> later = new ArrayList<>();
+		for (int j = 0; j < path.size(); j++) {
+			Instruction t = C6000PacketStagingAnalyzer.hardware(path.get(j));
+			String p = C6000CallAnalyzer.predicate(t);
+			if (j == via || p == null || !C6000CallAnalyzer.Walker.transfer(t) ||
+				cycles[j] + 1 + C6000CallAnalyzer.DELAY_CYCLES > cycles[whole.size() - 1]) continue;
+			if (takenFlag != null && p.replace("!", "").equals(takenFlag.getName())) continue;
+			later.add(j);
+		}
 		for (int at = 0; at < path.size(); at++) {
 			// The hardware's instruction: one that stages a write or carries a landing is wrapped in
 			// the listing, and the wrapper does not have its operands.
@@ -390,6 +403,14 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 			if (mine != null) for (int k : fallen) {
 				if (!mine.equals(C6000CallAnalyzer.predicate(C6000PacketStagingAnalyzer.hardware(path.get(k))))) continue;
 				if (walker.unchanged(path, k, at, program.getRegister(mine.replace("!", "")), idle)) off = true;
+			}
+			if (mine != null && !off && !C6000CallAnalyzer.Walker.transfer(insn)) for (int k : later) {
+				if (k <= at || !mine.equals(C6000CallAnalyzer.predicate(C6000PacketStagingAnalyzer.hardware(path.get(k))))) continue;
+				Register flag = program.getRegister(mine.replace("!", ""));
+				boolean writesFlag = false;
+				for (Object written : insn.getResultObjects())
+					if (written instanceof Register r && (r.contains(flag) || flag.contains(r))) writesFlag = true;
+				if (!writesFlag && walker.unchanged(path, at, k, flag, idle)) off = true;
 			}
 			if (off) {
 				idle.add(at);

@@ -317,6 +317,15 @@
 
 ### Fixed
 
+* `C6000 Jump Tables` recovers a switch whose out-of-range flag is cleared on the predicate of a
+  branch that leaves before the dispatch can issue, one packet or more before that branch. Where the
+  dispatch runs, that branch was not taken, and since a condition register is tested at the
+  beginning of E1 for every instruction (SPRUFE8B 3.6), an instruction before it on the same
+  predicate, with that register unchanged between them, did not run either. Only instructions behind
+  such a branch were known not to run, so the clear was taken to lower the flag, the guard did not
+  bound the table, and the dispatch stayed a register jump: its cases became functions of their own
+  that read the dispatcher's registers. New fixture `early-guard-switch`.
+
 * `C6000 Unowned Code` fits every function's body to what it runs from its entry, p-code jumps
   included, whatever its name says. A function with a USER_DEFINED name kept only what its body
   reached by references, so where a branch latched behind another lands, which only the landing's
