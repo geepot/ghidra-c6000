@@ -102,6 +102,7 @@ CORE = [
     case("register-call-flow", "RegisterCallFlow", "C6000_REGISTER_CALL_FLOW_OK", None, analysis=True),
     case("return-in-last-nop", "ReturnInLastNop", "C6000_RETURN_IN_LAST_NOP_OK", None, analysis=True),
     case("guarded-switch", "GuardedSwitch", "C6000_GUARDED_SWITCH_OK", None, analysis=True),
+    case("early-guard-switch", "EarlyGuardSwitch", "C6000_EARLY_GUARD_SWITCH_OK", None, analysis=True),
     case("empty-table-walk", "EmptyTableWalk", "C6000_EMPTY_TABLE_WALK_OK", None, analysis=True),
     case("shared-landing-fallthrough", "SharedLandingFallthrough", "C6000_SHARED_LANDING_FALLTHROUGH_OK", None, analysis=True),
     case("unreached-call-landing", "UnreachedCallLanding", "C6000_UNREACHED_CALL_LANDING_OK", None, analysis=True),
@@ -499,6 +500,8 @@ def main():
                     command += ["-preScript", "C6000ReturnInLastNopTest.java", "prepare"]
                 elif fixture == "guarded-switch":
                     command += ["-preScript", "C6000GuardedSwitchTest.java", "prepare"]
+                elif fixture == "early-guard-switch":
+                    command += ["-preScript", "C6000EarlyGuardSwitchTest.java", "prepare"]
                 elif fixture == "empty-table-walk":
                     command += ["-preScript", "C6000EmptyTableWalkTest.java", "prepare"]
                 elif fixture == "shared-landing-fallthrough":
