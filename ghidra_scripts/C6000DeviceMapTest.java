@@ -2,7 +2,7 @@
 // @category C6000
 // The megamodule and device maps of the tests/fixtures/device-map*.py images. As preScript with
 // "prepare": sets the device-map-option fixture's options and its entry. As postScript after auto-analysis:
-// "on", "off", "family", "c6747", "weak", "unlock", "refs" or "option", the fixture's expectations.
+// "on", "off", "family", "c6747", "weak", "unlock", "refs", "callback", "pointer" or "option", the fixture's expectations.
 
 import ghidra.app.script.GhidraScript;
 import ghidra.framework.options.Options;
@@ -166,6 +166,27 @@ public class C6000DeviceMapTest extends GhidraScript {
 				label("EMIFA_CTRL_NANDERRVAL2", 0x680000dcL);
 				unnamed("SPI1_SPIGCR0", "USB0_REVID", "SPI0_SPIGCR0");
 				labels(1933);
+			}
+			case "callback" -> {
+				// The callback passed by address: code and a function, though its first word read
+				// as a value is in the megamodule block, at no register.
+				var at = toAddr(0x1200L);
+				if (getInstructionAt(at) == null) bad.append(" no instruction at 1200;");
+				var data = getDataContaining(at);
+				if (data != null && data.isDefined()) bad.append(" data at 1200: " + data.getDataType().getName() + ";");
+				if (getFunctionAt(at) == null) bad.append(" no function at 1200;");
+				if (currentProgram.getReferenceManager().hasReferencesTo(toAddr(0x01830028L))) bad.append(" a reference to 01830028;");
+			}
+			case "pointer" -> {
+				// A register's address passed by address: a pointer to it, no code.
+				var at = toAddr(0x1400L);
+				if (getInstructionContaining(at) != null) bad.append(" an instruction at 1400;");
+				var data = getDataAt(at);
+				if (data == null || !data.isPointer()) bad.append(" no pointer at 1400: " + (data == null ? "none" : data.getDataType().getName()) + ";");
+				boolean refers = false;
+				for (var r : getReferencesFrom(at))
+					refers |= r.getToAddress().getOffset() == 0x01840000L;
+				if (!refers) bad.append(" 1400 does not refer to L2CFG;");
 			}
 			case "option" -> {
 				// A device chosen by the option: both addresses, as in Auto where the code uses the local.
