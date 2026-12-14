@@ -178,7 +178,10 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 		// The scan first: references to a device's addresses not yet in memory are evidence.
 		scan(program, set, monitor);
 		if (pending != null && set.contains(pending)) prune(program, monitor);
-		boolean family = mode.device != 0 || mode == DeviceMap.AUTO && seen.size() >= 2 && familyEvidence();
+		// (The family's own evidence is enough: the SYSCFG unlock, or three peripheral blocks with a
+		// system block among them, is C674x whether or not the code also builds the addresses of
+		// two megamodule parts. A firmware may reach the megamodule through one part only.)
+		boolean family = mode.device != 0 || mode == DeviceMap.AUTO && familyEvidence();
 		boolean changed = false;
 		if (!megamodule && (mode != DeviceMap.AUTO || seen.size() >= 2 || family)) {
 			megamodule = true;

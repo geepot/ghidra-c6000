@@ -4,6 +4,11 @@
 
 ### Changed
 
+* `C6000 Device Memory Map`, in Auto, applies a device's map on the family's own evidence (the
+  SYSCFG unlock, or addresses in three peripheral blocks with a system block among them) whether
+  or not the code also builds the addresses of two megamodule parts. A C6747 firmware that
+  reaches the megamodule through its cache registers alone got no map at all.
+
 * `C6000 Unowned Code` keeps a function a person named, and its body. A `USER_DEFINED` name no
   longer keeps a function at a switch's case only where the name is Ghidra's own case label
   (`case_N`, which `JumpTable.writeOverride` writes with that source): any other name stays, since
