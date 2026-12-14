@@ -113,6 +113,7 @@ CORE = [
     case("guarded-switch", "GuardedSwitch", "C6000_GUARDED_SWITCH_OK", None, analysis=True),
     case("early-guard-switch", "EarlyGuardSwitch", "C6000_EARLY_GUARD_SWITCH_OK", None, analysis=True),
     case("latched-switch", "LatchedSwitch", "C6000_LATCHED_SWITCH_OK", None, analysis=True),
+    case("copied-flag-switch", "CopiedFlagSwitch", "C6000_COPIED_FLAG_SWITCH_OK", None, analysis=True),
     case("empty-table-walk", "EmptyTableWalk", "C6000_EMPTY_TABLE_WALK_OK", None, analysis=True),
     case("shared-landing-fallthrough", "SharedLandingFallthrough", "C6000_SHARED_LANDING_FALLTHROUGH_OK", None, analysis=True),
     case("unreached-call-landing", "UnreachedCallLanding", "C6000_UNREACHED_CALL_LANDING_OK", None, analysis=True),
@@ -524,6 +525,8 @@ def main():
                     command += ["-preScript", "C6000EarlyGuardSwitchTest.java", "prepare"]
                 elif fixture == "latched-switch":
                     command += ["-preScript", "C6000LatchedSwitchTest.java", "prepare"]
+                elif fixture == "copied-flag-switch":
+                    command += ["-preScript", "C6000CopiedFlagSwitchTest.java", "prepare"]
                 elif fixture == "empty-table-walk":
                     command += ["-preScript", "C6000EmptyTableWalkTest.java", "prepare"]
                 elif fixture == "shared-landing-fallthrough":
