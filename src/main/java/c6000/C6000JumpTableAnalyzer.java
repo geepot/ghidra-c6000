@@ -401,8 +401,15 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 			String mine = C6000CallAnalyzer.predicate(insn);
 			boolean off = false;
 			if (mine != null) for (int k : fallen) {
-				if (!mine.equals(C6000CallAnalyzer.predicate(C6000PacketStagingAnalyzer.hardware(path.get(k))))) continue;
-				if (walker.unchanged(path, k, at, program.getRegister(mine.replace("!", "")), idle)) off = true;
+				String theirs = C6000CallAnalyzer.predicate(C6000PacketStagingAnalyzer.hardware(path.get(k)));
+				Register reg = program.getRegister(mine.replace("!", ""));
+				if (mine.equals(theirs)) {
+					if (walker.unchanged(path, k, at, reg, idle)) off = true;
+				}
+				// A copy of the fallen branch's flag holds what the branch tested, so the same sense on it
+				// does not run either.
+				else if (mine.startsWith("!") == theirs.startsWith("!") &&
+					copied(walker, path, program.getRegister(theirs.replace("!", "")), reg, k, at, idle)) off = true;
 			}
 			if (mine != null && !off && !C6000CallAnalyzer.Walker.transfer(insn)) for (int k : later) {
 				if (k <= at || !mine.equals(C6000CallAnalyzer.predicate(C6000PacketStagingAnalyzer.hardware(path.get(k))))) continue;
@@ -599,6 +606,29 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 	private static Long constant(Map<Register, long[]> regs, Register r) {
 		long[] value = r == null ? null : regs.get(r);
 		return value != null && value[1] == C6000CallAnalyzer.FULL ? (long) (int) value[0] : null;
+	}
+
+	/**
+	 * True when {@code reg} holds what {@code flag} held as the branch at path index {@code k} tested it,
+	 * up to the read at {@code at}: an unpredicated move (MV, or OR 0 as it is encoded, SPRUFE8B 3.12 MV)
+	 * from {@code flag} into {@code reg} before the branch, {@code flag} unchanged from the move to the
+	 * branch and {@code reg} from the move to {@code at}.
+	 */
+	private static boolean copied(C6000CallAnalyzer.Walker walker, List<Instruction> path, Register flag,
+			Register reg, int k, int at, java.util.Set<Integer> idle) {
+		for (int c = 0; c < k; c++) {
+			Instruction insn = C6000PacketStagingAnalyzer.hardware(path.get(c));
+			if (C6000CallAnalyzer.predicate(insn) != null) continue;
+			String op = C6000CallAnalyzer.baseName(insn);
+			String name = op.contains(".") ? op.substring(0, op.indexOf('.')) : op;
+			int n = insn.getNumOperands();
+			Register src = name.equals("MV") && n == 2 ? insn.getRegister(0) :
+				name.equals("OR") && n == 3 && insn.getScalar(0) != null && insn.getScalar(0).getValue() == 0 ?
+					insn.getRegister(1) : null;
+			if (!flag.equals(src) || !reg.equals(insn.getRegister(n - 1))) continue;
+			if (walker.unchanged(path, c, k, flag, idle) && walker.unchanged(path, c, at, reg, idle)) return true;
+		}
+		return false;
 	}
 
 	/** At the end of {@code insn}'s execute packet, its linear results land (SPRUFE8B 3.5, 3.8.8). */
