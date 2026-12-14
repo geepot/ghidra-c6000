@@ -317,6 +317,14 @@
 
 ### Fixed
 
+* `C6000 Jump Tables` recovers a switch whose index, guard or a clobber of the index is predicated
+  on a copy of the flag of a branch that leaves before the dispatch can issue. Where the dispatch
+  runs, that branch was not taken, so its flag was zero (or, under [!R], nonzero) when it was
+  tested, and so was a register moved from that flag before the branch, with neither changed in
+  between (SPRUFE8B 3.6, MV). Only the flag itself was known, so a write on the copy was taken to
+  clobber the index or lower the guard, and the dispatch stayed a register jump whose cases became
+  functions of their own. New fixture `copied-flag-switch`.
+
 * `C6000 Nested Branch Lifting` moves a switch override with the register branch it describes
   when it latches that branch: the branch's references already went to where it lands, where its
   indirect jump now runs, but the override stayed at the branch, which has no indirect jump. The
