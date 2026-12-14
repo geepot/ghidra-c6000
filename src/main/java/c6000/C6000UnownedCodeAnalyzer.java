@@ -101,10 +101,14 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 		for (ghidra.program.model.listing.Function function : functions.getFunctions(true)) made0.add(function);
 		for (ghidra.program.model.listing.Function function : made0) {
 			monitor.checkCancelled();
-			// (Not one the binary's own symbol table made. A name says nothing more: Ghidra gives its
-			// own switch labels USER_DEFINED (JumpTable.writeOverride), and a case function takes the
-			// case's label as its name.)
-			if (function.isThunk() || function.getSymbol().getSource() == ghidra.program.model.symbol.SourceType.IMPORTED ||
+			// (Not one a person or a symbol table named. Ghidra gives its own switch labels
+			// USER_DEFINED too (JumpTable.writeOverride: case_N), and a case function takes the
+			// case's label as its name: such a name is Ghidra's, not a person's, and does not keep
+			// the function. A name a person gave does: a hand-reviewed program holds functions
+			// that only a branch through a register goes to.)
+			var source = function.getSymbol().getSource();
+			if (function.isThunk() || source == ghidra.program.model.symbol.SourceType.IMPORTED ||
+				source == ghidra.program.model.symbol.SourceType.USER_DEFINED && !function.getName().matches("case_[0-9a-fA-F]+") ||
 				program.getSymbolTable().isExternalEntryPoint(function.getEntryPoint())) continue;
 			boolean called = false, switched = false, returned = false;
 			List<Instruction> tails = new ArrayList<>();
@@ -193,8 +197,12 @@ public final class C6000UnownedCodeAnalyzer extends AbstractAnalyzer {
 			// own symbol table (IMPORTED) can say more, so a function it made keeps its body and only
 			// gains. USER_DEFINED is no such sign: Ghidra gives its own switch labels that source
 			// (JumpTable.writeOverride), and scripts' labels have it too.
+			// (A function a person named keeps its body as well, and only gains: someone may have
+			// set that body, and re-analysing a hand-reviewed program must not take code out of
+			// its functions.)
 			var reached = C6000NestedLiftAnalyzer.fromEntry(program, function);
-			if (function.getSymbol().getSource() == ghidra.program.model.symbol.SourceType.IMPORTED)
+			var named = function.getSymbol().getSource();
+			if (named == ghidra.program.model.symbol.SourceType.IMPORTED || named == ghidra.program.model.symbol.SourceType.USER_DEFINED)
 				reached = new ghidra.program.model.address.AddressSet(C6000NestedLiftAnalyzer.reach(program, function)).union(reached);
 			if (reached.equals(function.getBody())) continue;
 			// Once: code given here that another analyzer took away again stays away. Ghidra's

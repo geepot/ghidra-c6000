@@ -4,6 +4,14 @@
 
 ### Changed
 
+* `C6000 Unowned Code` keeps a function a person named, and its body. A `USER_DEFINED` name no
+  longer keeps a function at a switch's case only where the name is Ghidra's own case label
+  (`case_N`, which `JumpTable.writeOverride` writes with that source): any other name stays, since
+  a hand-reviewed program holds functions that only a branch through a register goes to. And a
+  function with a `USER_DEFINED` name keeps what its body holds, as one with an `IMPORTED` name
+  does, and gains what it runs from its entry. Re-analysing a reviewed program of 889 functions
+  loses none this way; without it one was folded into its caller and 62 bodies lost code.
+
 * The calling conventions give `FADCR` and `FMCR` the value zero where a function is entered and
   list them as unchanged by a call: the EABI's floating-point behaviour is round to nearest,
   with no dynamic rounding modes and no floating-point exceptions (SPRAB89B 8.1). Before, the

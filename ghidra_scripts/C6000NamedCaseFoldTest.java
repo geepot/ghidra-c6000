@@ -7,12 +7,15 @@ import ghidra.app.script.GhidraScript;
 import ghidra.program.model.symbol.SourceType;
 
 public class C6000NamedCaseFoldTest extends GhidraScript {
-	private static final long F = 0x1000L, C1 = 0x102cL, C2 = 0x1038L;
+	private static final long F = 0x1000L, C0 = 0x1020L, C1 = 0x102cL, C2 = 0x1038L;
 
 	@Override
 	protected void run() throws Exception {
 		if (java.util.Arrays.asList(getScriptArgs()).contains("prepare")) {
 			currentProgram.getSymbolTable().addExternalEntryPoint(toAddr(F));
+			// A name a person gave: a reviewed program holds functions that only a branch through a
+			// register goes to, and re-analysis must not take them away.
+			made(C0, "handler", SourceType.USER_DEFINED);
 			made(C1, "case_1", SourceType.USER_DEFINED);
 			made(C2, "c2", SourceType.IMPORTED);
 			return;
@@ -23,6 +26,8 @@ public class C6000NamedCaseFoldTest extends GhidraScript {
 		var c2 = getFunctionAt(toAddr(C2));
 		if (c2 == null || c2.getSymbol().getSource() != SourceType.IMPORTED)
 			throw new AssertionError("named-case-fold: the function the symbol table made at " + toAddr(C2) + " is gone");
+		if (getFunctionAt(toAddr(C0)) == null)
+			throw new AssertionError("named-case-fold: the function a person named at " + toAddr(C0) + " is gone");
 		if (getFunctionAt(toAddr(C1)) != null)
 			throw new AssertionError("named-case-fold: case c1 at " + toAddr(C1) + " is still a function: " + getFunctionAt(toAddr(C1)).getName() +
 				" (" + getFunctionAt(toAddr(C1)).getSymbol().getSource() + ")");

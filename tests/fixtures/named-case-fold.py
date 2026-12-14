@@ -11,7 +11,8 @@ person named; but Ghidra gives its own switch labels that source (JumpTable.writ
 SoftwareModeling's ghidra/program/model/pcode/JumpTable.java), and a case function takes the case's
 label as its name, so such cases stayed functions. C6000NamedCaseFoldTest.java prepare makes c1 a
 function named case_1 (USER_DEFINED, as that label) and c2 a function named c2 by the binary's
-symbol table (IMPORTED), which stays one.
+symbol table (IMPORTED), which stays one. It also makes c0 a function with a name a person gave
+(handler, USER_DEFINED): that one stays too, as only Ghidra's own case label gives its function up.
 
 Hand-written assembly (cl6x 8.5.0 -mv6740 --abi=eabi, linked with the command file below and
 --unused_section_elimination=off), no firmware bytes. Load at 0x1000.
