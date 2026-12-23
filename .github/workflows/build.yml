@@ -16,7 +16,17 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check release-tool failure detection
+        run: python3 -m unittest discover -s tests -p 'test_*.py'
+
   build:
+    needs: unit
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -59,9 +69,6 @@ jobs:
           mkdir -p "$(dirname "$GHIDRA_INSTALL_DIR")"
           mv /tmp/ghidra-extract/ghidra_* "$GHIDRA_INSTALL_DIR"
           ls "$GHIDRA_INSTALL_DIR/support/sleigh"
-
-      - name: Check release-tool failure detection
-        run: python3 -m unittest discover -s tests -p 'test_*.py'
 
       - name: Verify the release candidate (${{ matrix.endian }})
         run: python3 tools/verify.py --jobs 2 --endian ${{ matrix.endian }}
