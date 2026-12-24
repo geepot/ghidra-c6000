@@ -4,6 +4,13 @@
 
 ### Changed
 
+* `C6000 Nested Branch Lifting` follows values through a nest. Whether a branch can go was known only from an earlier test
+  of the same register, a copy of it, or a constant. It now also follows predicated writes whose predicate is known, and
+  a result that is zero whatever its other inputs hold, such as `AND A4,A10,A0` with `A10` zero. What a taken branch cuts
+  out is no longer read as if it ran: the code behind its landing, before its target. Nests that were refused for an
+  outcome that cannot happen are lifted. New fixture `chained-calls`, new cases `cmpone` and `bnopnot` in
+  `nested-window`.
+
 * `C6000 Nested Branch Lifting` and `C6000 Nested Delay Windows` take a nest for right only where it is right on every way
   into it. A nest that ran as the hardware does behind the code in front of it was taken for right, also where a jump comes
   in with another value of a predicate; it was neither lifted for that nor warned. And a jump that another branch may

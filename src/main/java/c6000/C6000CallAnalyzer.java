@@ -2766,7 +2766,160 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			return holds(region, i, facts, 0);
 		}
 
+		/** What {@link #holds} gave for one path, under the outcomes and timing then in force. */
+		private record HoldsKey(int i, int depth, List<PredicateFact> facts, Map<Address, Boolean> taken) {}
+		private Stretch holdsRegion;
+		private int holdsSize;
+		private int[] holdsCycles;
+		private final Map<HoldsKey, Boolean> holdsMemo = new HashMap<>();
+
 		private Boolean holds(Stretch region, int i, List<PredicateFact> facts, int depth) {
+			List<Instruction> path = region.path();
+			// A path still being timed (timedPath) changes under the walk: not kept.
+			if (path == timedPath) return holdsUncached(region, i, facts, depth);
+			if (region != holdsRegion || path.size() != holdsSize || segCycles != holdsCycles) {
+				holdsMemo.clear();
+				holdsRegion = region;
+				holdsSize = path.size();
+				holdsCycles = segCycles;
+			}
+			HoldsKey key = new HoldsKey(i, depth, List.copyOf(facts), segTaken == null ? null : new HashMap<>(segTaken));
+			if (holdsMemo.containsKey(key)) return holdsMemo.get(key);
+			Boolean value = holdsUncached(region, i, facts, depth);
+			holdsMemo.put(key, value);
+			return value;
+		}
+
+		private Boolean holdsUncached(Stretch region, int i, List<PredicateFact> facts, int depth) {
+			Boolean value = holdsDirect(region, i, facts, depth);
+			if (value != null || depth > MAX_VALUE_DEPTH) return value;
+			// Else from what is known of the register's value: zero where a fact on the same value says
+			// so, or where the write it holds gives zero from inputs known to be zero.
+			String p = predicate(region.path().get(i));
+			Boolean zero = zeroAt(region, i, program.getRegister(p.replace("!", "")), facts, depth + 1);
+			return zero == null ? null : zero == p.startsWith("!");
+		}
+
+		/** How deep {@link #zeroAt} and {@link #valueOrigin} follow writes and predicates back. */
+		private static final int MAX_VALUE_DEPTH = 4;
+
+		/**
+		 * Whether {@code register} is zero where path instruction {@code i} reads it: TRUE or FALSE where a
+		 * predicate outcome on the same value ({@link #valueOrigin}) says so, or where the last write that runs
+		 * leaves a constant, copies a value known either way, or gives zero with an input known to be zero
+		 * ({@code AND A4,A10,A0} with A10 zero). Null when not known. Nothing is followed across a call.
+		 */
+		private Boolean zeroAt(Stretch region, int i, Register register, List<PredicateFact> facts, int depth) {
+			if (register == null || depth > MAX_VALUE_DEPTH) return null;
+			List<Instruction> path = region.path();
+			int[] cycles = issueCycles(path);
+			long[] mine = valueOrigin(region, cycles, register, i, facts, depth);
+			for (PredicateFact fact : factsFor(region, i, facts)) {
+				if (fact.index() < 0 || fact.index() >= path.size()) continue;
+				Register theirs = program.getRegister(fact.predicate().replace("!", ""));
+				if (mine != null && java.util.Arrays.equals(mine, valueOrigin(region, cycles, theirs, fact.index(), facts, depth)))
+					return fact.taken() == fact.predicate().startsWith("!");
+			}
+			Set<Integer> skipped = cutOut(path, cycles, i, facts);
+			while (true) {
+				int last = lastWrite(path, cycles, register, i, skipped);
+				if (last < 0 || segment(region, last) != segment(region, i)) return null;
+				Instruction writer = path.get(last);
+				Boolean runs = predicate(writer) == null ? Boolean.TRUE : holds(region, last, facts, depth + 1);
+				if (runs == null) return null;
+				if (!runs) { skipped.add(last); continue; }
+				if (loadDestination(writer) != null) return null;
+				Long written = constantWrite(writer, register);
+				if (written != null) return written == 0;
+				Register source = copied(writer, register);
+				if (source != null) return zeroAt(region, last, source, facts, depth + 1);
+				// Its own guard only says whether it runs (runs, above), not what it writes.
+				String guard = predicate(writer);
+				Register guarding = guard == null ? null : program.getRegister(guard.replace("!", ""));
+				for (Object input : C6000PacketStagingAnalyzer.hardware(writer).getInputObjects()) {
+					if (!(input instanceof Register r) || r.getMinimumByteSize() != 4 || overlaps(r, register) ||
+						guarding != null && overlaps(r, guarding)) continue;
+					if (!Boolean.TRUE.equals(zeroAt(region, last, r, facts, depth + 1))) continue;
+					Long value = withZero(writer, register, r);
+					if (value != null) return value == 0;
+				}
+				return null;
+			}
+		}
+
+		/** A 32-bit value for input {@code j} of sample {@code s}, different per input. */
+		private static long mixed(int s, int j) {
+			int x = s * 0x9e3779b9 + (j + 1) * 0x85ebca6b;
+			x ^= x >>> 16; x *= 0x7feb352d; x ^= x >>> 15; x *= 0x846ca68b; x ^= x >>> 16;
+			return x & 0xffffffffL;
+		}
+
+		/** Samples for the inputs {@link #withZero} does not know. */
+		private static final long[] OTHER_INPUTS = { 0, 0xffffffffL, 0x5a5aa5a7L };
+
+		/**
+		 * What {@code insn} writes to {@code register} with {@code zero} at zero, where that is the same
+		 * whatever its other register inputs hold (sampled together at 0, all ones and a mixed pattern, as
+		 * {@link #copiedFrom} tells a copy, apart at two values of their own, and together at each of the
+		 * instruction's constants and its neighbours, where a comparison with it turns); else null.
+		 */
+		private Long withZero(Instruction insn, Register register, Register zero) {
+			List<Register> others = new ArrayList<>();
+			for (Object input : C6000PacketStagingAnalyzer.hardware(insn).getInputObjects())
+				if (input instanceof Register r && r.getMinimumByteSize() == 4 && !overlaps(r, zero) && !others.contains(r)) others.add(r);
+			// CMPEQ 1,A0,B0 gives 0 at every sample but 1.
+			List<Long> shared = new ArrayList<>();
+			for (long v : OTHER_INPUTS) shared.add(v);
+			for (Object input : C6000PacketStagingAnalyzer.hardware(insn).getInputObjects())
+				if (input instanceof ghidra.program.model.scalar.Scalar k)
+					for (long d = -1; d <= 1; d++) shared.add((k.getValue() + d) & 0xffffffffL);
+			Long value = null;
+			// The shared samples, then samples where each input holds its own value: with one value in all
+			// of them, A4 - A3 would read as the constant zero.
+			for (int s = 0; s < shared.size() + 2; s++) {
+				Map<Register, long[]> known = new HashMap<>();
+				known.put(zero, new long[] { 0, FULL });
+				for (int j = 0; j < others.size(); j++)
+					known.put(others.get(j), new long[] { s < shared.size() ? shared.get(s) : mixed(s, j), FULL });
+				Long one = constantWrite(insn, register, known);
+				if (one == null || value != null && !one.equals(value)) return null;
+				value = one;
+			}
+			return value;
+		}
+
+		/**
+		 * Like {@link #origin}, also through predicated writes whose predicate this path decides: past one
+		 * that does not run, and through a copy that does. Null across a call or where two writes land together.
+		 */
+		private long[] valueOrigin(Stretch region, int[] cycles, Register from, int i, List<PredicateFact> facts, int depth) {
+			List<Instruction> path = region.path();
+			Register held = from;
+			int at = i;
+			for (int step = 0; step < 8; step++) {
+				Set<Integer> skipped = cutOut(path, cycles, at, facts);
+				while (true) {
+					int last = lastWrite(path, cycles, held, at, skipped);
+					if (last == TIED) return null;
+					// Written nowhere on the path since it began or since the last call taken came back: what it
+					// held then, the same value for every read in that segment.
+					if (last < 0 || segment(region, last) != segment(region, at))
+						return new long[] { held.getAddress().getOffset(), -1, segment(region, at) };
+					Instruction writer = path.get(last);
+					Boolean runs = predicate(writer) == null ? Boolean.TRUE : depth > MAX_VALUE_DEPTH ? null : holdsDirect(region, last, facts, depth + 1);
+					if (runs == null) return new long[] { held.getAddress().getOffset(), last, -1 };
+					if (!runs) { skipped.add(last); continue; }
+					Register source = loadDestination(writer) != null ? null : copied(writer, held);
+					if (source == null) return new long[] { held.getAddress().getOffset(), last, -1 };
+					held = source;
+					at = last;
+					break;
+				}
+			}
+			return null;
+		}
+
+		private Boolean holdsDirect(Stretch region, int i, List<PredicateFact> facts, int depth) {
 			List<Instruction> path = region.path();
 			List<PredicateFact> known = factsFor(region, i, facts);
 			Boolean value = executes(path, i, known);
@@ -2782,7 +2935,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				if (java.util.Arrays.equals(mine, origin(path, cycles, theirs, fact.index())))
 					return (fact.taken() != fact.predicate().startsWith("!")) != p.startsWith("!");
 			}
-			Set<Integer> skipped = new HashSet<>();
+			Set<Integer> skipped = cutOut(path, cycles, i, facts);
 			while (true) {
 				int last = lastWrite(path, cycles, register, i, skipped);
 				if (last == TIED && depth < 3 && skipTied(path, cycles, register, i, skipped, w -> {
@@ -2845,6 +2998,33 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				timedPath = outerPath;
 				timedCycles = outerCycles;
 			}
+		}
+
+		/**
+		 * The path instructions before {@code i} that a transfer taken on this path cuts out: issued from
+		 * its landing cycle on and placed before its target, which issues in that cycle instead (SPRUFE8B
+		 * 3.5). The path is in address order, so they are on it, but they do not run: a BNOP 4 that is not
+		 * taken still fills a window, and the write behind it comes after the landing.
+		 */
+		private Set<Integer> cutOut(List<Instruction> path, int[] cycles, int i, List<PredicateFact> facts) {
+			Set<Integer> out = new HashSet<>();
+			if (i <= 0 || i >= path.size()) return out;
+			long to = path.get(i).getMinAddress().getOffset();
+			for (PredicateFact fact : facts) {
+				int b = fact.index();
+				if (!fact.taken() || b < 0 || b >= i) continue;
+				Instruction branch = path.get(b);
+				String op = baseName(branch);
+				if (!(op.startsWith("B.") || op.startsWith("BNOP."))) continue;
+				Address[] flows = C6000PacketStagingAnalyzer.hardware(branch).getDefaultFlows();
+				if (flows.length != 1) continue;
+				long target = flows[0].getOffset();
+				if (target <= branch.getMinAddress().getOffset() || target > to) continue;
+				long lands = (long) cycles[b] + 1 + DELAY_CYCLES;
+				for (int w = b + 1; w < i; w++)
+					if (cycles[w] >= lands && path.get(w).getMinAddress().getOffset() < target) out.add(w);
+			}
+			return out;
 		}
 
 		/** {@link #lastWrite}: the last two writes land in one cycle. */

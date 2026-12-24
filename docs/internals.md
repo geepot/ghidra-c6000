@@ -256,6 +256,13 @@ terms. Where a branch issued before such a jump may go with it, and so land firs
 jump lands in the code that branch went to: that is one more way in, with nothing known. A call in
 front of the jump is none of those, since nothing of the caller's is in flight in a callee.
 
+Only outcomes that can happen are run. Whether a predicate is known comes from the branches decided so
+far and from the values (`holds`, `zeroAt`, `valueOrigin`): copies, constants, predicated writes whose
+own predicate is known, and results that are zero whatever the other inputs hold, found by evaluating
+the instruction's p-code with several values for them (`withZero`). Nothing is followed across a call.
+The path is in address order, so what a taken branch cuts out, from its landing up to its target, is
+left out (`cutOut`).
+
 A nest left native (its plan refused or dropped, or a user's override standing) still runs its
 window: after the liftings of a pass, each native branch with a nested transfer whose window is
 not decoded gets its missing slots decoded as plain code, from each slot itself, and added to its
