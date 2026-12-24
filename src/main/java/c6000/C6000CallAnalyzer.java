@@ -1092,9 +1092,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				Set<Boolean> called = calls.getOrDefault(branch.getMinAddress(), Set.of());
 				if (called.size() > 1) return refuse(branch + " at " + branch.getMinAddress() + " lands as a call on some paths only");
 				// A B through B3 returns wherever it issues, as C6000ReturnAnalyzer classifies one outside a window (SPRUFE8B 3.5, 4.2.6).
-				boolean ret = register && (flow.isTerminal() || "B3".equals(branch.getDefaultOperandRepresentation(0)) &&
+				// What every run lands as no call is none, whatever the listing has.
+				boolean noCall = called.size() == 1 && called.contains(false);
+				boolean ret = register && (flow.isTerminal() || noCall && "B3".equals(branch.getDefaultOperandRepresentation(0)) || "B3".equals(branch.getDefaultOperandRepresentation(0)) &&
 					(branch.getFlowOverride() == FlowOverride.NONE || branch.getFlowOverride() == FlowOverride.RETURN));
-				int kind = flow.isCall() || called.contains(true) ? 2 : ret ? 3 : 1;
+				int kind = flow.isCall() && !noCall || called.contains(true) ? 2 : ret ? 3 : 1;
 				guessed |= kind == 1 && called.isEmpty() && target != null && Boolean.FALSE.equals(localTarget(branch));
 				// A call that lands, on every run, only in code an earlier branch went to has no landing here:
 				// its link is written there, so here it would come back to the wrong place, and until the
@@ -2002,6 +2004,69 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				}
 			}
 			return returns;
+		}
+
+		/**
+		 * The code at {@code target} writes B3, without reading it before, ahead of every transfer that could need it: a branch through
+		 * B3 reads it as it issues, any other hands it on as it lands (SPRUFE8B 3.4, 4.2.6). What entered it with an address in B3 is
+		 * then never come back to. Followed straight on up to a write that always runs; one under a predicate counts for the
+		 * transfers under the same, as long as nothing writes that register. A second transfer in another's window must exclude it.
+		 */
+		boolean dropsLink(Address target) {
+			Register b3 = program.getRegister("B3");
+			List<Instruction> path = new ArrayList<>();
+			for (Instruction at = decode(target); at != null && path.size() < 2 * MAX_WINDOW; at = next(at)) path.add(at);
+			int[] cycles = issueCycles(path);
+			Map<String, Integer> written = new HashMap<>();
+			List<Integer> transfers = new ArrayList<>();
+			int all = Integer.MAX_VALUE;
+			for (int i = 0; i < path.size() - 1; i++) {
+				Instruction insn = path.get(i);
+				if (cycles[i] >= all) break;
+				if (untimed(program, insn)) return false;
+				String p = predicate(insn);
+				if (baseName(insn).startsWith("CALLP.S2")) { if (p == null) { all = Math.min(all, cycles[i] + 1); continue; } return false; }
+				if (transfer(insn)) { transfers.add(i); continue; }
+				if (idle(insn)) continue;
+				if (!definesLink(insn, b3)) {
+					// It reads B3 (a save, a copy), or adds to it.
+					if (issueWrites(insn).stream().anyMatch(w -> overlaps(w, b3))) return false;
+					for (Object in : C6000PacketStagingAnalyzer.hardware(insn).getInputObjects()) if (in instanceof Register source && overlaps(source, b3)) return false;
+					// A predicate a write counts under holds no longer.
+					for (Register w : issueWrites(insn)) { written.remove(w.getName()); written.remove("!" + w.getName()); }
+					Register load = loadDestination(insn);
+					if (load != null) { written.remove(load.getName()); written.remove("!" + load.getName()); }
+					continue;
+				}
+				int lands = cycles[i] + 1 + (loadDestination(insn) != null ? 4 : 0);
+				if (p == null) all = Math.min(all, lands);
+				else written.merge(p, lands, Math::min);
+			}
+			if (all == Integer.MAX_VALUE) return false;
+			for (int a = 0; a < transfers.size(); a++) {
+				int i = transfers.get(a);
+				Instruction branch = path.get(i);
+				String p = predicate(branch);
+				if (cycles[i] >= all) break;
+				boolean through = b3.equals(branch.getRegister(0));
+				int needed = through ? cycles[i] : cycles[i] + 1 + DELAY_CYCLES;
+				if (Math.min(all, p == null ? Integer.MAX_VALUE : written.getOrDefault(p, Integer.MAX_VALUE)) > needed) return false;
+				if (through) continue;
+				for (int b = 0; b < a; b++) {
+					int j = transfers.get(b);
+					if (cycles[j] + DELAY_CYCLES < cycles[i]) continue;
+					String q = predicate(path.get(j));
+					if (p == null || q == null || p.startsWith("!") == q.startsWith("!") || !p.replace("!", "").equals(q.replace("!", ""))) return false;
+					Register flag = program.getRegister(p.replace("!", ""));
+					for (int k = 0; k < i; k++) {
+						Register load = loadDestination(path.get(k));
+						int lands = cycles[k] + 1 + resultDelay(path.get(k));
+						if ((load != null && overlaps(load, flag) || !transfer(path.get(k)) && issueWrites(path.get(k)).stream().anyMatch(w -> overlaps(w, flag))) &&
+							lands > cycles[j] && lands <= cycles[i]) return false;
+					}
+				}
+			}
+			return true;
 		}
 
 		private final Map<Address, Boolean> keepsEntryLink = new HashMap<>();
@@ -3581,6 +3646,12 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 							Instruction after = next(insn);
 							if (after != null && after.getMinAddress().getOffset() == (old[0] & 0xffffffffL)) linked = after.getMinAddress();
 						}
+						// A branch through B3 with no link written for it goes where B3 pointed: a return, though a link another
+						// branch uses is written behind it and the listing took it for that branch's.
+						if (call && linked == null && b3.equals(transfer.getRegister(0)) && ret3.get(b3) == null) call = false;
+						// Code that gives B3 a value of its own before it can return never comes back here: a jump, whatever made a
+						// function of it.
+						if (call && linked == null && target != null && ret3.get(b3) == null && dropsLink(target)) call = false;
 						if (landedAsCall != null) landedAsCall.computeIfAbsent(transfer.getMinAddress(), k -> new HashSet<>()).add(call || linked != null);
 						if (call || linked != null) {
 							// The callee runs to its return, which needs nothing else in flight.

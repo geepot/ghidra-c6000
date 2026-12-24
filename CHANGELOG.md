@@ -4,6 +4,10 @@
 
 ### Changed
 
+* `C6000 Nested Branch Lifting` no longer takes two kinds of branch for calls: a return through `B3` with another branch's
+  link written behind it, and a jump to code that gives `B3` a value of its own before it can return, such as a
+  function's own tail that was declared a function. New fixture `latch-not-a-call`.
+
 * `C6000 Nested Branch Lifting` knows more on the way into a nest: what the code behind the last returned call writes, and
   that a predicated jump before the nest did not go, since control would be elsewhere. New fixture `latch-way-facts`.
 
