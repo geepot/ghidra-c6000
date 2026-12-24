@@ -262,6 +262,7 @@ CORE = [
     case("compact-window-follow", "CompactWindowFollow", "C6000_COMPACT_WINDOW_FOLLOW_OK", None, analysis=True),
     case("implied-guard", "ImpliedGuard", "C6000_IMPLIED_GUARD_OK", None, analysis=True),
     case("implied-guard-loop", "ImpliedGuard", "C6000_IMPLIED_GUARD_OK", None, ["loop"], analysis=True),
+    case("predicate-region", "PredicateRegion", "C6000_PREDICATE_REGION_OK", None, analysis=True),
     case("sploop-ilc", "SploopIlc", "C6000_SPLOOP_ILC_OK", None, analysis=True),
     case("sploop-count", "SploopCount", "C6000_SPLOOP_COUNT_OK", None, analysis=True),
     case("sploop-wcond", "SploopWcond", "C6000_SPLOOP_WCOND_OK", None, analysis=True),
@@ -529,6 +530,8 @@ def main():
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
                 elif fixture in ("implied-guard", "implied-guard-loop"):
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
+                elif fixture == "predicate-region":
+                    command += ["-preScript", "C6000PredicateRegionTest.java", "prepare"]
                 elif fixture == "sploop-ilc":
                     command += ["-preScript", "C6000SploopIlcTest.java", "prepare"]
                 elif fixture == "sploop-count":
