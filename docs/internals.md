@@ -357,6 +357,15 @@ neither staged nor latched nor marked for a software loop, gets one, since the b
 fields are lifting fields: `C6000PacketStagingAnalyzer.hardware` leaves them out, so the
 pipeline models, the call analyzer and the schedule hashes do not see them.
 
+### Branch pairs
+
+Two latched branches on one predicate register, one in the other's delay slots, make an if/else. `C6000BranchPairAnalyzer`
+has the later one record the earlier one's latch (`c_lcopy`, `c_lcopy_t`), negated for the opposite sense
+(`c_lcopy_neg`), instead of testing the register again; the `LatchCopy` table does it. That needs the register to read the
+same at both: no write of it lands from the earlier branch's packet up to the later one's, none is in flight before
+them, nothing flows in between, and the earlier latch is neither landed nor filled again. The value recorded is the same as
+before; the decompiler then has one test for both landings. Lifting fields too.
+
 ### Predicate regions
 
 A region is a straight line in p-code order whose members are 32-bit instructions predicated on one register and

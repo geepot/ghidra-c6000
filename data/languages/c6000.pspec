@@ -49,6 +49,9 @@
     <register name="c_hoist" hidden="true"/>
     <register name="c_hoist_n" hidden="true"/>
     <register name="c_hoisted" hidden="true"/>
+    <register name="c_lcopy" hidden="true"/>
+    <register name="c_lcopy_t" hidden="true"/>
+    <register name="c_lcopy_neg" hidden="true"/>
     <register name="c_spany" hidden="true"/>
     <register name="c_sphead" hidden="true"/>
     <register name="c_spkind" hidden="true"/>

@@ -850,3 +850,16 @@ Land2Pc: is c_land2_t=4 { export C6000_LATCH_PC4; }
 Land2Pc: is c_land2_t=5 { export C6000_LATCH_PC5; }
 Land2Pc: is c_land2_t=6 { export C6000_LATCH_PC6; }
 Land2Pc: is c_land2_t=7 { export C6000_LATCH_PC7; }
+# A latched branch whose predicate an earlier latch already holds records that latch (c_lcopy):
+# the same value, not a second test of the register (C6000BranchPairAnalyzer).
+LatchSrc: is c_lcopy_t=0 { export C6000_LATCH_T0; }
+LatchSrc: is c_lcopy_t=1 { export C6000_LATCH_T1; }
+LatchSrc: is c_lcopy_t=2 { export C6000_LATCH_T2; }
+LatchSrc: is c_lcopy_t=3 { export C6000_LATCH_T3; }
+LatchSrc: is c_lcopy_t=4 { export C6000_LATCH_T4; }
+LatchSrc: is c_lcopy_t=5 { export C6000_LATCH_T5; }
+LatchSrc: is c_lcopy_t=6 { export C6000_LATCH_T6; }
+LatchSrc: is c_lcopy_t=7 { export C6000_LATCH_T7; }
+LatchCopy: is c_lcopy=0 { }
+LatchCopy: is c_lcopy=1 & c_lcopy_neg=0 & LatchT & LatchSrc { LatchT = LatchSrc; }
+LatchCopy: is c_lcopy=1 & c_lcopy_neg=1 & LatchT & LatchSrc { LatchT = zext(LatchSrc == 0); }

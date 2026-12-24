@@ -185,6 +185,13 @@ define context contextreg
   c_hoist_n     = (177,180) noflow # how many moved instructions follow it
   c_hoisted     = (181,181) noflow # moved: no p-code here
   # On a moved instruction c_hoist_n is 0 outside a delay slot, 1 in one, 2 in one where it writes only B3.
+  # Latch copies, set by C6000 Branch Pairs: a latched branch on the predicate register an earlier
+  # latched branch still in flight read, unchanged since, records that latch (or its negation for
+  # the opposite sense) instead of testing the register again, so its landing's test and the
+  # earlier one's read one value and the decompiler joins them (see LatchCopy).
+  c_lcopy       = (198,198) noflow
+  c_lcopy_t     = (199,201) noflow # the earlier latch
+  c_lcopy_neg   = (202,202) noflow # opposite sense: record the negation
   # Software-pipelined loops lifted as loops, set by C6000 Software Loops where the loop buffer decodes a
   # body without flow (C6000SoftwareLoops.modelLoop). The body runs once per iteration, in issue order.
   # c_spany marks every instruction with one of these fields (the wrapper below).

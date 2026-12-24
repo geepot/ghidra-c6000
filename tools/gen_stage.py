@@ -35,4 +35,11 @@ for table, field, prefix in (("LatchT", "c_latch_t", "C6000_LATCH_T"), ("LatchPc
                              ("Land2T", "c_land2_t", "C6000_LATCH_T"), ("Land2Pc", "c_land2_t", "C6000_LATCH_PC")):
     for index in range(8):
         lines.append(f"{table}: is {field}={index} {{ export {prefix}{index}; }}")
+lines += ["# A latched branch whose predicate an earlier latch already holds records that latch (c_lcopy):",
+          "# the same value, not a second test of the register (C6000BranchPairAnalyzer)."]
+for index in range(8):
+    lines.append(f"LatchSrc: is c_lcopy_t={index} {{ export C6000_LATCH_T{index}; }}")
+lines += ["LatchCopy: is c_lcopy=0 { }",
+          "LatchCopy: is c_lcopy=1 & c_lcopy_neg=0 & LatchT & LatchSrc { LatchT = LatchSrc; }",
+          "LatchCopy: is c_lcopy=1 & c_lcopy_neg=1 & LatchT & LatchSrc { LatchT = zext(LatchSrc == 0); }"]
 p.write_text("\n".join(lines) + "\n")

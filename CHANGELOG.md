@@ -4,6 +4,12 @@
 
 ### Changed
 
+* New analyzer `C6000 Branch Pairs`, on by default. An if/else call of two branches on one predicate register, a
+  cycle or two apart, is lifted with a latch for each. The landings test the two latches, and the decompiler did not
+  see that one is the other's opposite: it kept a path through the first callee and then the second, or showed the pair
+  as a loop. A later branch now records the earlier one's latch, or its negation, where the register has not changed
+  in between. New fixture `latched-pair`. See `docs/internals.md`.
+
 * Several loads in flight into one register each keep their value until they land (`SPRUFE8B` 3.4). `C6000 Packet
   Staging` held one waiting result per register, so in `LDW *A4[0],A3`, `LDW *A4[1],A3`, `LDW *A4[2],A3` a later
   load was shown over an earlier one that had not been read yet. Such a run is now held whole, each result until it
