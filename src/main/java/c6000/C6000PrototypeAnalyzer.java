@@ -282,66 +282,234 @@ public class C6000PrototypeAnalyzer extends AbstractAnalyzer {
 
 		/**
 		 * 0 where the caller reads A4 after the call returns, before writing it (it uses the return
-		 * value, SPRAB89B 3.4); 1 where it writes A4 first; -1 where that is not seen before the next
-		 * call or jump. The return point is the execute packet after a CALLP, the label an ADDKPC sets
-		 * B3 to, or the instruction after the call's delay slots.
+		 * value, SPRAB89B 3.4) on some path; 1 where it writes A4 first on every path; -1 where a path
+		 * reaches a call, a return or a jump out first, or one the search cannot follow. The return point
+		 * is the execute packet after a CALLP, the label an ADDKPC sets B3 to, or the instruction after
+		 * the call's delay slots (none for a conditional call by branch without a return address: -1); a call by branch's jumps into the
+		 * caller start paths too.
 		 */
 		int returnUse(Instruction site, Function caller, String reg) {
 			Instruction at = site;
-			if (C6000CallAnalyzer.baseName(site).startsWith("ADDKPC")) {
-				Address back = null;
-				for (Object o : site.getOpObjects(0)) if (o instanceof Address a) back = a;
-				if (back == null && site.getScalar(0) != null) back = site.getAddress().getNewAddress(site.getScalar(0).getUnsignedValue());
-				at = back == null ? null : program.getListing().getInstructionAt(back);
+			String kind = C6000CallAnalyzer.baseName(site);
+			Instruction back = null;
+			if (!kind.startsWith("ADDKPC") && !kind.startsWith("CALLP")) {
+				// A conditional call by branch that sets no return address in its window: what follows it runs
+				// where it is not taken. Taken, it returns where B3 already points: after the last CALLP or to
+				// an ADDKPC's label before it, or out (a tail call, B3 as the caller got it), or into the target
+				// of a jump taken with it (an ADDKPC there: the nested lifting gives that landing the call, a site
+				// of its own). The site may be a landing the lifting gave the call; the branch is the one that
+				// goes there.
+				Instruction b = callBranch(site);
+				if (b != null && !C6000CallAnalyzer.baseName(b).startsWith("CALLP") && guarded(b) && linkInPacket(site) == null &&
+					linkInWindow(b) == null) {
+					back = returnBefore(b, site, caller);
+					if (back == null) return -1;
+				}
 			}
+			// An ADDKPC in the site's own execute packet sets B3 before the callee starts, as one in its window does.
+			Instruction link = kind.startsWith("ADDKPC") ? site : kind.startsWith("CALLP") ? null : linkInPacket(site);
+			if (link == null && !kind.startsWith("CALLP")) link = linkInWindow(site);
+			if (back != null) at = back;
+			else if (link != null) at = linkLabel(link);
 			else {
 				for (int k = 0; k < 8 && at != null && parallelWithNext(at); k++) at = at.getNext();
 				if (at != null) at = at.getNext();
 				while (at != null && at.isInDelaySlot()) at = at.getNext();
 			}
-			boolean start = true, ending = false;
-			for (int n = 0; at != null && n < 40 && caller.getBody().contains(at.getAddress()); n++) {
-				// Per execute packet: its instructions read their operands before any result lands
-				// (SPRUFE8B 3.4), so a read beside a write of the register reads the call's value.
-				if (start) {
-					int use = packetUse(at, Set.of(reg), false);
-					if (use == 1) return 0;
-					if (use == 0) return 1;
-				}
-				start = !parallelWithNext(at);
-				var flow = at.getFlowType();
-				boolean call = false;
-				Function next = null;
-				for (var r : at.getReferencesFrom())
-					if (r.getReferenceType().isCall()) {
-						call = true;
-						next = program.getFunctionManager().getFunctionAt(r.getToAddress());
+			// The hardware's paths from the return point (C6000PathWalk: packets read before they write,
+			// delay slots run, latched branches land where the nested lifting says, a branch inside another's
+			// window is not followed), and from where a call by branch's jumps land inside the caller.
+			long live = C6000PathWalk.gpr(reg);
+			List<C6000PathWalk.State> starts = new ArrayList<>();
+			if (at != null) starts.add(C6000PathWalk.start(at.getAddress(), live));
+			for (var r : site.getReferencesFrom())
+				if (r.getReferenceType().isJump() && caller.getBody().contains(r.getToAddress()))
+					starts.add(C6000PathWalk.start(r.getToAddress(), live));
+			if (starts.isEmpty()) return -1;
+			try {
+				// Used where some path reads it: by an instruction, or by handing it to a callee that reads it
+				// before writing it (its arguments are complete before its first instruction, SPRAB89B 3.1.4).
+				// A call ends the value (its result, or the registers it may change); a return or a jump out
+				// does not count as a use.
+				Long used = C6000PathWalk.readsIfFollowed(program, caller, new C6000PathWalk.Rules() {
+					public long callReads(Instruction s, Address g) {
+						Function h = g == null ? null : program.getFunctionManager().getFunctionAt(g);
+						return h != null && readsBeforeCall(h, reg) ? live : 0;
 					}
-				// A call by branch (B f with ADDKPC) still runs the slots after it: a write there replaces the
-				// value before the callee starts, a read there is the caller's own.
-				if (call) {
-					boolean ps = start;  // whether the next instruction starts a packet
-					for (Instruction x = at.getNext(); x != null && x.isInDelaySlot() && caller.getBody().contains(x.getAddress()); x = x.getNext()) {
-						if (ps) {
-							int use = packetUse(x, Set.of(reg), false);
-							if (use == 1) return 0;
-							if (use == 0) return 1;
-						}
-						ps = !parallelWithNext(x);
-					}
-				}
-				// Handed on to the next call: read there if that callee reads it before writing it, as its
-				// arguments are complete before the callee's first instruction (SPRAB89B 3.1.4).
-				if (call && next != null && readsBeforeCall(next, reg)) return 0;
-				if (call) return -1;
-				// An unconditional jump's or a return's delay slots still run (BNOP t,2 || ... ; OR A4,B0
-				// in a slot; BNOP B3,0 || ... ; AND A4,A3,A3 in the return's slots).
-				if (flow.isTerminal() || flow.isJump() && !flow.isConditional()) ending = true;
-				at = at.getNext();
-				if (ending && (at == null || !at.isInDelaySlot())) return -1;
+					public long callWrites(Instruction s, Address g) { return live; }
+					public long returnReads() { return 0; }
+					public long exitReads(Address target) { return 0; }
+				}, REACH, starts);
+				if (used == null) return -1;
+				if (used != 0) return 0;
+				// Overwritten where no path reaches a call, a return, a jump out or what the search cannot
+				// follow before writing it.
+				Long kept = C6000PathWalk.readsIfFollowed(program, caller, new C6000PathWalk.Rules() {
+					public long callReads(Instruction s, Address g) { return live; }
+					public long callWrites(Instruction s, Address g) { return live; }
+					public long returnReads() { return live; }
+					public long exitReads(Address target) { return live; }
+				}, REACH, starts);
+				return kept != null && kept == 0 ? 1 : -1;
 			}
-			return -1;
+			catch (ghidra.program.model.mem.MemoryAccessException e) {
+				return -1;
+			}
 		}
+
+		/**
+		 * The branch that makes the call {@code site} carries: the site, or a branch to the callee before it
+		 * whose five delay slots (SPRUFE8B 3.4) hold the site (a landing the lifting gave the call); null where
+		 * there is none.
+		 */
+		private Instruction callBranch(Instruction site) {
+			Address g = null;
+			for (var r : site.getReferencesFrom()) if (r.getReferenceType().isCall()) g = r.getToAddress();
+			if (g == null) return null;
+			// The lifting may have moved the branch's flow to the landing: its operand still names the callee.
+			Instruction x = site;
+			for (int k = 0; k < 16 && x != null; k++, x = x.getPrevious()) {
+				if (!C6000CallAnalyzer.baseName(x).startsWith("B")) continue;
+				boolean to = false;
+				for (Address f : x.getFlows()) to |= f.equals(g);
+				for (Object o : x.getOpObjects(0)) to |= o instanceof Address a && a.equals(g);
+				to |= x.getScalar(0) != null && x.getScalar(0).getUnsignedValue() == g.getOffset();
+				if (to) return x == site || inWindow(x, site) ? x : null;
+			}
+			return null;
+		}
+
+		/** Whether {@code at} issues in the five delay slots of {@code branch}, counted in cycles (execute packets, NOP n). */
+		private boolean inWindow(Instruction branch, Instruction at) {
+			Instruction x = branch;
+			for (int k = 0; k < 8 && x != null && parallelWithNext(x); k++) {
+				x = x.getNext();
+				if (x != null && x.equals(at)) return true;
+			}
+			int cycle = 1, packet = 1;
+			try {
+				for (int k = 0; k < 40 && x != null && cycle <= 5; k++) {
+					x = x.getNext();
+					if (x == null) return false;
+					if (x.equals(at)) return true;
+					Integer c = C6000ExecutionPackets.cycles(program, x);
+					if (c == null) return false;
+					packet = Math.max(packet, c);
+					if (!parallelWithNext(x)) { cycle += packet; packet = 1; }
+				}
+			}
+			catch (MemoryAccessException e) {
+				return false;
+			}
+			return false;
+		}
+
+		/**
+		 * Where B3 points at {@code branch} when nothing in its window sets it: the label of the last ADDKPC
+		 * or the return point of the last CALLP before it on the straight-line code that leads there. Null where
+		 * another instruction writes B3 first, a jump other than the call's own return lands in between (B3 may
+		 * differ by path), a branch that may be taken with it is in flight, or the function's
+		 * entry comes first (B3 is the caller's: a tail call).
+		 */
+		private Instruction returnBefore(Instruction branch, Instruction site, Function caller) {
+			var b3 = program.getRegister("B3");
+			Instruction x = branch.getPrevious();
+			for (int k = 0; k < 64 && x != null && caller.getBody().contains(x.getAddress()); k++, x = x.getPrevious()) {
+				String name = C6000CallAnalyzer.baseName(x);
+				if (name.startsWith("ADDKPC")) return linkLabel(x);
+				if (name.startsWith("CALLP")) {
+					Instruction at = x;
+					for (int j = 0; j < 8 && at != null && parallelWithNext(at); j++) at = at.getNext();
+					if (at != null) at = at.getNext();
+					while (at != null && at.isInDelaySlot()) at = at.getNext();
+					return at;
+				}
+				// A branch still in flight when this one issues and taken with it may land on code that sets B3
+				// first (an ADDKPC at its target): only one on the opposite test of the same register is never
+				// taken with it.
+				if (x.getDelaySlotDepth() > 0 && inWindow(x, branch) && !exclusive(x, branch)) return null;
+				for (Object o : x.getResultObjects()) if (o instanceof ghidra.program.model.lang.Register r && r.equals(b3)) return null;
+				if (x.getAddress().equals(caller.getEntryPoint())) return null;
+				for (var r : program.getReferenceManager().getReferencesTo(x.getAddress()))
+					if (r.getReferenceType().isFlow() && !r.getReferenceType().isFallthrough() &&
+						!r.getFromAddress().equals(site.getAddress()) && !r.getFromAddress().equals(branch.getAddress())) return null;
+			}
+			return null;
+		}
+
+		/** Whether {@code a} and {@code b} test the same predicate register the opposite way. */
+		private boolean exclusive(Instruction a, Instruction b) {
+			try {
+				var p = C6000Guards.predicate(program, C6000PacketStagingAnalyzer.hardware(a));
+				var q = C6000Guards.predicate(program, C6000PacketStagingAnalyzer.hardware(b));
+				return p != null && q != null && p.register().equals(q.register()) && p.whenNonzero() != q.whenNonzero();
+			}
+			catch (MemoryAccessException e) {
+				return false;
+			}
+		}
+
+		/** The ADDKPC in the execute packet of {@code insn}, or null. */
+		private Instruction linkInPacket(Instruction insn) {
+			Instruction x = insn;
+			for (int k = 0; k < 8; k++) {
+				Instruction p = x.getPrevious();
+				if (p == null || !parallelWithNext(p)) break;
+				x = p;
+			}
+			for (int k = 0; k < 9 && x != null; k++) {
+				if (C6000CallAnalyzer.baseName(x).startsWith("ADDKPC")) return x;
+				if (!parallelWithNext(x)) break;
+				x = x.getNext();
+			}
+			return null;
+		}
+
+		private boolean guarded(Instruction insn) {
+			try {
+				return C6000Guards.predicate(program, C6000PacketStagingAnalyzer.hardware(insn)) != null;
+			}
+			catch (MemoryAccessException e) {
+				return true;
+			}
+		}
+
+		/** The instruction an ADDKPC sets B3 to: where the call it goes with returns. */
+		private Instruction linkLabel(Instruction addkpc) {
+			Address back = null;
+			for (Object o : addkpc.getOpObjects(0)) if (o instanceof Address a) back = a;
+			if (back == null && addkpc.getScalar(0) != null) back = addkpc.getAddress().getNewAddress(addkpc.getScalar(0).getUnsignedValue());
+			return back == null ? null : program.getListing().getInstructionAt(back);
+		}
+
+		/**
+		 * The ADDKPC in a call by branch's five delay slots (SPRUFE8B 3.4), counted in the hardware's cycles
+		 * (execute packets, NOP n). Ghidra's delay-slot count can end the window early (a branch inside it, or
+		 * packet-mates counted as cycles), and then the instruction after it is still in the window.
+		 */
+		private Instruction linkInWindow(Instruction branch) {
+			Instruction x = branch;
+			for (int k = 0; k < 8 && x != null && parallelWithNext(x); k++) x = x.getNext();
+			int cycle = 1, packet = 1;
+			try {
+				for (int k = 0; k < 40 && x != null && cycle <= 5; k++) {
+					x = x.getNext();
+					if (x == null) return null;
+					if (C6000CallAnalyzer.baseName(x).startsWith("ADDKPC")) return x;
+					Integer c = C6000ExecutionPackets.cycles(program, x);
+					if (c == null) return null;
+					packet = Math.max(packet, c);
+					if (!parallelWithNext(x)) { cycle += packet; packet = 1; }
+				}
+			}
+			catch (MemoryAccessException e) {
+				return null;
+			}
+			return null;
+		}
+
+		/** Search budget per call site and walk. */
+		private static final int REACH = 6000;
 
 		/** Per slot, what one call site shows. */
 		int[] site(Instruction site, Function caller, Address callee) {

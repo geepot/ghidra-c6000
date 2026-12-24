@@ -139,6 +139,21 @@ public final class C6000Guards {
 		return false;
 	}
 
+	/**
+	 * The predicate of an instruction of either width, or null: a 32-bit one's creg and z, a 16-bit one's [A0],
+	 * [!A0], [B0] or [!B0] (SPRUFE8B appendix F.4: the predicated BNOP Sbs7c/Sbu8c, MVK and SPLOOP forms;
+	 * c6000_compact.sinc CPred20, CPredCC).
+	 */
+	static Predicate predicate(Program program, Instruction insn) throws MemoryAccessException {
+		if (insn.getLength() != 2) return encoded(program, insn);
+		var m = COMPACT_PREDICATE.matcher(insn.toString());
+		if (!m.find()) return null;
+		Register reg = program.getRegister(m.group(2));
+		return reg == null ? null : new Predicate(reg, m.group(1).isEmpty());
+	}
+
+	private static final java.util.regex.Pattern COMPACT_PREDICATE = java.util.regex.Pattern.compile("^_?\\[(!?)([AB]0)\\]");
+
 	/** The predicate a 32-bit instruction is encoded with, or null. */
 	static Predicate encoded(Program program, Instruction insn) throws MemoryAccessException {
 		if (insn.getLength() != 4) return null;

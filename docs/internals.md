@@ -597,7 +597,10 @@ nobody has set, after every other analyzer and callees first. It weighs two side
 * **The callers' instructions.** For each argument register, how many call sites write it on the way to
   the call or in its delay slots, how many show it unset by an earlier call, and how many hand on their
   own; and how many read A4 or A5 behind the call before writing it. All instructions of an execute
-  packet read before any result lands (SPRUFE8B 3.5), so reads and writes are taken per packet.
+  packet read before any result lands (SPRUFE8B 3.5), so reads and writes are taken per packet. What happens to a
+  result behind the call is a question about paths: `C6000PathWalk` searches those the hardware can take, with what
+  is known of the predicate registers and the latches on each and the cycles until a result in flight lands. A search
+  that meets something it cannot follow answers nothing, and that call site does not count.
 * **The function's own decompiled code.** Which argument registers it really uses, and whether it
   computes A5 of a result itself.
 

@@ -4,6 +4,14 @@
 
 ### Changed
 
+* `C6000 Prototypes` follows the paths the hardware takes to see what a caller does with a call's result. It read on
+  from the call in address order, so a read of `A5` or `A4` on a path that cannot be taken made a callee return 8 bytes,
+  or a value nothing uses. The search now splits on the predicate registers, runs delay slots before their branch,
+  lands latched branches where the lifting puts them, counts the cycles each packet takes until a load or multiply
+  lands, and steps over software-pipelined loops by their first iteration. What it cannot follow gives no answer. A
+  conditional call by branch that sets no link of its own is judged where `B3` already points. New fixtures
+  `result-use-may`, `result-use-compact`, `call-packet-args`, `walk-clock`; `wrapper-return` has more cases.
+
 * New analyzer `C6000 Branch Pairs`, on by default. An if/else call of two branches on one predicate register, a
   cycle or two apart, is lifted with a latch for each. The landings test the two latches, and the decompiler did not
   see that one is the other's opposite: it kept a path through the first callee and then the second, or showed the pair
