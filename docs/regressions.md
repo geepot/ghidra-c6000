@@ -995,6 +995,12 @@ must be latched, with the C of `a ? 2b + 16 : b + 103`; so must `callarml0`, the
 an earlier jump. `callarm0`, without the second jump, must have no warning. `callarml`
 writes the link's low half before the earlier jump, where the B3 scan does not reach, and
 must keep its warning. Without the fix `callarm` and `callarml0` are warned.
+`winrun` has a call in a jump's window and a `BNOP` there that lands in the jump's target code, where
+the next nest starts. It must be latched, with every call in its C; without growing the stretch over
+the next nest it is warned. `threeway` (three ways into
+one block, each with its own predicate), `callzero` and `valret` (a call's result tested where the
+call's argument was a constant) guard the other side: their C must keep both arms. The test reports
+every failing case, not the first.
 
 ## BNOP calls (issue #69)
 
