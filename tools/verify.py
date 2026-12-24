@@ -97,6 +97,7 @@ CORE = [
     case("abi-pairs", "AbiPairs", "C6000_ABI_PAIRS_OK", None, analysis=True),
     case("circular-mask-switch", "CircularMaskSwitch", "C6000_CIRCULAR_MASK_SWITCH_OK", None, []),
     case("complementary-returns", "ComplementaryReturns", "C6000_COMPLEMENTARY_RETURNS_OK", None, analysis=True),
+    case("control-writes", "ControlWrites", "C6000_CONTROL_WRITES_OK", None, analysis=True),
     case("saved-pairs", "SavedPairs", "C6000_SAVED_PAIRS_OK", None, analysis=True),
     case("abi-stack-ilc", "AbiStackIlc", "C6000_ABI_STACK_ILC_OK", None, analysis=True),
     case("return-window-entry", "ReturnWindowEntry", "C6000_RETURN_WINDOW_ENTRY_OK", None, analysis=True),
@@ -483,6 +484,8 @@ def main():
                     command += ["-preScript", "C6000SetEntry.java", "1040", "-analysisTimeoutPerFile", "120"]
                 elif fixture == "complementary-returns":
                     command += ["-preScript", "C6000ComplementaryReturnsTest.java", "prepare"]
+                elif fixture == "control-writes":
+                    command += ["-preScript", "C6000ControlWritesTest.java", "prepare"]
                 elif fixture == "saved-pairs":
                     command += ["-preScript", "C6000SavedPairsTest.java", "prepare"]
                 elif fixture == "abi-stack-ilc":
