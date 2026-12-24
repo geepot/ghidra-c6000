@@ -777,6 +777,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		 */
 		boolean narrowed;
 		private boolean splits;
+		/** Planning without the jumps' landings no run takes too. */
+		private boolean dropJumps;
 		/** The last plan ends before a CALLP. */
 		boolean cutAtCallp;
 		/** The last settled() found its start directly behind a CALLP. */
@@ -840,6 +842,16 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			narrowed = true;
 			Lifting narrow = liftPlan(outer, true);
 			if (narrow != null && liftMismatch(narrow, outer) == null) return narrow;
+			// A jump's landing in address order can lie before the one the hardware makes, where an earlier jump
+			// always goes: every run would then land it too early. Without it only where all ways in are followed.
+			dropJumps = true;
+			try {
+				Lifting jumps = liftPlan(outer, true);
+				if (jumps != null && everyWay && liftMismatch(jumps, outer) == null) return jumps;
+			}
+			finally {
+				dropJumps = false;
+			}
 			narrowed = false;
 			everyWay = fullWays;
 			liftRefusal = full == null ? why : null;
@@ -1025,7 +1037,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				boolean linked = false;
 				for (int j = from; j <= land; j++)
 					linked |= !transfer(stretch.get(j)) && loadDestination(stretch.get(j)) == null && definesLink(stretch.get(j), program.getRegister("B3"));
-				boolean elsewhere = noPlace || drop && kind == 2 && !linked && !lands.isEmpty() && !lands.containsKey(behind.getMinAddress());
+				boolean elsewhere = noPlace || drop && (kind == 2 && !linked || kind == 1 && dropJumps) && !lands.isEmpty() && !lands.containsKey(behind.getMinAddress());
 				if (!elsewhere && landings.merge(behind.getMinAddress(), 1, Integer::sum) > 2) return refuse("more than two branches land behind one instruction");
 				// A latch is free again once the branch that used it has landed behind an earlier instruction.
 				int slot = -1;

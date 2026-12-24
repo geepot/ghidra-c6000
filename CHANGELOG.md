@@ -4,6 +4,10 @@
 
 ### Changed
 
+* `C6000 Nested Branch Lifting` drops the landing a jump has in address order where no way in makes it and it comes before
+  the landing the hardware makes. It ended the nest too early on every plan, so the nest was not lifted. Only where the
+  plan without it is shown to run right on every way in. New fixture `latch-late-landing`.
+
 * `C6000 Nested Branch Lifting` takes whether a branch goes from the instructions that ran before it. It was chosen along
   the addresses only, where an instruction a jump passes over may write the predicate again: a call that always finds
   its link was then taken to land without one, and the nest was not lifted. A call that has not landed yet no longer
