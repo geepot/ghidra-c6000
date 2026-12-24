@@ -274,6 +274,8 @@ CORE = [
     case("sploop-save-mate", "SploopSave", "C6000_SPLOOP_SAVE_OK", None, ["mate"], analysis=True),
     case("staged-pair-commit", "StagedPairCommit", "C6000_STAGED_PAIR_COMMIT_OK", None, analysis=True),
     case("late-carried", "LateCarried", "C6000_LATE_CARRIED_OK", None, analysis=True),
+    case("late-queue", "LateQueue", "C6000_LATE_QUEUE_OK", None, analysis=True),
+    case("late-words", "LateWords", "C6000_LATE_WORDS_OK", None, analysis=True),
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact", "elf-code-pointer", "elf-code-pointer-callp"}
@@ -556,6 +558,10 @@ def main():
                     command += ["-preScript", "C6000StagedPairCommitTest.java", "prepare"]
                 elif fixture == "late-carried":
                     command += ["-preScript", "C6000LateCarriedTest.java", "prepare"]
+                elif fixture == "late-queue":
+                    command += ["-preScript", "C6000LateQueueTest.java", "prepare"]
+                elif fixture == "late-words":
+                    command += ["-preScript", "C6000LateWordsTest.java", "prepare"]
                 elif fixture == "switch-case-past-end":
                     # Known-bad analysis never ends: let Ghidra stop it, and fail below.
                     command += ["-preScript", "C6000SetEntry.java", "1040", "-analysisTimeoutPerFile", "120"]
