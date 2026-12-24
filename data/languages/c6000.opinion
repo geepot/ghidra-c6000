@@ -10,7 +10,7 @@
   F_BIG (0x0200) select the byte order.
 -->
 <opinions>
-  <constraint loader="ghidra.app.util.opinion.ElfLoader"
+  <constraint loader="Executable and Linking Format (ELF)"
               compilerSpecID="default">
     <constraint primary="140"
                 processor="C6000"

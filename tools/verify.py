@@ -477,8 +477,10 @@ def main():
                           else ["BinaryLoader", "-loader-baseAddr", LOAD_BASE.get(fixture, "0x1000")])
                 command = [install / "support/analyzeHeadless", project, f"case-{index}",
                            "-import", image, "-loader", *loader,
-                           # A packed program carries its own language; the COFF header selects one.
-                           *([] if fixture in GZF | COFF else ["-processor", f"C6000:{endian.upper()}:32:{variant}", "-cspec", "default"]),
+                           # A packed program carries its own language, the COFF header selects one, and the loader
+                           # opinion selects the little-endian default for an ELF: leave all three to Ghidra.
+                           *([] if fixture in GZF | COFF or (fixture in ELF and endian == "le")
+                             else ["-processor", f"C6000:{endian.upper()}:32:{variant}", "-cspec", "default"]),
                            "-scriptPath", ROOT / "ghidra_scripts", "-deleteProject"]
                 if not analysis:
                     command += ["-noanalysis"]
