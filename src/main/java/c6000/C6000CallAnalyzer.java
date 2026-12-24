@@ -815,8 +815,33 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		/** Planning with runs that go on into a nest another lifting has latched. */
 		private boolean intoNext;
 
+		/** Planning a stretch that ends where a jump has always left and nothing known goes to the code behind. */
+		private boolean endEarly;
+
 		Lifting liftPlan(Instruction outer) {
 			awaits = false;
+			Lifting plan = liftPlanAlone(outer);
+			if (plan == null || !landsAbroad(plan, outer) || liftMismatch(plan, outer) != null) return plan;
+			// It lands in code that is not the function's, perhaps of one that is not declared yet, whose C would then show the landing.
+			// A plan that ends before that code is taken instead, where it holds as well.
+			boolean wasNarrowed = narrowed, wasCut = cutAtCallp, wasEvery = everyWay;
+			String refusal = liftRefusal;
+			endEarly = true;
+			try {
+				Lifting early = liftPlanAlone(outer);
+				if (early != null && !landsAbroad(early, outer) && liftMismatch(early, outer) == null) return early;
+			}
+			finally {
+				endEarly = false;
+			}
+			narrowed = wasNarrowed;
+			cutAtCallp = wasCut;
+			everyWay = wasEvery;
+			liftRefusal = refusal;
+			return plan;
+		}
+
+		private Lifting liftPlanAlone(Instruction outer) {
 			Lifting plan = liftPlanGuess(outer);
 			if (plan != null && liftMismatch(plan, outer) == null) return plan;
 			// Not by itself, or grown over the code behind it: then together with the nests it runs into.
@@ -936,19 +961,35 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			}
 		}
 
-		/** {@code at}, behind {@code stretch}, is the entry of another function than {@code first}'s, and a jump or return that always goes has landed by then. */
+		/**
+		 * {@code at}, behind {@code stretch}, is the entry of another function than {@code first}'s, or with {@link #endEarly} code nothing known goes
+		 * to, and a jump or return that always goes has landed by then.
+		 */
 		private boolean entersAbroad(List<Instruction> stretch, Instruction at, Instruction first) {
 			var functions = program.getFunctionManager();
 			Function other = functions.getFunctionAt(at.getMinAddress());
-			if (other == null || other.equals(functions.getFunctionContaining(first.getMinAddress()))) return false;
+			if (other != null && other.equals(functions.getFunctionContaining(first.getMinAddress()))) return false;
+			if (other == null && (!endEarly || goneTo(at, stretch))) return false;
 			List<Instruction> timed = new ArrayList<>(stretch);
 			timed.add(at);
 			int[] issue = issueCycles(timed);
 			for (int i = 0; i < stretch.size(); i++) {
 				Instruction branch = stretch.get(i);
+				// Without a function there, only a jump to the function's own code is sure to be no call, which would come back.
 				if (transfer(branch) && predicate(branch) == null && !C6000PacketStagingAnalyzer.flow(branch).isCall() &&
+					(other != null || Boolean.TRUE.equals(localTarget(branch))) &&
 					issue[i] + 1 + DELAY_CYCLES <= issue[stretch.size()]) return true;
 			}
+			return false;
+		}
+
+		/** Something goes to {@code at} other than by running into it: a flow of the listing, a call coming back, an address held as data, or a branch of {@code stretch}. */
+		private boolean goneTo(Instruction at, List<Instruction> stretch) {
+			if (externalEntry(at) || calledBack(at)) return true;
+			for (Reference ref : program.getReferenceManager().getReferencesTo(at.getMinAddress()))
+				if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough()) return true;
+			for (Instruction branch : stretch)
+				if (transfer(branch)) for (Address to : C6000PacketStagingAnalyzer.hardware(branch).getDefaultFlows()) if (to.equals(at.getMinAddress())) return true;
 			return false;
 		}
 

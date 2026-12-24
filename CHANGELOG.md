@@ -4,6 +4,11 @@
 
 ### Changed
 
+* `C6000 Nested Branch Lifting` no longer lands in code behind the nest that turns out to be another function. Where that
+  function was not declared yet when the nest was lifted, its first instructions carried landings of the nest: its return
+  was none in the listing, it flowed into the other function, and its C got a warning for each block there. A plan that ends before such code is taken instead, where it holds
+  as well. New fixture `latch-next-nest-late`.
+
 * A latched jump that always goes and lands right before another function has no fall-through, in every plan. It had one
   where the nest stands behind a `CALLP`, or where two jumps land there on ways of their own, and the C ran on into the
   other function. Two opposite writes of a predicate that land together, twice, are no longer taken for one value: the run

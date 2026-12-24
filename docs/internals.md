@@ -268,7 +268,10 @@ plan of its own that holds, it is planned together with that one (`intoNext`): i
 other's, on latches the other does not use (`Beside`), the runs follow both, and the other nest's
 branches are compared with the hardware again afterwards. There a jump's landing may also stand on a
 branch the other nest has latched. A sure jump goes last on its instruction, behind the other landings.
-A stretch ends at another function's entry once a jump that always goes has landed before it.
+A stretch ends at another function's entry once a jump that always goes has landed before it. A
+function that is not declared yet is found only later, by a call. So where a plan that holds lands
+outside its function, one that ends before code nothing known goes to is tried as well (`endEarly`),
+and taken if it holds.
 
 A nest left native (its plan refused or dropped, or a user's override standing) still runs its
 window: after the liftings of a pass, each native branch with a nested transfer whose window is
