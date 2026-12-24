@@ -264,6 +264,9 @@ CORE = [
     case("sploop-count", "SploopCount", "C6000_SPLOOP_COUNT_OK", None, analysis=True),
     case("sploop-wcond", "SploopWcond", "C6000_SPLOOP_WCOND_OK", None, analysis=True),
     case("sploop-mate", "SploopMate", "C6000_SPLOOP_MATE_OK", None, analysis=True),
+    case("sploop-b2b", "SploopB2b", "C6000_SPLOOP_B2B_OK", None, analysis=True),
+    case("sploop-land", "SploopLand", "C6000_SPLOOP_LAND_OK", None, analysis=True),
+    case("sploop-call", "SploopCall", "C6000_SPLOOP_CALL_OK", None, analysis=True),
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact", "elf-code-pointer", "elf-code-pointer-callp"}
@@ -528,6 +531,12 @@ def main():
                     command += ["-preScript", "C6000SploopWcondTest.java", "prepare"]
                 elif fixture == "sploop-mate":
                     command += ["-preScript", "C6000SploopMateTest.java", "prepare"]
+                elif fixture == "sploop-b2b":
+                    command += ["-preScript", "C6000SploopB2bTest.java", "prepare"]
+                elif fixture == "sploop-land":
+                    command += ["-preScript", "C6000SploopLandTest.java", "prepare"]
+                elif fixture == "sploop-call":
+                    command += ["-preScript", "C6000SploopCallTest.java", "prepare"]
                 elif fixture == "switch-case-past-end":
                     # Known-bad analysis never ends: let Ghidra stop it, and fail below.
                     command += ["-preScript", "C6000SetEntry.java", "1040", "-analysisTimeoutPerFile", "120"]
