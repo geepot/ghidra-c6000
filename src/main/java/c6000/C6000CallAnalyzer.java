@@ -2962,10 +2962,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		private Boolean decided(List<Instruction> path, int i, List<PredicateFact> facts, int depth) {
 			Boolean value = executes(path, i, facts);
 			if (value != null) return value;
-			for (int k = 0; k < i; k++) if (isFlow(path.get(k)) && C6000PacketStagingAnalyzer.flow(path.get(k)).isCall()) return null;
+			int[] cycles = issueCycles(path);
+			// A call that has not landed by then has changed nothing yet (SPRUFE8B 3.5, 4.2.6).
+			for (int k = 0; k < i; k++) if (isFlow(path.get(k)) && C6000PacketStagingAnalyzer.flow(path.get(k)).isCall() && cycles[i] > cycles[k] + DELAY_CYCLES) return null;
 			String p = predicate(path.get(i));
 			Register register = program.getRegister(p.replace("!", ""));
-			int[] cycles = issueCycles(path);
 			long[] mine = origin(path, cycles, register, i);
 			for (PredicateFact fact : facts) {
 				if (fact.index() < 0 || fact.index() >= path.size()) continue;
@@ -2999,6 +3000,13 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				timedPath = outerPath;
 				timedCycles = outerCycles;
 			}
+		}
+
+		/** The same, from nothing before the run's instruction {@code from}. */
+		private Boolean decidedSince(List<Instruction> ran, int[] cycles, List<PredicateFact> outcomes, int from) {
+			List<PredicateFact> since = new ArrayList<>();
+			for (PredicateFact fact : outcomes) since.add(new PredicateFact(fact.index() - from, fact.predicate(), fact.taken()));
+			return decided(new ArrayList<>(ran.subList(from, ran.size())), java.util.Arrays.copyOfRange(cycles, from, ran.size() + 1), since);
 		}
 
 		/**
@@ -3230,6 +3238,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			List<Instruction> ran = new ArrayList<>(pre.subList(0, start));
 			int[] ranCycles = java.util.Arrays.copyOf(preCycles, start + MAX_ISSUED + 1);
 			int ranFrom = preCycles[start];
+			// Where in ran the code this run issues begins.
+			int ranStart = start;
 			List<PredicateFact> outcomes = new ArrayList<>();
 			try {
 				while (true) {
@@ -3252,6 +3262,22 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 							boolean beyond = !region.index().containsKey(insn.getMinAddress());
 							Boolean sure = beyond && predicate(insn) != null ? decided(ran, ranCycles, outcomes) : null;
 							if (sure != null) taken.put(insn.getMinAddress(), sure);
+							// The outcomes were chosen to agree along the addresses; a jump may have passed over a write between two
+							// of them. What ran decides then (SPRUFE8B 3.6): the run goes on with the only outcome it can have.
+							if (!beyond && predicate(insn) != null) {
+								Boolean known = decidedSince(ran, ranCycles, outcomes, ranStart);
+								// A result issued before this run, in its first packet or up to a load's delay slots earlier, may
+								// land in it: what is known must hold with those instructions counted too (SPRUFE8B 3.4, 4.2.5).
+								int inFlight = ranStart;
+								while (inFlight > 0 && ranCycles[inFlight - 1] >= ranCycles[ranStart] - DELAY_CYCLES) inFlight--;
+								if (known != null && inFlight < ranStart && !known.equals(decidedSince(ran, ranCycles, outcomes, inFlight))) known = null;
+								if (known != null && !known.equals(taken.get(insn.getMinAddress()))) {
+									int i = region.index().get(insn.getMinAddress());
+									taken.put(insn.getMinAddress(), known);
+									facts.removeIf(fact -> fact.index() == i);
+									addFact(facts, i, insn, known);
+								}
+							}
 							Boolean go = predicate(insn) == null ? Boolean.TRUE : taken.get(insn.getMinAddress());
 							if (go != null) addFact(outcomes, ran.size() - 1, insn, go);
 							if (go == null) {
@@ -3379,6 +3405,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 							trace.add("calls " + destination(transfer, target));
 							// The callee may change any predicate register.
 							ran = new ArrayList<>();
+							ranStart = 0;
 							outcomes.clear();
 							link.clear();
 							// It returns where B3 points on this path when known (SPRUFE8B 3.5, 4.2.6); a latched call's listed fall-through is only its next instruction.

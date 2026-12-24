@@ -4,6 +4,11 @@
 
 ### Changed
 
+* `C6000 Nested Branch Lifting` takes whether a branch goes from the instructions that ran before it. It was chosen along
+  the addresses only, where an instruction a jump passes over may write the predicate again: a call that always finds
+  its link was then taken to land without one, and the nest was not lifted. A call that has not landed yet no longer
+  hides what is known there. New fixture `jumped-over-write`.
+
 * No split link warning for a branch whose own delay slots always write `B3`: what the register held before is not used
   then (`SPRUFE8B` 3.4, 4.2.6). New fixture `split-link-own`.
 
