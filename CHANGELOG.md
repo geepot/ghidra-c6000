@@ -4,6 +4,13 @@
 
 ### Changed
 
+* `C6000 Delay Slots` decodes a branch that was left out of the listing though its delay slot is there. Ghidra adds the
+  slots first and can stop before the branch; whether it does depends on the order code is reached in, which can differ
+  from one import to the next. The branch and all code only it leads to were then missing, without a warning. Only where
+  control goes to the branch's address. A failed attempt to decode a stretch again also puts back the delay slots past
+  its end, which clearing the last branch takes along, and what cannot be put back is logged. New fixture
+  `slot-without-branch`.
+
 * New analyzer `C6000 Prototypes`, on by default, behind every other one. It sets the prototype of each
   function whose signature nobody has set, from evidence on both sides of its calls: which argument
   registers the function's own code uses and its callers set, and whether callers read `A4` or `A5` after
