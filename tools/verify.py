@@ -258,6 +258,7 @@ CORE = [
     case("data-page-late", "DataPage", "C6000_DATA_PAGE_OK", None, ["late"], analysis=True),
     case("switch-cases-past-function", "SwitchCasesPastFunction", "C6000_SWITCH_CASES_PAST_FUNCTION_OK", None, analysis=True),
     case("tail-jump-stub", "TailJumpStub", "C6000_TAIL_JUMP_STUB_OK", None, analysis=True),
+    case("compact-window-follow", "CompactWindowFollow", "C6000_COMPACT_WINDOW_FOLLOW_OK", None, analysis=True),
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact", "elf-code-pointer", "elf-code-pointer-callp"}
@@ -512,6 +513,8 @@ def main():
                     command += ["-preScript", "C6000BatchSharedTargetTest.java", "prepare"]
                 elif fixture == "abi-pairs":
                     command += ["-preScript", "C6000AbiPairsTest.java", "prepare"]
+                elif fixture == "compact-window-follow":
+                    command += ["-preScript", "C6000SetEntry.java", "1000"]
                 elif fixture == "switch-case-past-end":
                     # Known-bad analysis never ends: let Ghidra stop it, and fail below.
                     command += ["-preScript", "C6000SetEntry.java", "1040", "-analysisTimeoutPerFile", "120"]
