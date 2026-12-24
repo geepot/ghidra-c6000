@@ -316,6 +316,27 @@ staging; the call analyzer, the hazard analyzer, the low-half and jump-table ana
 and the exact-schedule compiler and its hashes use it, so staging never changes what they
 see.
 
+### Implied guards
+
+A compiler sets a predicate register under another predicate and tests it later:
+`[A0] MVK 0,A1 || [!A0] CMPLT 0,A11,A1` then `[A1] STW A11,...`. The store's predicate implies
+A0 == 0, but the decompiler sees two writes of A1 joined before the store and shows the
+store with A11 as it was on the path that never stores. `C6000Guards` proves such an
+implication from p-code on a straight line of instructions ending at the instruction (each
+falls through to the next, nothing else flows into any but the first, no staged or
+latched instruction): for one value of a register Q, the last write of the predicate
+register R that runs there is a constant under which the instruction does not run, and Q
+is not written from that write to the instruction. `C6000ImpliedGuardAnalyzer` (behind
+the functions, windows, staging and loops) sets `c_guard`, `c_guard_reg` (Q as a creg) and `c_guard_nz` on the instruction
+through `C6000DelaySlots.recontext`, and clears them where the proof no longer holds. The
+`Guard` table, built at the start of `Cond`, then branches to the next instruction where Q
+says the instruction does not run, ahead of the instruction's own test; the decompiler
+puts the instruction in the block where Q holds. A guard never changes where an
+instruction runs. Only an instruction with no flow of its own, outside any delay window,
+neither staged nor latched nor marked for a software loop, gets one, since the branch skips all of its p-code. The guard
+fields are lifting fields: `C6000PacketStagingAnalyzer.hardware` leaves them out, so the
+pipeline models, the call analyzer and the schedule hashes do not see them.
+
 ### Software-pipelined loops
 
 The loop buffer runs an SPLOOP body once per initiation interval, several iterations at a time, without a

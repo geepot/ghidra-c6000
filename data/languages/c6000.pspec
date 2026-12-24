@@ -43,6 +43,9 @@
     <register name="c_land2_ind" hidden="true"/>
     <register name="c_land2_t" hidden="true"/>
     <register name="c_land2_disp" hidden="true"/>
+    <register name="c_guard" hidden="true"/>
+    <register name="c_guard_reg" hidden="true"/>
+    <register name="c_guard_nz" hidden="true"/>
     <register name="c_spany" hidden="true"/>
     <register name="c_sphead" hidden="true"/>
     <register name="c_spkind" hidden="true"/>

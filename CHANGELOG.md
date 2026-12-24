@@ -4,6 +4,13 @@
 
 ### Changed
 
+* New analyzer `C6000 Implied Guards`, on by default. Where an instruction's predicate register was set under another
+  predicate (`[A0] MVK 0,A1 || [!A0] CMPLT 0,A11,A1`, then `[A1] STW A11,...`), the predicate implies a test of
+  that other register, which the decompiler did not see. It joined the two writes before the store and showed the
+  store with the value of the path that never stores, an `unaff_` or `in_` register. The analyzer proves the
+  implication and gives the instruction that test in front of its own, so the decompiler places it where it runs. New
+  fixtures `implied-guard`, `implied-guard-loop`. See `docs/internals.md`.
+
 * A masked write on a software loop's first pass that only a masked instruction reads no longer shows in the
   passes behind it. The hardware runs iterations over each other, so such a write lands after the second one has
   read the register and is written over before anything else reads it; in listed order it reached every later
