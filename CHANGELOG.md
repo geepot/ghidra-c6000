@@ -4,6 +4,11 @@
 
 ### Changed
 
+* `C6000 Nested Branch Lifting` keeps the reference of a landing on a branch it latches. Latching took every flow reference
+  off the instruction, that of an earlier branch landing there too, so an analysis that finds ways in by references
+  missed one. The references of a register branch move to its landing as what it lands there: a call's are calls.
+  `named-landing-reach` checks it; new case `landbr` in `nested-window`.
+
 * `C6000 Nested Branch Lifting` follows values through a nest. Whether a branch can go was known only from an earlier test
   of the same register, a copy of it, or a constant. It now also follows predicated writes whose predicate is known, and
   a result that is zero whatever its other inputs hold, such as `AND A4,A10,A0` with `A10` zero. What a taken branch cuts

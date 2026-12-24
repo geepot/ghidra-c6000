@@ -1007,12 +1007,20 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			if (branch.isFallThroughOverridden()) branch.clearFallThroughOverride();
 			// Its landing says what it is; an override here would change a landing it carries for another branch.
 			branch.setFlowOverride(ghidra.program.model.listing.FlowOverride.NONE);
+			// A landing this row carries for an earlier branch keeps its reference: it is a way in.
+			Set<Address> landed = new HashSet<>();
+			for (var land : walker.landingsAt(branch.getMinAddress()))
+				if (land.target() != null) landed.add(land.target());
 			for (Reference ref : branch.getReferencesFrom()) {
 				if (!ref.getReferenceType().isFlow() || ref.getReferenceType().isFallthrough()) continue;
-				// Its register target's references go where the transfer now is.
+				if (landed.contains(ref.getToAddress())) continue;
+				// Its register target's references go where the transfer now is, as what it lands there:
+				// a jump the call landing makes is a call.
 				if (latch.target() == null) for (var site : plan.latches())
 					if (site.branch().getMinAddress().equals(branch.getMinAddress()))
-						program.getReferenceManager().addMemoryReference(site.land().getMinAddress(), ref.getToAddress(), ref.getReferenceType(), ref.getSource(), 0);
+						program.getReferenceManager().addMemoryReference(site.land().getMinAddress(), ref.getToAddress(),
+							site.kind() == 2 && ref.getReferenceType().isJump() ? ghidra.program.model.symbol.RefType.COMPUTED_CALL : ref.getReferenceType(),
+							ref.getSource(), 0);
 				program.getReferenceManager().delete(ref);
 			}
 		}
