@@ -114,6 +114,8 @@ CORE = [
     case("early-guard-switch", "EarlyGuardSwitch", "C6000_EARLY_GUARD_SWITCH_OK", None, analysis=True),
     case("latched-switch", "LatchedSwitch", "C6000_LATCHED_SWITCH_OK", None, analysis=True),
     case("copied-flag-switch", "CopiedFlagSwitch", "C6000_COPIED_FLAG_SWITCH_OK", None, analysis=True),
+    case("signed-range-switch", "SignedRangeSwitch", "C6000_SIGNED_RANGE_SWITCH_OK", None, analysis=True),
+    case("signed-range-switch-protected", "SignedRangeSwitch", "C6000_SIGNED_RANGE_SWITCH_OK", None, ["protected"], analysis=True),
     case("empty-table-walk", "EmptyTableWalk", "C6000_EMPTY_TABLE_WALK_OK", None, analysis=True),
     case("shared-landing-fallthrough", "SharedLandingFallthrough", "C6000_SHARED_LANDING_FALLTHROUGH_OK", None, analysis=True),
     case("unreached-call-landing", "UnreachedCallLanding", "C6000_UNREACHED_CALL_LANDING_OK", None, analysis=True),
@@ -529,6 +531,10 @@ def main():
                     command += ["-preScript", "C6000LatchedSwitchTest.java", "prepare"]
                 elif fixture == "copied-flag-switch":
                     command += ["-preScript", "C6000CopiedFlagSwitchTest.java", "prepare"]
+                elif fixture == "signed-range-switch":
+                    command += ["-preScript", "C6000SignedRangeSwitchTest.java", "prepare"]
+                elif fixture == "signed-range-switch-protected":
+                    command += ["-preScript", "C6000SignedRangeSwitchTest.java", "prepare", "protected"]
                 elif fixture == "empty-table-walk":
                     command += ["-preScript", "C6000EmptyTableWalkTest.java", "prepare"]
                 elif fixture == "shared-landing-fallthrough":
