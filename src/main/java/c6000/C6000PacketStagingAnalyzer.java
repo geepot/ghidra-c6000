@@ -53,10 +53,10 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 	/** On an LDW: drop the two low address bits (LdwLow). The bit is c_branch_terminal, which a load has no other use for. */
 	private static final String LDW_ALIGN = "c_branch_terminal";
 	private static final String[] FIELDS = { "c_staged", "c_defer", "c_defer_pair", "c_defer_reg", "c_cm1", "c_cm1_reg", "c_cm2", "c_cm2_reg",
-		"c_defer_ran", "c_defer_creg", "c_defer_z", "c_cm1_ran", "c_cm2_ran", LDW_ALIGN };
+		"c_defer_ran", "c_defer_creg", "c_defer_z", "c_cm1_ran", "c_cm2_ran", "c_defer_slot", "c_cm1_slot", "c_cm2_slot", LDW_ALIGN };
 	/** Every field that changes native lifting only: staging, latched branches with their landings, implied guards (C6000ImpliedGuardAnalyzer), predicate regions (C6000RegionAnalyzer) and software loops (C6000SoftwareLoops). */
 	static final String[] LIFTING = { "c_staged", "c_defer", "c_defer_pair", "c_defer_reg", "c_cm1", "c_cm1_reg", "c_cm2", "c_cm2_reg",
-		"c_defer_ran", "c_defer_creg", "c_defer_z", "c_cm1_ran", "c_cm2_ran",
+		"c_defer_ran", "c_defer_creg", "c_defer_z", "c_cm1_ran", "c_cm2_ran", "c_defer_slot", "c_cm1_slot", "c_cm2_slot",
 		"c_inert_wrap", "c_inert", "c_latch_t", "c_land1", "c_land1_ind", "c_land1_t", "c_land1_sure", "c_land1_disp",
 		"c_land2", "c_land2_ind", "c_land2_t", "c_land2_sure", "c_land2_disp", "c_guard", "c_guard_reg", "c_guard_nz",
 		"c_hoist", "c_hoist_n", "c_hoisted",
@@ -304,7 +304,7 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 	 * The staging indexes a write covers: one whole A or B register (0-31, 32-63), or both halves
 	 * of a register pair, even half first; null for anything else.
 	 */
-	private static int[] index(Program program, Varnode v) {
+	static int[] index(Program program, Varnode v) {
 		if (v.getSize() == 8) {
 			Register pair = program.getRegister(v.getAddress(), 8);
 			if (pair == null) return null;
@@ -333,9 +333,14 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 		return flow.isJump() || flow.isCall() || flow.isTerminal() || ins.getPrototype().hasDelaySlots();
 	}
 
-	/** One staged write: the member that writes, its register, and the member after which the result is committed.
-	 *  {@code carriers}: writers on other ways to the committer, held for the same commit (C6000ResultsInFlight.carried). */
-	private record Stage(Instruction writer, int[] registers, Instruction committer, List<Instruction> carriers) {}
+	/** One staged write: the member that writes, its register, the member after which the result is committed, and where it waits (c_defer_slot).
+	 *  {@code carriers}: writers on other ways to the committer, held for the same commit (C6000ResultsInFlight.carried).
+	 *  {@code high}: where a pair's odd register is committed. */
+	private record Stage(Instruction writer, int[] registers, Instruction committer, int slot, List<Instruction> carriers, Instruction high) {
+		Stage(Instruction writer, int[] registers, Instruction committer, int slot, List<Instruction> carriers) {
+			this(writer, registers, committer, slot, carriers, committer);
+		}
+	}
 
 	/** Where the write {@code writer} holds for {@code register} is committed: the first instruction after it that carries the commit; null if none. */
 	static Address committed(Program program, Instruction writer, Varnode register) {
@@ -344,7 +349,7 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 		Instruction at = writer;
 		for (int n = 0; n < 4 * C6000CallAnalyzer.MAX_WINDOW && at != null; n++, at = at.getNext())
 			for (String slot : new String[] { "c_cm1", "c_cm2" })
-				if (field(at, slot) == 1 && field(at, slot + "_reg") == index[0]) return at.getAddress();
+				if (field(at, slot) == 1 && field(at, slot + "_reg") == index[0] && field(at, slot + "_slot") == field(writer, "c_defer_slot")) return at.getAddress();
 		return null;
 	}
 
@@ -380,9 +385,16 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 				}
 				List<Instruction> carriers = mine.stream().flatMap(r -> r.carriers().stream()).distinct().toList();
 				if (before != null) commits.merge(before.committer().getAddress(), -registers.length, Integer::sum);
-				byWriter.put(writer.getAddress(), new Stage(writer, registers, last, carriers));
+				byWriter.put(writer.getAddress(), new Stage(writer, registers, last, 0, carriers));
 			}
 		}
+		// Several results in flight into one register: each held to its own landing, instead of what is held above.
+		Map<Address, Map<Address, Integer>> carried = new HashMap<>();
+		for (Stage stage : byWriter.values())
+			carried.computeIfAbsent(stage.committer().getAddress(), k -> new HashMap<>()).put(stage.writer().getAddress(), stage.registers().length);
+		for (var one : C6000LateQueue.plan(program, function, carried, monitor))
+			byWriter.put(one.writer().getAddress(), new Stage(one.writer(), one.registers(), one.committers()[0], one.slot(), List.of(),
+				one.committers()[one.committers().length - 1]));
 		List<Stage> stages = new ArrayList<>(byWriter.values());
 		// A writer held for another way's commit must have none of its own, and that commit no condition.
 		stages.removeIf(s -> !s.carriers().isEmpty() && (runs(program, s) != null ||
@@ -699,20 +711,23 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 			writer.put("c_defer", 1);
 			writer.put("c_defer_reg", stage.registers()[0]);
 			if (stage.registers().length == 2) writer.put("c_defer_pair", 1);
+			if (stage.slot() != 0) writer.put("c_defer_slot", stage.slot());
 			int[] runs = runs(program, stage);
 			if (runs != null) {
 				writer.put("c_defer_ran", 1);
 				writer.put("c_defer_creg", runs[0]);
 				writer.put("c_defer_z", runs[1]);
 			}
-			var committer = wanted.computeIfAbsent(stage.committer().getAddress(), k -> new HashMap<>());
-			// A branch commits after its own reads, inside its delay table; anything else in the wrapper.
-			if (!transfer(stage.committer())) committer.put("c_staged", 1);
 			for (int register : stage.registers()) {
+				Instruction where = register == stage.registers()[0] ? stage.committer() : stage.high();
+				var committer = wanted.computeIfAbsent(where.getAddress(), k -> new HashMap<>());
+				// A branch commits after its own reads, inside its delay table; anything else in the wrapper.
+				if (!transfer(where)) committer.put("c_staged", 1);
 				String slot = committer.containsKey("c_cm1") ? "c_cm2" : "c_cm1";
 				committer.put(slot, 1);
 				committer.put(slot + "_reg", register);
 				if (runs != null) committer.put(slot + "_ran", 1);
+				if (stage.slot() != 0) committer.put(slot + "_slot", stage.slot());
 			}
 		}
 		return wanted;
@@ -734,6 +749,8 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 		if (predicate == null) return null;
 		Integer creg = CREG.get(predicate.replace("!", ""));
 		if (creg == null) return null;
+		// Another result of the run may be committed in between.
+		if (stage.slot() != 0) return new int[] { creg, predicate.startsWith("!") ? 1 : 0 };
 		int index = stage.registers()[0];
 		Register held = program.getRegister((index >= 32 ? "B" : "A") + (index & 31));
 		Address end = stage.committer().getAddress();
@@ -772,14 +789,14 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 	/** The writer's p-code holds its result, and the committer's p-code moves it into the register. */
 	private static boolean holds(Program program, Stage stage) {
 		Instruction writer = program.getListing().getInstructionAt(stage.writer().getAddress());
-		Instruction committer = program.getListing().getInstructionAt(stage.committer().getAddress());
-		if (writer == null || committer == null) return false;
+		if (writer == null) return false;
 		for (Instruction carrier : stage.carriers())
-			if (!holds(program, new Stage(carrier, stage.registers(), stage.committer(), List.of()))) return false;
+			if (!holds(program, new Stage(carrier, stage.registers(), stage.committer(), stage.slot(), List.of()))) return false;
 		for (int register : stage.registers()) {
 			String name = (register >= 32 ? "B" : "A") + (register & 31);
-			Register real = program.getRegister(name), held = program.getRegister("C6000_NEW_" + name);
-			if (real == null || held == null) return false;
+			Register real = program.getRegister(name), held = program.getRegister(stage.slot() == 0 ? "C6000_NEW_" + name : ((register & 1) == 0 ? "C6000_HOLD" : "C6000_HOLDO") + stage.slot());
+			Instruction committer = program.getListing().getInstructionAt((register == stage.registers()[0] ? stage.committer() : stage.high()).getAddress());
+			if (real == null || held == null || committer == null) return false;
 			boolean holds = false, commits = false;
 			for (PcodeOp op : writer.getPcode()) holds |= writes(op, held);
 			for (PcodeOp op : committer.getPcode())

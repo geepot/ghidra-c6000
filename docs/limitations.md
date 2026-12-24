@@ -116,17 +116,16 @@ same-packet read it cannot stage, such as one of a control register, keeps its
 `C6000 Same-Packet Hazards` warning.
 
 A result that lands cycles after its instruction issues is written at once by native
-lifting. For a load (four delay slots) and a 16-bit multiply (one), where a later instruction
+lifting. For a load (four delay slots) and a multiply (one or three), where a later instruction
 issues before the result lands and reads its register, or writes it and must be overwritten
 by it, the write is held the same way until the last such instruction has run (issue #152).
 That is done where control cannot come in or leave between the two, or where every jump that comes in
-brings a result of its own for the register that lands in the same cycle; elsewhere,
-or where a second late write to the register issues meanwhile, the reader keeps a
-`C6000 Same-Packet Hazards` warning that says so. A software-pipelined loop that uses a value
-loaded in an earlier iteration is such a case; only an exact schedule models it. Nothing is
-held or warned for floating-point instructions and other multiplies: they read their operands
-and write their result words in several pipeline stages, which the issue cycle alone does not
-decide.
+brings a result of its own for the register that lands in the same cycle; elsewhere the reader keeps a
+`C6000 Same-Packet Hazards` warning that says why. Several results in flight into one register or pair, and any
+result a floating-point instruction writes or reads, are held word by word to where they land (`C6000LateQueue`),
+where control neither comes in nor leaves. A predicated register pair, and more than seven results at once in the
+even or in the odd registers, are not held and keep the warning. So does most often a software-pipelined loop that uses a value
+loaded in an earlier iteration.
 
 A software-pipelined loop is lifted as a loop whose body runs once per iteration in the order it is
 listed. That is what the hardware computes unless an iteration uses a value the one before it has not

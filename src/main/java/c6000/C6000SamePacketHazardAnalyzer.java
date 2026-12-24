@@ -105,7 +105,12 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 
 	/** A read of {@code register} that must see the value from before {@code writer}, an earlier member of packet {@code packet}.
 	 *  {@code carriers}: the writers that bring the same waiting result on the other ways in between the two (C6000ResultsInFlight). */
-	record OldRead(Instruction reader, Instruction writer, Varnode register, int packet, int late, boolean straight, String why, List<Instruction> carriers) {}
+	record OldRead(Instruction reader, Instruction writer, Varnode register, int packet, int late, boolean straight, String why, List<Instruction> carriers) {
+		/** Held back by another write to the register in between, not by control. */
+		boolean second() { return why == SECOND; }
+	}
+
+	private static final String SECOND = "another write to it issues before then, which the held one must not undo";
 
 	/**
 	 * The same for a result that lands cycles after its instruction issues, a load's or a
@@ -118,33 +123,47 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 	static List<OldRead> lateReads(Program program, Function function, TaskMonitor monitor) throws CancelledException {
 		List<OldRead> found = new ArrayList<>();
 		var walker = new C6000CallAnalyzer.Walker(program);
+		for (List<Instruction> path : stretches(program, function, monitor)) late(program, walker, path, found);
+		return found;
+	}
+
+	/** The function's instructions in unbroken address order, fetch packet headers left out. */
+	static List<List<Instruction>> stretches(Program program, Function function, TaskMonitor monitor) throws CancelledException {
+		List<List<Instruction>> found = new ArrayList<>();
 		List<Instruction> path = new ArrayList<>();
 		Instruction previous = null;
 		for (Instruction ins : program.getListing().getInstructions(function.getBody(), true)) {
 			monitor.checkCancelled();
 			boolean header = C6000CallAnalyzer.baseName(ins).equals("CPKT");
 			if (previous != null && !previous.getMaxAddress().next().equals(ins.getMinAddress())) {
-				late(program, walker, path, found);
+				found.add(path);
 				path = new ArrayList<>();
 			}
 			if (!header) path.add(ins);
 			previous = ins;
 		}
-		late(program, walker, path, found);
+		found.add(path);
 		return found;
 	}
 
+	/** Some flow other than the fall-through reaches {@code ins}. */
+	static boolean enteredByFlow(Program program, Instruction ins) {
+		for (var ref : program.getReferenceManager().getReferencesTo(ins.getMinAddress()))
+			if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough()) return true;
+		return false;
+	}
+
 	/**
-	 * A floating-point instruction reads its operands, and writes the words of a double result, in
-	 * several pipeline stages (docs/pipeline-schedules.md): which value it reads from a register
-	 * written late is not a matter of its issue cycle alone, so nothing is claimed for one here,
-	 * as a writer or as a reader. Only an exact schedule models those.
+	 * A floating-point instruction, or a multiply that reads its operands more than once (MPYI, MPYID). A double-precision one reads
+	 * its words, and writes those of its result, in different cycles (SPRUFE8B Table 3-8, 4.2.7-4.2.16), which the scan below, made of
+	 * whole results, does not tell apart; C6000LateQueue counts words and takes all of these, the single-precision ones too, though
+	 * those are plain four-cycle instructions (Table 4-13).
 	 */
 	static boolean floating(Instruction ins) {
 		String name = C6000CallAnalyzer.baseName(C6000PacketStagingAnalyzer.hardware(ins));
 		int dot = name.indexOf('.');
 		String op = dot < 0 ? name : name.substring(0, dot);
-		return op.endsWith("DP") || op.endsWith("SP") || op.contains("SP2") || op.contains("DP2") || op.startsWith("SPDP") || op.startsWith("DPSP") ||
+		return op.equals("MPYI") || op.equals("MPYID") || op.endsWith("DP") || op.endsWith("SP") || op.contains("SP2") || op.contains("DP2") || op.startsWith("SPDP") || op.startsWith("DPSP") ||
 			op.endsWith("SPU") || op.endsWith("DPU") || op.endsWith("INT") && (op.startsWith("SP") || op.startsWith("DP")) || op.endsWith("TRUNC");
 	}
 
@@ -156,6 +175,11 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 		Set<Varnode> flag = Set.of(new Varnode(predicate.getAddress(), predicate.getMinimumByteSize()));
 		for (int k = w + 1; k < j; k++) if (overlap(writes(path.get(k)), flag) != null) return false;
 		return true;
+	}
+
+	/** {@code path[w]} and {@code path[j]} never both run: opposite predicates on one register that nothing in between writes. */
+	static boolean never(Program program, List<Instruction> path, int w, int j) {
+		return exclusive(program, path.get(w), path.get(j)) && unwritten(program, path, w, j, path.get(w));
 	}
 
 	/** What {@code writer} writes when its result lands; not a load's address register. */
@@ -205,17 +229,15 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 				if (register == null) register = overlap(late, writes(reader));
 				if (register == null) continue;
 				// Why the write cannot be held back to its landing, if it cannot.
-				String why = second ? "another write to it issues before then, which the held one must not undo" : null;
+				String why = second ? SECOND : null;
 				List<Instruction> carriers = new ArrayList<>();
 				for (int k = w + 1; k <= j && why == null; k++)
-					for (var ref : program.getReferenceManager().getReferencesTo(path.get(k).getMinAddress()))
-						if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough()) {
-							// Every way in may bring a result of its own for the register, landing in the same cycle.
-							var carried = C6000ResultsInFlight.carried(program, walker, path, cycles, w, k, j, register, delay);
-							if (carried == null) why = "control can come in between the two, at " + path.get(k).getMinAddress();
-							else carriers.addAll(carried);
-							break;
-						}
+					if (enteredByFlow(program, path.get(k))) {
+						// Every way in may bring a result of its own for the register, landing in the same cycle.
+						var carried = C6000ResultsInFlight.carried(program, walker, path, cycles, w, k, j, register, delay);
+						if (carried == null) why = "control can come in between the two, at " + path.get(k).getMinAddress();
+						else carriers.addAll(carried);
+					}
 				// A transfer that lands after the writer issues and no later than the reader may take control away between them.
 				for (int t = 0; t <= j && why == null; t++)
 					if (transfer(path.get(t)) && cycles[t] + 6 > cycles[w] && cycles[t] + 6 <= cycles[j] &&
@@ -269,15 +291,20 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 		List<OldRead> reads = new ArrayList<>(oldReads(program, function, monitor));
 		reads.addAll(lateReads(program, function, monitor));
 		for (OldRead read : reads) {
+			// Of several results in flight each is held to its own landing (C6000LateQueue), so every read before that is served.
 			// A write is held up to its last reader that control cannot bypass; one past that is not covered.
 			Address commit = read.late() == 0 ? null : C6000PacketStagingAnalyzer.committed(program, read.writer(), read.register());
 			boolean held = read.late() == 0 ? C6000PacketStagingAnalyzer.staged(program, read.writer(), read.register()) :
-				read.straight() && commit != null && commit.compareTo(read.reader().getAddress()) >= 0 &&
+				C6000PacketStagingAnalyzer.field(read.writer(), "c_defer_slot") != 0 || read.straight() && commit != null &&
+					commit.compareTo(read.reader().getAddress()) >= 0 &&
 					read.carriers().stream().allMatch(c -> C6000PacketStagingAnalyzer.staged(program, c, read.register()));
 			if (held || !seen.add(read.reader().getAddress())) continue;
 			Register register = program.getRegister(read.register().getAddress(), read.register().getSize());
 			found.add(new Hazard(read.reader(), read.writer(), register != null ? register.getName() : read.register().toString(), read.late(), read.straight(), read.why()));
 		}
+		for (var read : C6000LateQueue.unheld(program, function, monitor))
+			if (seen.add(read.reader().getAddress()))
+				found.add(new Hazard(read.reader(), read.writer(), (read.register() >= 32 ? "B" : "A") + (read.register() & 31), read.late(), false, read.why()));
 		return found;
 	}
 
@@ -315,7 +342,7 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 		return flow.isJump() || flow.isCall() || flow.isTerminal() || ins.getPrototype().hasDelaySlots();
 	}
 
-	private static Set<Varnode> reads(Program program, Instruction ins) {
+	static Set<Varnode> reads(Program program, Instruction ins) {
 		return reads(program, ins, true);
 	}
 

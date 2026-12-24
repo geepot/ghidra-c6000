@@ -326,6 +326,16 @@ result on the other ways in at a label before it lands (`carried`: they are held
 branch in whose delay slots the write stands has always been overtaken by branches issued before it (`landsFirst`).
 Each answer is a proof; without one the reader keeps its warning.
 
+A register with several late results in flight (loads into it in successive cycles) needs more than one waiting value,
+and so does one word of a pair that lands before the other. `C6000LateQueue` takes the whole run of overlapping late
+writes, checks that control neither enters nor leaves before the last one lands, and gives each a slot of its own:
+`c_defer_slot`, `c_cm1_slot` and `c_cm2_slot` select `C6000_HOLD1`-`7` (an even register) or `C6000_HOLDO1`-`7` (an odd
+one) instead of the register's `C6000_NEW` (slot 0), so a pair takes one slot. Words count apart: each is committed behind
+the last access that comes before it lands and in front of the first one after, as late as that allows, or as early
+where the slots or the two commits an instruction can carry run out otherwise. In a software loop a result that lands
+behind the body is committed at its end if the next pass, an initiation interval later, and the code behind the loop
+cannot tell. A run it cannot hold whole is left as it was, with its warning.
+
 ### Implied guards
 
 A compiler sets a predicate register under another predicate and tests it later:

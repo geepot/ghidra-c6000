@@ -69,6 +69,12 @@
     <register name="c_defer_z" hidden="true"/>
     <register name="c_cm1_ran" hidden="true"/>
     <register name="c_cm2_ran" hidden="true"/>
+    <register name="c_defer_slot" hidden="true"/>
+    <register name="c_cm1_slot" hidden="true"/>
+    <register name="c_cm2_slot" hidden="true"/>
+    <register name="c_defer_odd" hidden="true"/>
+    <register name="c_cm1_odd" hidden="true"/>
+    <register name="c_cm2_odd" hidden="true"/>
     <register name="C6000_SPAGAIN" hidden="true"/>
     <register name="C6000_SPOFF" hidden="true"/>
     <register name="C6000_SPN" hidden="true"/>

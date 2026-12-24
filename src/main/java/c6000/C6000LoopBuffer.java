@@ -369,7 +369,7 @@ public final class C6000LoopBuffer {
 		return buffer;
 	}
 
-	private static int fetchDelay(int ii, int encoded) {
+	static int fetchDelay(int ii, int encoded) {
 		int cycleBits = ii == 1 ? 0 : ii == 2 ? 1 : ii <= 4 ? 2 : ii <= 8 ? 3 : 4;
 		int cycle = encoded & ((1 << cycleBits) - 1);
 		int stage = 0;

@@ -5628,9 +5628,13 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 	private static final Set<String> ONE_DELAY = Set.of("MPY", "MPYU", "MPYUS", "MPYSU", "MPYH", "MPYHU",
 		"MPYHUS", "MPYHSU", "MPYHL", "MPYHLU", "MPYHULS", "MPYHSLU", "MPYLH", "MPYLHU", "MPYLUHS", "MPYLSHU",
 		"SMPY", "SMPYH", "SMPYHL", "SMPYLH", "AVG2", "AVGU4", "BITC4", "BITR", "DEAL", "SHFL", "ROTL",
-		"XPND2", "XPND4", "SPDP", "ABSDP", "RCPDP", "RSQRDP", "CMPEQDP", "CMPGTDP", "CMPLTDP");
+		"XPND2", "XPND4", "SSHVL", "SSHVR", "SPDP", "ABSDP", "RCPDP", "RSQRDP", "CMPEQDP", "CMPGTDP", "CMPLTDP");
 	private static final Set<String> THREE_DELAY = Set.of("ADDSP", "SUBSP", "MPYSP", "INTSP", "INTSPU",
-		"SPINT", "SPTRUNC", "DPSP", "DPINT", "DPTRUNC");
+		"SPINT", "SPTRUNC", "DPSP", "DPINT", "DPTRUNC",
+		// The extended four-cycle .M instructions (SPRUFE8B 4.2.4, Table 4-9): read in E1, written in E4.
+		"MVD", "MPYHI", "MPYIH", "MPYIL", "MPYLI", "MPYHIR", "MPYIHR", "MPYILR", "MPYLIR", "MPY2", "MPY2IR", "MPY32", "MPY32SU", "MPY32U", "MPY32US",
+		"MPYSU4", "MPYU4", "MPYUS4", "SMPY2", "SMPY32", "DOTP2", "DOTPN2", "DOTPNRSU2", "DOTPNRUS2", "DOTPRSU2", "DOTPRUS2", "DOTPSU4", "DOTPU4", "DOTPUS4",
+		"DDOTP4", "DDOTPH2", "DDOTPH2R", "DDOTPL2", "DDOTPL2R", "CMPY", "CMPYR", "CMPYR1", "GMPY", "GMPY4", "XORMPY");
 	private static final Map<String, Integer> LONG_DELAY = Map.of("INTDP", 4, "INTDPU", 4, "MPYSP2DP", 4,
 		"ADDDP", 6, "SUBDP", 6, "MPYSPDP", 6, "MPYI", 8, "MPYID", 9, "MPYDP", 9);
 

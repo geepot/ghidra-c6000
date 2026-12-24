@@ -4,6 +4,20 @@
 
 ### Changed
 
+* Several loads in flight into one register each keep their value until they land (`SPRUFE8B` 3.4). `C6000 Packet
+  Staging` held one waiting result per register, so in `LDW *A4[0],A3`, `LDW *A4[1],A3`, `LDW *A4[2],A3` a later
+  load was shown over an earlier one that had not been read yet. Such a run is now held whole, each result until it
+  lands. Only where control neither comes in nor leaves meanwhile; elsewhere the `C6000 Same-Packet Hazard`
+  warning stays. New fixture `late-queue`.
+
+* `C6000 Packet Staging` holds late results that a floating-point instruction writes or reads, and those of register
+  pairs, to where they land. Nothing was held or warned for them: `MPYSP`, `MPYSP`, `MPYSP` into one register gave its
+  last value to every reader, and a loop over `LDDW`s used one pair for all. Each word counts apart: a double-precision
+  result writes its low word a cycle before its high one, and a double-precision reader reads them in different cycles
+  (`SPRUFE8B` Table 3-8, 4.2.7-4.2.16). Where a result cannot be shown to be held right, its reader has the warning now.
+  The four-cycle multiplies (`MVD`, `MPYLI`, `MPY32`, `DOTP2` and the others of `SPRUFE8B` Table 4-9) count too, and
+  `SSHVL` and `SSHVR` have one delay slot, not three. New fixture `late-words`.
+
 * `C6000 Packet Staging` holds a late result past a label where every way in brings one for the same register,
   landing in the same cycle: a loop that loads its next element in its branch's delay slots and still uses the
   one before it. It read the next one, and had the `C6000 Same-Packet Hazard` warning. A branch in whose delay slots
