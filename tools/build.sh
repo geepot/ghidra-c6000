@@ -2,10 +2,11 @@
 #
 # Build the C6000 Ghidra extension.
 #
-# This exists because `buildExtension` does NOT compile SLEIGH.  A zip built
-# without compiled SLEIGH installs cleanly and then fails at import time with
-# "Unsupported language".  This script compiles every .slaspec first, then
-# builds, then verifies that the zip really contains the .sla files.
+# Gradle's buildExtension compiles every .slaspec first (see build.gradle), so
+# the zip always holds the .sla files; without them it would install cleanly and
+# then fail at import time with "Unsupported language".  This script adds what
+# Gradle cannot: it picks a JDK that satisfies the Ghidra it builds against,
+# keeps the build's writes inside the workspace, and verifies the zip afterwards.
 #
 # Usage:
 #   tools/build.sh [--install [GHIDRA_DIR]]
@@ -92,16 +93,7 @@ note "environment"
 printf '  Ghidra    : %s\n  JDK       : %s\n  user.home : %s\n' \
   "$GHIDRA" "$JH" "$WORK/home"
 
-note "compiling SLEIGH"
-for spec in "$ROOT"/data/languages/*.slaspec; do
-  ( cd "$ROOT" && "$GHIDRA/support/sleigh" "$spec" )
-done
-for sla in "$ROOT"/data/languages/*.sla; do
-  [ -f "$sla" ] || die "SLEIGH produced no .sla - the extension would be unloadable"
-  printf '  %s\n' "$(basename "$sla")"
-done
-
-note "building extension"
+note "building extension (compiles SLEIGH first)"
 ( cd "$ROOT" && "$GHIDRA/support/gradle/gradlew" --no-watch-fs -q \
     -PGHIDRA_INSTALL_DIR="$GHIDRA" buildExtension )
 GVERSION="$(sed -n 's/^application.version=//p' "$GHIDRA/Ghidra/application.properties" | tr -d '\r')"
