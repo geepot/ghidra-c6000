@@ -4,6 +4,13 @@
 
 ### Changed
 
+* `C6000 Jump Tables` finds three more shapes of switch, where instructions that do not run on the way to
+  the dispatch also write the index or the guard's flag: one predicated on a copy of an exit branch's
+  flag made beside that branch or behind it, not only before it; and one on the flag of a branch not
+  taken, where the jump the path comes in by tests that register too. Their cases had become functions
+  of their own. A compare that may not have run no longer bounds a table, unless it runs on its own
+  flag being zero. New fixture `switch-path-flags`.
+
 * `C6000 Jump Tables` reads a latched dispatch that lands on its own row, and removes flows to
   addresses outside the program from a dispatch whose table it has. Ghidra's switch analysis may set
   such flows from an intermediate listing; they stayed, and the function lost its cases. New fixture

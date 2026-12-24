@@ -393,15 +393,14 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 		List<Integer> fallen = new ArrayList<>();
 		// The same holds before such a branch: the condition register is tested at the beginning of E1 for
 		// every instruction (SPRUFE8B 3.6), so one on the branch's predicate whose flag is unchanged up to the
-		// branch runs only where the branch goes. Not for a branch on the flag of the jump the path takes,
-		// which the walk below may find idle.
+		// branch runs only where the branch goes. That holds on the flag of the jump the path takes as well: the
+		// branch did not go, whatever says so.
 		List<Integer> later = new ArrayList<>();
 		for (int j = 0; j < path.size(); j++) {
 			Instruction t = C6000PacketStagingAnalyzer.hardware(path.get(j));
 			String p = C6000CallAnalyzer.predicate(t);
 			if (j == via || p == null || !C6000CallAnalyzer.Walker.transfer(t) ||
 				cycles[j] + 1 + C6000CallAnalyzer.DELAY_CYCLES > cycles[whole.size() - 1]) continue;
-			if (takenFlag != null && p.replace("!", "").equals(takenFlag.getName())) continue;
 			later.add(j);
 		}
 		for (int at = 0; at < path.size(); at++) {
@@ -534,7 +533,10 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 				int limitAt = name.equals("CMPLTU") ? 0 : 1;
 				Long limit = operandValue(insn, limitAt, atPacket);
 				Register compared = insn.getRegister(1 - limitAt);
-				if (limit != null && compared != null && dst != null)
+				// A compare that may not run bounds nothing, except on its own flag being zero: where that one does
+				// not run, the flag stays nonzero and keeps the dispatch away as well (SPRUFE8B 3.6).
+				if (limit != null && compared != null && dst != null && (("!" + dst.getName()).equals(mine) ||
+					runs(program, walker, path, fallen, idle, insn, at)))
 					guards.add(new Guard(at, dst, linearOf(linear, compared, at), limit));
 			}
 			else if ((name.equals("CMPGT") || name.equals("CMPLT")) && n == 3 && dst != null &&
@@ -706,12 +708,14 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 	/**
 	 * True when {@code reg} holds what {@code flag} held as the branch at path index {@code k} tested it,
 	 * up to the read at {@code at}: an unpredicated move (MV, or OR 0 as it is encoded, SPRUFE8B 3.12 MV)
-	 * from {@code flag} into {@code reg} before the branch, {@code flag} unchanged from the move to the
-	 * branch and {@code reg} from the move to {@code at}.
+	 * from {@code flag} into {@code reg}, before the branch, beside it or behind it, {@code flag} unchanged
+	 * between the two and {@code reg} from the move to {@code at}, which is in a later execute packet: one in
+	 * the move's own reads {@code reg} as it was before (3.4).
 	 */
 	private static boolean copied(C6000CallAnalyzer.Walker walker, List<Instruction> path, Register flag,
 			Register reg, int k, int at, java.util.Set<Integer> idle) {
-		for (int c = 0; c < k; c++) {
+		int[] cycles = walker.issueCycles(path);
+		for (int c = 0; c < at && cycles[c] < cycles[at]; c++) {
 			Instruction insn = C6000PacketStagingAnalyzer.hardware(path.get(c));
 			if (C6000CallAnalyzer.predicate(insn) != null) continue;
 			String op = C6000CallAnalyzer.baseName(insn);
@@ -721,7 +725,7 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 				name.equals("OR") && n == 3 && insn.getScalar(0) != null && insn.getScalar(0).getValue() == 0 ?
 					insn.getRegister(1) : null;
 			if (!flag.equals(src) || !reg.equals(insn.getRegister(n - 1))) continue;
-			if (walker.unchanged(path, c, k, flag, idle) && walker.unchanged(path, c, at, reg, idle)) return true;
+			if (walker.unchanged(path, Math.min(c, k), Math.max(c, k), flag, idle) && walker.unchanged(path, c, at, reg, idle)) return true;
 		}
 		return false;
 	}
