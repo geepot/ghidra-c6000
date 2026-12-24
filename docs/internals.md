@@ -251,7 +251,10 @@ before the stretch left in the registers. That is one way in. `waysIn` runs the 
 every jump into the stretch, to its start or to a label in it, with what runs before that jump and in
 its delay slots, and with nothing known where a function starts or a call returns. A landing is made
 sure only where it is on every way; a plan that does not hold on one of them is made again with the
-runs of all.
+runs of all, and refused where that does not hold either. A native nest counts as right on the same
+terms. Where a branch issued before such a jump may go with it, and so land first (`overtaken`), the
+jump lands in the code that branch went to: that is one more way in, with nothing known. A call in
+front of the jump is none of those, since nothing of the caller's is in flight in a callee.
 
 A nest left native (its plan refused or dropped, or a user's override standing) still runs its
 window: after the liftings of a pass, each native branch with a nested transfer whose window is

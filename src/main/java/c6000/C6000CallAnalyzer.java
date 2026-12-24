@@ -2069,12 +2069,13 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		 */
 		private String compared(Instruction first, Instruction outer, Lifting lifting, Instruction start, Address stop) {
 			String why = compare(first, outer, null, lifting);
-			if (why == null || !onlyJumpedInto(first)) return why;
+			// Right on the code before it, and yet wrong on a way in by a jump: then it is not right.
+			if (why == null ? !jumpedInto(first) : !onlyJumpedInto(first)) return why;
 			boolean was = supposed;
 			supposed = false;
 			boolean holds = waysIn(first, outer, lifting, start, stop);
 			supposed = was;
-			return holds ? null : why;
+			return holds ? null : why != null ? why : wayFailed;
 		}
 
 		/** A label only jumps come to: the code before it goes elsewhere, so a run that falls into it is no run (jumpedInto). */
@@ -2473,6 +2474,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			}
 		}
 
+		/** Why the last waysIn that did not hold failed. */
+		private String wayFailed;
 		/** For {@link #compare}: what runs before the stretch on the way in it is asked about, and its jump's index there or -1. */
 		private List<Instruction> way;
 		private int wayJump = -1;
@@ -2515,6 +2518,12 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				}
 				else jumps.add(-1);
 				paths.add(path);
+				// Where another branch may land before the jump does, the jump lands in the code that one went to, and what runs
+				// there is not followed: a way in with nothing known, whatever the listing has made of the two so far.
+				if (slots != null && overtaken(path, path.indexOf(jump))) {
+					paths.add(List.of());
+					jumps.add(-1);
+				}
 			}
 			boolean followed = true;
 			try {
@@ -2525,7 +2534,10 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					wayFlights = true;
 					if (compare(first, outer, null, lifting) == null) continue;
 					wayFlights = false;
-					followed &= compare(first, outer, null, lifting) == null;
+					String why = compare(first, outer, null, lifting);
+					if (why == null) continue;
+					followed = false;
+					wayFailed = "come in at from " + (wayJump < 0 ? "a jump that cannot be followed" : way.get(wayJump).getMinAddress()) + ", " + why;
 				}
 			}
 			finally {
@@ -2536,6 +2548,28 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				arrived = new HashMap<>();
 			}
 			return followed;
+		}
+
+		/**
+		 * A branch of {@code path} issued before the jump at {@code at} may go together with it and land first: the jump then lands in the
+		 * code that branch went to, behind instructions that are not on {@code path} (SPRUFE8B 4.2.6). Not where the jump going
+		 * shows that the branch did not.
+		 */
+		private boolean overtaken(List<Instruction> path, int at) {
+			int[] cycles = issueCycles(path);
+			List<PredicateFact> facts = new ArrayList<>();
+			addFact(facts, at, path.get(at), true);
+			for (int i = 0; i < at; i++) {
+				if (!transfer(path.get(i)) || cycles[i] >= cycles[at] || cycles[i] + 1 + DELAY_CYCLES <= cycles[at]) continue;
+				// A call that goes is complete before the jump could issue: nothing of the caller's is in flight in a callee (SPRAB89B 3.1.4).
+				Instruction listed = listing.getInstructionAt(path.get(i).getMinAddress());
+				if (listed != null && (C6000PacketStagingAnalyzer.flow(listed).isCall() || latchedCall(listed)) ||
+					Boolean.FALSE.equals(localTarget(path.get(i)))) continue;
+				Boolean goes = executes(path, i, facts);
+				if (goes == null) goes = decided(path, i, facts, 0);
+				if (!Boolean.FALSE.equals(goes)) return true;
+			}
+			return false;
 		}
 
 		private String compare(Instruction first, Instruction outer, Proposal proposal, Lifting lifting) {

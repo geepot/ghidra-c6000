@@ -4,6 +4,12 @@
 
 ### Changed
 
+* `C6000 Nested Branch Lifting` and `C6000 Nested Delay Windows` take a nest for right only where it is right on every way
+  into it. A nest that ran as the hardware does behind the code in front of it was taken for right, also where a jump comes
+  in with another value of a predicate; it was neither lifted for that nor warned. And a jump that another branch may
+  overtake lands in that branch's code: what its own delay slots leave is not all that can arrive with it. Such a way in
+  now counts as one of which nothing is known. New fixture `latch-overtaken-jump`.
+
 * `C6000 Nested Branch Lifting` looks at every way into a stretch, not only at the code physically before it. Where
   that code leaves a predicate zero, a branch on it was taken to go always, though a jump from elsewhere may bring the
   other value. A landing is now sure only where it is on every way in, and a plan that does not hold on one of them is
