@@ -3901,14 +3901,17 @@ LIFTED = {
     # b ? (a ? a + 0x1f0 : 0x5d8) : (a ? a + 0x187 : 0x56f): the landing in twin's delay slot is carried
     "owntail": ["param_1 + 7;", "+ 0x568;"],
     # a ? 2b + 16 : b + 103: the call returns where B3 points, not to its listed fall-through
-    "callarm": ["param_2 + 3;", "return param_2 + 100;"],
-    "callarml0": ["param_2 + 3;", "return param_2 + 100;"],
+    "callarm": ["= param_2 + 3;", "callarm_h(param_2)", "+ 0x10;", "return iVar1 + 100;"],
+    "callarml0": ["= param_2 + 3;", "callarml0_h(param_2)", "+ 0x10;", "return iVar1 + 100;"],
 }
 # What the C of a case that latches nothing must hold, and must not.
 PLAIN = {"nestown": ["+ 0x20", "+ 0x17"], "hdrsure": ["+ 0x25", "+ 0x1c"], "swmv": ["switch(", "+ 0x30", "+ 0x10", "+ 0x20"], "swidle": ["switch(", "+ 0x30", "+ 0x10", "+ 0x20"], "swfall": ["switch(", "+ 0x30", "+ 0x10", "+ 0x20"], "swcase": ["switch("], "ldtop": ["return"], "lnkpath": ["if (param_2 == 0)", "lnkpath_h(", "*param_3 = ", "do {"], "jtn": ["switch("], "alb": ["= param_1;", "= param_3;"], "ldlat": ["param_3 + 1"], "ld54m": ["== 5"], "lnkpathc": ["lnkpathc_h(", "*param_3 = "], "kpre0": ["kpre0_h(", "+ 0x10"], "kwp0": ["kwp0_h(", "+ 0x10"], "cpyret": ["return param_1 + 1;"], "cpycall": ["return iVar1 + 7;"], "cpyfar": ["return iVar1 + 7;"], "cpyti": ["return param_2 + 1;"],
-         "swtwo": ["switch(", "0x28"], "farlink": ["farlink_h(param_1 + 0x2d)", "+ 1;"], "twocall": ["(0,*param_1)", "(0,param_1[1])"],
-         **{name: ["(*param_3)(param_2)", "+ 9"] for name in ("mjoin", "mjoinp", "mjoinu")},
-         "mjoind": ["mjoind_h(param_2)", "+ 9"], "mjoinm": ["(*param_3)(param_2 + 1)", "+ 9"]}
+         "swtwo": ["switch(", "0x28"], "farlink": ["farlink_h(param_1 + 0x2d)", "+ 1;"], "twocall": ["(0,", "*param_1)", "param_1[1])"],
+         # a ? p(b + 7) + 9 : p(b << 3) + 9; C6000 Prototypes sets the signature, and the decompiler does not
+         # merge a parameter of a set signature with later writes to its register: the arms' value is iVar1
+         **{name: ["param_2 << 3", "param_2 + 7", "(*param_3)(iVar1)", "+ 9"] for name in ("mjoin", "mjoinp", "mjoinu")},
+         "mjoind": ["param_2 << 3", "param_2 + 7", "mjoind_h(iVar1)", "+ 9"],
+         "mjoinm": ["param_2 << 3", "param_2 + 7", "(*param_3)(iVar1 + 1)", "+ 9"]}
 ABSENT = {"twostub": ["0x32"], "comp": ["unaff_retaddr"], "zra": ["+ 0x60"], "ztail": ["+ 0x65"], "relloop": ["relloop_h(param_1 + param_3)"], "eptail": ["0x55", "param_5"], "eptailr": ["0x55", "void eptailr("], "hdrent": ["0x77"], "hdrstale": ["0x77"], "surert": ["0x3"], "rettwo": ["* 2", "<< 1"], "lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] for name in ("lguard", "lguard0", "lafter")}, "lnewfn": ["lnewfn_h("], "cpyretp": ["return param_1 + 1;"], "a3arg": ["a3arg_h(7"], "mjoinf": ["+ 9"], "mjoinx": ["+ 9"], "mjoinj": ["+ 9"],
           **{name: ["return iVar1 + 7;"] for name in ("cpyclob", "cpyclobs", "cpybdec", "cpydeep", "cpyunk", "cpytwo")}}
 # Labels declared as functions too, as a symbol table or a seed list would, and what the C of the

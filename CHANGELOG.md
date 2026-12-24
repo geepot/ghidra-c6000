@@ -4,6 +4,16 @@
 
 ### Changed
 
+* New analyzer `C6000 Prototypes`, on by default, behind every other one. It sets the prototype of each
+  function whose signature nobody has set, from evidence on both sides of its calls: which argument
+  registers the function's own code uses and its callers set, and whether callers read `A4` or `A5` after
+  the call (`SPRAB89B` 3.3, 3.4). A 64-bit argument or result then shows as one, not as `in_A5` or
+  `extraout_A5` beside half of it, and a call shows its arguments. Reads and writes are taken per execute
+  packet, whose instructions all read before any result lands, and the delay slots of jumps, returns and
+  calls count. A function that jumps on through a register gets no signature, and one that has a
+  signature keeps it. New fixtures `prototypes`, `wrapper-return`. See `docs/internals.md` and
+  `docs/limitations.md`.
+
 * A call through a stub in the caller's own code, which goes on to another function through a register, is a call
   where the link is written for it: the function comes back by the calling convention, also where its own end is not
   followed. It could be latched as a jump, and the code behind it was lost. New fixture `stub-call-link`.

@@ -145,6 +145,13 @@ not yet anything else. A table copied to its address at run time, over memory th
 code or nothing in the image, is not followed, nor is an address that reaches `ISTP` any
 other way (through a call, or a word the code writes first).
 
+`C6000 Prototypes` gives sizes and registers, not types: `undefined4` and `undefined8`. It runs once,
+behind the other analyzers, and leaves any signature that is not Ghidra's default alone, its own
+included; a function found later has none until the analyzer is run again. It takes no struct returned
+through A3 and no argument on the stack beyond what the decompiler finds, and a function without callers
+is judged by its own code alone. With a set signature the decompiler gives a later write to a
+parameter's register a variable of its own.
+
 `C6000 Unreferenced Functions` is a guess, and off by default. Enabled, it first decodes what
 follows a return (`BNOP B3,5`, or the last delay slot of `B B3`), where that passes for a
 subroutine and nothing refers to it: whether unreferenced code is decoded at all is otherwise
