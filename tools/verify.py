@@ -116,6 +116,7 @@ CORE = [
     case("copied-flag-switch", "CopiedFlagSwitch", "C6000_COPIED_FLAG_SWITCH_OK", None, analysis=True),
     case("signed-range-switch", "SignedRangeSwitch", "C6000_SIGNED_RANGE_SWITCH_OK", None, analysis=True),
     case("signed-range-switch-protected", "SignedRangeSwitch", "C6000_SIGNED_RANGE_SWITCH_OK", None, ["protected"], analysis=True),
+    case("latched-switch-flows", "LatchedSwitchFlows", "C6000_LATCHED_SWITCH_FLOWS_OK", None, analysis=True),
     case("empty-table-walk", "EmptyTableWalk", "C6000_EMPTY_TABLE_WALK_OK", None, analysis=True),
     case("shared-landing-fallthrough", "SharedLandingFallthrough", "C6000_SHARED_LANDING_FALLTHROUGH_OK", None, analysis=True),
     case("unreached-call-landing", "UnreachedCallLanding", "C6000_UNREACHED_CALL_LANDING_OK", None, analysis=True),
@@ -535,6 +536,8 @@ def main():
                     command += ["-preScript", "C6000SignedRangeSwitchTest.java", "prepare"]
                 elif fixture == "signed-range-switch-protected":
                     command += ["-preScript", "C6000SignedRangeSwitchTest.java", "prepare", "protected"]
+                elif fixture == "latched-switch-flows":
+                    command += ["-preScript", "C6000LatchedSwitchFlowsTest.java", "prepare"]
                 elif fixture == "empty-table-walk":
                     command += ["-preScript", "C6000EmptyTableWalkTest.java", "prepare"]
                 elif fixture == "shared-landing-fallthrough":
