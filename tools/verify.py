@@ -137,6 +137,9 @@ CORE = [
     case("link-copy-return", "LinkCopyReturn", "C6000_LINK_COPY_RETURN_OK", None, analysis=True),
     case("stub-call-link", "StubCallLink", "C6000_STUB_CALL_LINK_OK", None, analysis=True),
     case("latch-sure-reach", "LatchSureReach", "C6000_LATCH_SURE_REACH_OK", None, analysis=True),
+    case("call-return-push", "CallReturn", "C6000_CALL_RETURN_OK", None, analysis=True),
+    case("call-return-relift", "CallReturn", "C6000_CALL_RETURN_OK", None, ["relift"], analysis=True),
+    case("call-return-relift-shared", "CallReturn", "C6000_CALL_RETURN_OK", None, ["shared"], analysis=True),
     case("slot-without-branch", "SlotWithoutBranch", "C6000_SLOT_WITHOUT_BRANCH_OK", None, analysis=True),
     case("prototypes", "Prototypes", "C6000_PROTOTYPES_OK", None, analysis=True),
     case("wrapper-return", "WrapperReturn", "C6000_WRAPPER_RETURN_OK", None, analysis=True),
@@ -595,6 +598,12 @@ def main():
                     command += ["-preScript", "C6000StubCallLinkTest.java", "prepare"]
                 elif fixture == "latch-sure-reach":
                     command += ["-preScript", "C6000LatchSureReachTest.java", "prepare"]
+                elif fixture == "call-return-push":
+                    command += ["-preScript", "C6000CallReturnTest.java", "prepare"]
+                elif fixture == "call-return-relift":
+                    command += ["-preScript", "C6000CallReturnTest.java", "prepare-relift"]
+                elif fixture == "call-return-relift-shared":
+                    command += ["-preScript", "C6000CallReturnTest.java", "prepare-shared"]
                 elif fixture == "slot-without-branch":
                     command += ["-preScript", "C6000SlotWithoutBranchTest.java", "prepare"]
                 elif fixture == "prototypes":
