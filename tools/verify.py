@@ -111,6 +111,7 @@ CORE = [
     case("native-nested-window", "NativeNestedWindow", "C6000_NATIVE_NESTED_WINDOW_OK", None, analysis=True),
     case("register-call-flow", "RegisterCallFlow", "C6000_REGISTER_CALL_FLOW_OK", None, analysis=True),
     case("return-in-last-nop", "ReturnInLastNop", "C6000_RETURN_IN_LAST_NOP_OK", None, analysis=True),
+    case("switch-order", "SwitchOrder", "C6000_SWITCH_ORDER_OK", None, analysis=True),
     case("guarded-switch", "GuardedSwitch", "C6000_GUARDED_SWITCH_OK", None, analysis=True),
     case("early-guard-switch", "EarlyGuardSwitch", "C6000_EARLY_GUARD_SWITCH_OK", None, analysis=True),
     case("latched-switch", "LatchedSwitch", "C6000_LATCHED_SWITCH_OK", None, analysis=True),
@@ -543,6 +544,8 @@ def main():
                     command += ["-preScript", "C6000RegisterCallFlowTest.java", "prepare"]
                 elif fixture == "return-in-last-nop":
                     command += ["-preScript", "C6000ReturnInLastNopTest.java", "prepare"]
+                elif fixture == "switch-order":
+                    command += ["-preScript", "C6000SwitchOrderTest.java", "prepare"]
                 elif fixture == "guarded-switch":
                     command += ["-preScript", "C6000GuardedSwitchTest.java", "prepare"]
                 elif fixture == "early-guard-switch":
