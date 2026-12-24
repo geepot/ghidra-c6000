@@ -4,6 +4,13 @@
 
 ### Changed
 
+* The compiler specification lists the control registers whose state outlives a function as global: `CSR`,
+  `IER`, `IFR`, `ISTP`, `IRP`, `NRP`, `TSR`, `ITSR`, `NTSR`, `ECR`, `EFR`, `IERR`, `TSCL` and `TSCH`
+  (`SPRUFE8B` 2.8, 2.9). A write nothing read before the return, as `DINT`, `RINT` or `MVC` to `CSR`,
+  `IER` or `ICR` makes, was dead to the decompiler, so functions that enable or disable interrupts came
+  out empty. `AMR`, `FADCR` and `FMCR` stay as they were: the EABI fixes them at call boundaries.
+  New fixture `control-writes`.
+
 * `C6000 Data Page` runs on new instructions and decides again whenever they write B14, taking
   back a value it gave before. It ran once, on the bytes, before code reached later (start-up
   code found through a pointer in data) was disassembled, and then saw no load of B14 at all:
