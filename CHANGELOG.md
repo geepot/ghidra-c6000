@@ -4,6 +4,13 @@
 
 ### Changed
 
+* `C6000 Device Memory Map` gives Ghidra's operand reference analysis the references to words whose value
+  lies in a block it has just made once more. That analysis types such a word as a pointer only where the
+  address is memory when it looks, and it looks once: an initialized variable that holds a peripheral's
+  base, referred to by an auto-init record made before the map, stayed an untyped word. Only words outside
+  executable memory, referred to from data, are given again: an undecoded word in code may be a routine a
+  callback's address names. New fixture `device-map-variable`.
+
 * `C6000 Device Memory Map`, in Auto, applies a device's map on the family's own evidence (the
   SYSCFG unlock, or addresses in three peripheral blocks with a system block among them) whether
   or not the code also builds the addresses of two megamodule parts. A C6747 firmware that

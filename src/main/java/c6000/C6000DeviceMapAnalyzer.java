@@ -213,6 +213,7 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 	private boolean propagate(Program program, boolean changed) {
 		if (!changed) return false;
 		AutoAnalysisManager manager = AutoAnalysisManager.getAnalysisManager(program);
+		pointersInto(program, manager);
 		Analyzer analyzer = manager.getAnalyzer(PROPAGATION);
 		if (analyzer == null || !program.getOptions(Program.ANALYSIS_PROPERTIES).getBoolean(PROPAGATION, false)) return true;
 		AddressSetView code = program.getMemory().getExecuteSet();
@@ -225,6 +226,49 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 		manager.scheduleOneTimeAnalysis(analyzer, code);
 		manager.scheduleOneTimeAnalysis(self, code);
 		return true;
+	}
+
+	/**
+	 * Ghidra's operand reference analysis ("Reference") makes a word of data a pointer where something
+	 * refers to it and its value is an address in memory, but it looks at each reference once, as it is
+	 * made. A word whose value lies in a block made here, after that look (an initialized variable that
+	 * holds a peripheral's base address, which C6000 Auto-Init Tables' record refers to), was left untyped
+	 * or not as the order of analysis fell. So the references to such words are given to it once more:
+	 * words in memory that is not executable (in executable memory an undecoded word may be a routine
+	 * a callback's address names, which C6000 Code Pointers makes later), referred to from data (a
+	 * record; code that reads the word is left as it was), and not yet typed.
+	 */
+	private static void pointersInto(Program program, AutoAnalysisManager manager) {
+		Analyzer references = manager.getAnalyzer("Reference");
+		if (references == null) return;
+		Memory memory = program.getMemory();
+		AddressSet blocks = new AddressSet();
+		for (MemoryBlock b : memory.getBlocks()) if (!b.isInitialized()) blocks.add(b.getStart(), b.getEnd());
+		var listing = program.getListing();
+		var refs = program.getReferenceManager();
+		AddressSet sources = new AddressSet();
+		AddressSet variables = new AddressSet(memory.getLoadedAndInitializedAddressSet());
+		for (MemoryBlock b : memory.getBlocks()) if (b.isExecute()) variables.delete(b.getStart(), b.getEnd());
+		for (AddressRange range : variables) {
+			long first = (range.getMinAddress().getOffset() + 3) & ~3L;
+			for (long at = first; at + 3 <= range.getMaxAddress().getOffset(); at += 4) {
+				Address word = range.getMinAddress().getNewAddress(at);
+				if (!refs.hasReferencesTo(word)) continue;
+				Address value;
+				try {
+					value = word.getNewAddress(memory.getInt(word) & 0xffffffffL);
+				}
+				catch (Exception e) {
+					continue;
+				}
+				if (!blocks.contains(value) || listing.getInstructionContaining(word) != null) continue;
+				var data = listing.getDefinedDataContaining(word);
+				if (data != null && !ghidra.program.model.data.Undefined.isUndefined(data.getDataType())) continue;
+				for (Reference ref : refs.getReferencesTo(word))
+					if (listing.getDefinedDataContaining(ref.getFromAddress()) != null) sources.add(ref.getFromAddress());
+			}
+		}
+		if (!sources.isEmpty()) manager.scheduleOneTimeAnalysis(references, sources);
 	}
 
 	/** The references from the code in {@code set} to addresses outside memory, as (from, to, operand). */
