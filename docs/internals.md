@@ -13,6 +13,7 @@ the analysis language variants and the source layout.
 | `C6000:LE:32:analysis`, `C6000:BE:32:analysis` | same decode, simplified single-precision p-code for reading float-heavy code (see [below](#floating-point-decompilation)) |
 | `C6000:LE:32:c67x`, `C6000:BE:32:c67x` | C67x / C67x+ cross-path timing with exact floating-point p-code |
 | `C6000:LE:32:c67x-analysis`, `C6000:BE:32:c67x-analysis` | C67x / C67x+ cross-path timing with concise floating-point p-code |
+| `C6000:LE:32:dm642`, `C6000:BE:32:dm642` | `default` decode and timing plus the TMS320DM642 peripheral memory map (`c6000_dm642.pspec`) |
 
 An ELF loader opinion maps `EM_TI_C6000` (e_machine 140) to `C6000:LE:32:default`, so a
 little-endian C6000 ELF picks it automatically. The opinion only matches little-endian
@@ -35,7 +36,7 @@ an unconditional `B` (possibly a tail call) stay functions; see
 C674x is the union of the C64x+ and C67x+ instruction sets (SPRUFE8B §1.1), so one
 description serves the older parts, which are subsets. C67x/C67x+ imports must
 explicitly select a `c67x` variant to omit C64x cross-path stalls in opted-in exact
-schedules. The eight language definitions share four compiled SLEIGH files; the
+schedules. The ten language definitions share four compiled SLEIGH files; the
 variants do not filter per-device instruction legality. See
 [processor timing selection](pipeline-schedules.md#processor-timing-selection).
 

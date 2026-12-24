@@ -35,12 +35,29 @@ Each zip is tied to the Ghidra version it was built against. Releases include bu
 | `C6000:LE:32:analysis` / `C6000:BE:32:analysis` | simplified floating-point p-code for *reading* float-heavy code; flag values are not suitable for emulation |
 | `C6000:LE:32:c67x` / `C6000:BE:32:c67x` | C67x / C67x+ cross-path timing with exact floating-point p-code |
 | `C6000:LE:32:c67x-analysis` / `C6000:BE:32:c67x-analysis` | C67x / C67x+ cross-path timing with simplified floating-point p-code |
+| `C6000:LE:32:dm642` / `C6000:BE:32:dm642` | TMS320DM642 (C64x): the `default` decoder plus the DM642 peripheral memory map, see [below](#tms320dm642-peripherals) |
 
 Select a `c67x` variant explicitly for C67x/C67x+ images, including ELF imports.
 ELF auto-selection continues to use `default`. C67x variants omit the C64x/C674x
 cross-path stall from opted-in exact schedules (SPRU198K 6.3.2.2). They share the
 existing superset decoder; per-device instruction legality, including TSCL/TSCH
 availability, is not filtered. See [processor timing](docs/pipeline-schedules.md#processor-timing-selection).
+
+### TMS320DM642 peripherals
+
+Choose a `dm642` variant for an image that runs on a TMS320DM642. It decodes and times code exactly
+like `default` (the DM642 is a C64x) and adds what the chip maps around the core, from the data manual
+(SPRS200N): its 25 on-chip register windows and 9 data ports (Table 2-3) as volatile memory blocks, and
+the 642 registers of its register tables by name (`EMIFA_GBLCTL`, `CCFG`, `L2WBINV`, `MAR128`, the EDMA,
+McBSP, McASP, video port, PCI and GPIO registers, ...). The names are the manual's acronyms; only
+`EMIFA_`, `MCASP0_` and `MDIO_` registers and the video ports (`VP0_` to `VP2_`) carry a prefix.
+
+A register is not RAM. Without the volatile blocks the decompiler sees a store to `L2WBINV` followed by
+a read of it, assumes it reads back what was written, and turns the usual "write 1, wait until it clears"
+poll into an endless loop. The *C6000 Peripheral Registers* analyzer also defines each named register as a
+32-bit value, so the listing and the decompiler show `EMIFA_SDCTL = 0x57116000;` and not
+`Ram01800018 = 0x57116000;`. Internal RAM (`0x0` to `0x3FFFF`) and the external memory spaces (from
+`0x80000000`) are left to the loader because they belong to the image and the board.
 
 A raw binary also needs an entry point before auto-analysis finds code. In the GUI,
 navigate to the address and use the native **C6000 → Set Entry Point Here** action

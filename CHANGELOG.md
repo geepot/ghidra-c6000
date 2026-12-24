@@ -688,6 +688,14 @@
   predicates on a register the writer leaves alone, of which at most one runs. Functions with an active reviewed schedule
   are skipped (issue #71).
 
+* `C6000:LE:32:dm642` and `C6000:BE:32:dm642`, language variants for the TMS320DM642. They decode like
+  `default` and add the chip's peripheral memory map from SPRS200N: its 25 register windows and 9 data
+  ports as volatile memory blocks, and the 642 registers of its register tables by name. Without volatile
+  blocks the decompiler treats a register as RAM, so a store to `L2WBINV` followed by a poll that waits for it
+  to clear decompiled to an endless loop and everything after it was dropped as unreachable.
+* The *C6000 Peripheral Registers* analyzer defines every named, volatile register of the language as a
+  data item of its width, so the decompiler shows `EMIFA_SDCTL = ...;` rather than `Ram01800018 = ...;`.
+
 ### Fixed
 
 * `C6000 Packet Staging` masks an `LDW` whose base register is a copy of one that holds a constant

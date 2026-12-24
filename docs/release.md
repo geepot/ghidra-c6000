@@ -28,7 +28,7 @@ interrupt and exceptional-loop limitations are detailed in [limitations](limitat
 |---|---|
 | Repository release | `v1.3.0` |
 | Ghidra compatibility matrix | 12.1.4 / JDK 21; 12.2 / JDK 25 |
-| Language version | 3.1 for all eight definitions (3.1 is the 256-bit context register, 3.0 the 128-bit register for latched branches; 2.0 was big-endian issue #31 and the little-endian 64-bit context register of v1.3.0) |
+| Language version | 3.1 for all ten definitions (3.1 is the 256-bit context register, 3.0 the 128-bit register for latched branches; 2.0 was big-endian issue #31 and the little-endian 64-bit context register of v1.3.0) |
 | Archive naming | `ghidra_<Ghidra version>_PUBLIC_<build date>_C6000.zip` |
 | Extension-property version | Ghidra compatibility version, substituted from `@extversion@` during build |
 
@@ -58,9 +58,9 @@ python3 tools/verify.py --ghidra /path/to/ghidra --with-ti --jobs 2
 python3 tools/verify_gui.py --ghidra /path/to/ghidra --archive "$(cat build/release-archive-path.txt)"
 ```
 
-The runner checks 291 core fixture/language imports (five through Ghidra's ELF loader, one
+The runner checks 292 core fixture/language imports (five through Ghidra's ELF loader, one
 through its COFF loader and two packed programs) and thirteen TI-assembled fixture imports per
-endian: 608 per Ghidra version, or 1216 across the matrix. The core
+endian: 610 per Ghidra version, or 1220 across the matrix. The core
 count includes all four timing variants for the CPU, resource and delayed-call-timing fixtures. Native
 decompiler checks retain their 15/30-second limits. Run the headed checks in a
 desktop session, or prefix the GUI command with `xvfb-run -a` on Linux. CI runs the
@@ -82,7 +82,7 @@ Also run the focused checks for features outside the runner's registry:
 | Ordinary execute-packet completion | `parallel-peers.py` | `C6000ParallelPeerAnalyzerTest.java` |
 
 Run each on a fresh import in both endian modes. The complete release check
-therefore adds four focused imports per matrix row: 484 total imports across the
+therefore adds four focused imports per matrix row: 488 total imports across the
 two-version matrix, plus eight Python release-tool tests and the separate headed
 checks. Contracts and invocation
 arguments are documented in [caller-tail traces](caller-tail-traces.md),

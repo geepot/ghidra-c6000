@@ -1,0 +1,857 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  TMS320DM642 processor specification: the C6000 specification plus the DM642
+  memory map.
+
+  Every on-chip peripheral register window and data port below comes from the
+  TMS320DM642 data manual (SPRS200N), Table 2-3. They are volatile: a store to
+  one is a command to hardware and a load from one is a sample of it, so the
+  decompiler must keep both and must not assume a stored value is read back.
+  Without this, a poll such as "store 1 to L2WBINV, then wait until it reads 0"
+  decompiles to an endless loop.
+
+  Internal RAM (0x00000000-0x0003FFFF) and the external memory spaces (EMIFA CE0
+  to CE3 from 0x80000000) are left to the loader: what lives there is a property
+  of the image and the board, not of the chip.
+-->
+<processor_spec>
+  <programcounter register="PC"/>
+  <!-- Internal decode and scheduler state stays out of normal Listing assumptions.
+       Ghidra's Display Hidden Registers option still exposes it for diagnostics. -->
+  <register_data>
+    <register name="contextreg" hidden="true"/>
+    <register name="c_is16" hidden="true"/>
+    <register name="c_rs" hidden="true"/>
+    <register name="c_dsz" hidden="true"/>
+    <register name="c_sat" hidden="true"/>
+    <register name="c_br" hidden="true"/>
+    <register name="c_prot" hidden="true"/>
+    <register name="c_isheader" hidden="true"/>
+    <register name="c_branch_terminal" hidden="true"/>
+    <register name="c_pfollow" hidden="true"/>
+    <register name="c_flow_delay" hidden="true"/>
+    <register name="c_schedule_entry" hidden="true"/>
+    <register name="c_hdrpkt" hidden="true"/>
+    <register name="C6000_PIPE_RET" hidden="true"/>
+    <register name="C6000_PIPE_ILC" hidden="true"/>
+    <register name="C6000_PIPE_RILC" hidden="true"/>
+    <register name="c_staged" hidden="true"/>
+    <register name="c_defer" hidden="true"/>
+    <register name="c_defer_pair" hidden="true"/>
+    <register name="c_defer_reg" hidden="true"/>
+    <register name="c_cm1" hidden="true"/>
+    <register name="c_cm1_reg" hidden="true"/>
+    <register name="c_cm2" hidden="true"/>
+    <register name="c_cm2_reg" hidden="true"/>
+    <register name="c_inert" hidden="true"/>
+    <register name="c_inert_wrap" hidden="true"/>
+    <register name="c_latch_t" hidden="true"/>
+    <register name="c_land1" hidden="true"/>
+    <register name="c_land1_ind" hidden="true"/>
+    <register name="c_land1_t" hidden="true"/>
+    <register name="c_land1_disp" hidden="true"/>
+    <register name="c_land1_sure" hidden="true"/>
+    <register name="C6000_LANDED" hidden="true"/>
+    <register name="c_land2_sure" hidden="true"/>
+    <register name="c_land2" hidden="true"/>
+    <register name="c_land2_ind" hidden="true"/>
+    <register name="c_land2_t" hidden="true"/>
+    <register name="c_land2_disp" hidden="true"/>
+    <register name="c_guard" hidden="true"/>
+    <register name="c_guard_reg" hidden="true"/>
+    <register name="c_guard_nz" hidden="true"/>
+    <register name="c_hoist" hidden="true"/>
+    <register name="c_hoist_n" hidden="true"/>
+    <register name="c_hoisted" hidden="true"/>
+    <register name="c_drop" hidden="true"/>
+    <register name="c_lcopy" hidden="true"/>
+    <register name="c_lcopy_t" hidden="true"/>
+    <register name="c_lcopy_neg" hidden="true"/>
+    <register name="c_spany" hidden="true"/>
+    <register name="c_sphead" hidden="true"/>
+    <register name="c_spkind" hidden="true"/>
+    <register name="c_spforce" hidden="true"/>
+    <register name="c_spmasked" hidden="true"/>
+    <register name="c_spbuf" hidden="true"/>
+    <register name="c_spmoved" hidden="true"/>
+    <register name="c_sphoist" hidden="true"/>
+    <register name="c_spback" hidden="true"/>
+    <register name="c_spback_disp" hidden="true"/>
+    <register name="c_spexit_disp" hidden="true"/>
+    <register name="c_spwreg" hidden="true"/>
+    <register name="c_spwz" hidden="true"/>
+    <register name="c_spsave" hidden="true"/>
+    <register name="c_spsreg" hidden="true"/>
+    <register name="c_defer_ran" hidden="true"/>
+    <register name="c_defer_creg" hidden="true"/>
+    <register name="c_defer_z" hidden="true"/>
+    <register name="c_cm1_ran" hidden="true"/>
+    <register name="c_cm2_ran" hidden="true"/>
+    <register name="c_defer_slot" hidden="true"/>
+    <register name="c_cm1_slot" hidden="true"/>
+    <register name="c_cm2_slot" hidden="true"/>
+    <register name="c_defer_odd" hidden="true"/>
+    <register name="c_cm1_odd" hidden="true"/>
+    <register name="c_cm2_odd" hidden="true"/>
+    <register name="C6000_SPAGAIN" hidden="true"/>
+    <register name="C6000_SPOFF" hidden="true"/>
+    <register name="C6000_SPN" hidden="true"/>
+    <register name="C6000_SPSAVE" hidden="true"/>
+    <register name="C6000_STAGE_OLD" hidden="true"/>
+    <register name="C6000_STAGE_OLD2" hidden="true"/>
+    <register name="C6000_LATCH_T0" hidden="true"/>
+    <register name="C6000_LATCH_T1" hidden="true"/>
+    <register name="C6000_LATCH_T2" hidden="true"/>
+    <register name="C6000_LATCH_T3" hidden="true"/>
+    <register name="C6000_LATCH_T4" hidden="true"/>
+    <register name="C6000_LATCH_T5" hidden="true"/>
+    <register name="C6000_LATCH_T6" hidden="true"/>
+    <register name="C6000_LATCH_T7" hidden="true"/>
+    <register name="C6000_LATCH_PC0" hidden="true"/>
+    <register name="C6000_LATCH_PC1" hidden="true"/>
+    <register name="C6000_LATCH_PC2" hidden="true"/>
+    <register name="C6000_LATCH_PC3" hidden="true"/>
+    <register name="C6000_LATCH_PC4" hidden="true"/>
+    <register name="C6000_LATCH_PC5" hidden="true"/>
+    <register name="C6000_LATCH_PC6" hidden="true"/>
+    <register name="C6000_LATCH_PC7" hidden="true"/>
+  </register_data>
+  <!-- No branch is in flight across a function entry: a latched branch has landed, and cleared
+       its latch, before control leaves its function (C6000NestedLiftAnalyzer). A latch's target
+       is read only while its latch is set, so its value at entry is never used: fixed too, so that
+       a path that set no target does not show it as an input. -->
+  <context_data>
+    <tracked_set space="ram">
+      <set name="C6000_LATCH_T0" val="0"/>
+      <set name="C6000_LATCH_T1" val="0"/>
+      <set name="C6000_LATCH_T2" val="0"/>
+      <set name="C6000_LATCH_T3" val="0"/>
+      <set name="C6000_LATCH_T4" val="0"/>
+      <set name="C6000_LATCH_T5" val="0"/>
+      <set name="C6000_LATCH_T6" val="0"/>
+      <set name="C6000_LATCH_T7" val="0"/>
+      <set name="C6000_LATCH_PC0" val="0"/>
+      <set name="C6000_LATCH_PC1" val="0"/>
+      <set name="C6000_LATCH_PC2" val="0"/>
+      <set name="C6000_LATCH_PC3" val="0"/>
+      <set name="C6000_LATCH_PC4" val="0"/>
+      <set name="C6000_LATCH_PC5" val="0"/>
+      <set name="C6000_LATCH_PC6" val="0"/>
+      <set name="C6000_LATCH_PC7" val="0"/>
+    </tracked_set>
+  </context_data>
+  <properties>
+    <property key="pcodeInjectLibraryClass" value="c6000.C6000PipelineInjectLibrary"/>
+    <property key="c6000.packetSize" value="32"/>
+    <property key="c6000.delaySlotsBranch" value="5"/>
+    <property key="c6000.delaySlotsLoad" value="4"/>
+    <!-- Ghidra's heuristic no-return discovery walks the static fall-through
+         after each call. A C6000 call returns past delay slots that are only
+         decoded once C6000CallAnalyzer recognises the call, so the heuristic
+         sees "falls into data", marks returning functions no-return, and its
+         repair then clears the code that would disprove it. -->
+    <property key="enableNoReturnAnalysis" value="false"/>
+    <!-- Ghidra's Shared Return Calls reads a switch's branch through a register,
+         which has several flows, as a jump to the first of them, and makes a
+         function of a case past the next function. C6000 Shared Return Calls
+         (C6000SharedReturnAnalyzer) takes its place: the same analysis, which
+         skips a branch with several computed targets. -->
+    <property key="enableSharedReturnAnalysis" value="false"/>
+    <!-- Ghidra's Decompiler Switch Analysis puts what it finds into the program from
+         several threads at once, so what gets decoded could differ from run to run.
+         C6000 Switch Analysis (C6000SwitchAnalyzer) takes its place: the same work,
+         with the results put in one after the other, in address order. -->
+    <property key="Analyzers.Decompiler Switch Analysis" value="false"/>
+  </properties>
+  <default_memory_blocks>
+    <!-- Peripheral registers (SPRS200N Table 2-3) -->
+    <memory_block name="EMIFA_REGS"  start_address="ram:0x01800000" length="0x40000" mode="rwv" initialized="false"/>
+    <memory_block name="L2_REGS"     start_address="ram:0x01840000" length="0x40000" mode="rwv" initialized="false"/>
+    <memory_block name="HPI_REGS"    start_address="ram:0x01880000" length="0x40000" mode="rwv" initialized="false"/>
+    <memory_block name="MCBSP0_REGS" start_address="ram:0x018C0000" length="0x40000" mode="rwv" initialized="false"/>
+    <memory_block name="MCBSP1_REGS" start_address="ram:0x01900000" length="0x40000" mode="rwv" initialized="false"/>
+    <memory_block name="TIMER0_REGS" start_address="ram:0x01940000" length="0x40000" mode="rwv" initialized="false"/>
+    <memory_block name="TIMER1_REGS" start_address="ram:0x01980000" length="0x40000" mode="rwv" initialized="false"/>
+    <memory_block name="INTSEL_REGS" start_address="ram:0x019C0000" length="0x40000" mode="rwv" initialized="false"/>
+    <memory_block name="EDMA_REGS"   start_address="ram:0x01A00000" length="0x40000" mode="rwv" initialized="false"/>
+    <memory_block name="TIMER2_REGS" start_address="ram:0x01AC0000" length="0x40000" mode="rwv" initialized="false"/>
+    <memory_block name="GP0_REGS"    start_address="ram:0x01B00000" length="0x3F000" mode="rwv" initialized="false"/>
+    <memory_block name="DEVCFG_REGS" start_address="ram:0x01B3F000" length="0x1000"  mode="rwv" initialized="false"/>
+    <memory_block name="I2C0_REGS"   start_address="ram:0x01B40000" length="0x4000"  mode="rwv" initialized="false"/>
+    <memory_block name="MCASP0_REGS" start_address="ram:0x01B4C000" length="0x4000"  mode="rwv" initialized="false"/>
+    <memory_block name="EMU_REGS"    start_address="ram:0x01BC0000" length="0x40000" mode="rwv" initialized="false"/>
+    <memory_block name="PCI_REGS"    start_address="ram:0x01C00000" length="0x40000" mode="rwv" initialized="false"/>
+    <memory_block name="VP0_REGS"    start_address="ram:0x01C40000" length="0x4000"  mode="rwv" initialized="false"/>
+    <memory_block name="VP1_REGS"    start_address="ram:0x01C44000" length="0x4000"  mode="rwv" initialized="false"/>
+    <memory_block name="VP2_REGS"    start_address="ram:0x01C48000" length="0x4000"  mode="rwv" initialized="false"/>
+    <memory_block name="VIC_REGS"    start_address="ram:0x01C4C000" length="0x4000"  mode="rwv" initialized="false"/>
+    <memory_block name="EMAC_CTRL"   start_address="ram:0x01C80000" length="0x1000"  mode="rwv" initialized="false"/>
+    <memory_block name="EMAC_WRAP"   start_address="ram:0x01C81000" length="0x2000"  mode="rwv" initialized="false"/>
+    <memory_block name="EWRAP_REGS"  start_address="ram:0x01C83000" length="0x800"   mode="rwv" initialized="false"/>
+    <memory_block name="MDIO_REGS"   start_address="ram:0x01C83800" length="0x800"   mode="rwv" initialized="false"/>
+    <memory_block name="QDMA_REGS"   start_address="ram:0x02000000" length="0x34"    mode="rwv" initialized="false"/>
+    <!-- Peripheral data ports: FIFOs and serial data registers -->
+    <memory_block name="MCBSP0_DATA" start_address="ram:0x30000000" length="0x4000000" mode="rwv" initialized="false"/>
+    <memory_block name="MCBSP1_DATA" start_address="ram:0x34000000" length="0x4000000" mode="rwv" initialized="false"/>
+    <memory_block name="MCASP0_DATA" start_address="ram:0x3C000000" length="0x100000"  mode="rwv" initialized="false"/>
+    <memory_block name="VP0A_DATA"   start_address="ram:0x74000000" length="0x2000000" mode="rwv" initialized="false"/>
+    <memory_block name="VP0B_DATA"   start_address="ram:0x76000000" length="0x2000000" mode="rwv" initialized="false"/>
+    <memory_block name="VP1A_DATA"   start_address="ram:0x78000000" length="0x2000000" mode="rwv" initialized="false"/>
+    <memory_block name="VP1B_DATA"   start_address="ram:0x7A000000" length="0x2000000" mode="rwv" initialized="false"/>
+    <memory_block name="VP2A_DATA"   start_address="ram:0x7C000000" length="0x2000000" mode="rwv" initialized="false"/>
+    <memory_block name="VP2B_DATA"   start_address="ram:0x7E000000" length="0x2000000" mode="rwv" initialized="false"/>
+  </default_memory_blocks>
+  <!--
+    Peripheral registers by name, from the register tables of SPRS200N (Tables 2-2, 5-4, 5-5,
+    5-8, 5-21, 5-31, 5-35, 5-38, 5-41, 5-48, 5-49, 5-61, 5-68, 5-70, 5-71, 5-73, 5-78, 5-81 to
+    5-83, 5-86, 5-90) and the Device Configuration registers of section 3. All are 32 bits wide.
+    The names are the data manual's acronyms. Three groups carry a prefix to stay unambiguous:
+    EMIFA_ and MCASP0_ (both have a GBLCTL) and MDIO_ (generic names such as VERSION).
+    The video port registers are listed once for VP2 in the manual, with an x for the port;
+    they are instantiated here for VP0, VP1 and VP2.
+  -->
+  <default_symbols>
+    <symbol name="EMIFA_GBLCTL" address="ram:0x01800000" size="4" volatile="true"/>
+    <symbol name="EMIFA_CECTL1" address="ram:0x01800004" size="4" volatile="true"/>
+    <symbol name="EMIFA_CECTL0" address="ram:0x01800008" size="4" volatile="true"/>
+    <symbol name="EMIFA_CECTL2" address="ram:0x01800010" size="4" volatile="true"/>
+    <symbol name="EMIFA_CECTL3" address="ram:0x01800014" size="4" volatile="true"/>
+    <symbol name="EMIFA_SDCTL" address="ram:0x01800018" size="4" volatile="true"/>
+    <symbol name="EMIFA_SDTIM" address="ram:0x0180001C" size="4" volatile="true"/>
+    <symbol name="EMIFA_SDEXT" address="ram:0x01800020" size="4" volatile="true"/>
+    <symbol name="EMIFA_PDTCTL" address="ram:0x01800040" size="4" volatile="true"/>
+    <symbol name="EMIFA_CESEC1" address="ram:0x01800044" size="4" volatile="true"/>
+    <symbol name="EMIFA_CESEC0" address="ram:0x01800048" size="4" volatile="true"/>
+    <symbol name="EMIFA_CESEC2" address="ram:0x01800050" size="4" volatile="true"/>
+    <symbol name="EMIFA_CESEC3" address="ram:0x01800054" size="4" volatile="true"/>
+    <symbol name="CCFG" address="ram:0x01840000" size="4" volatile="true"/>
+    <symbol name="EDMAWEIGHT" address="ram:0x01841000" size="4" volatile="true"/>
+    <symbol name="L2ALLOC0" address="ram:0x01842000" size="4" volatile="true"/>
+    <symbol name="L2ALLOC1" address="ram:0x01842004" size="4" volatile="true"/>
+    <symbol name="L2ALLOC2" address="ram:0x01842008" size="4" volatile="true"/>
+    <symbol name="L2ALLOC3" address="ram:0x0184200C" size="4" volatile="true"/>
+    <symbol name="L2WBAR" address="ram:0x01844000" size="4" volatile="true"/>
+    <symbol name="L2WWC" address="ram:0x01844004" size="4" volatile="true"/>
+    <symbol name="L2WIBAR" address="ram:0x01844010" size="4" volatile="true"/>
+    <symbol name="L2WIWC" address="ram:0x01844014" size="4" volatile="true"/>
+    <symbol name="L2IBAR" address="ram:0x01844018" size="4" volatile="true"/>
+    <symbol name="L2IWC" address="ram:0x0184401C" size="4" volatile="true"/>
+    <symbol name="L1PIBAR" address="ram:0x01844020" size="4" volatile="true"/>
+    <symbol name="L1PIWC" address="ram:0x01844024" size="4" volatile="true"/>
+    <symbol name="L1DWIBAR" address="ram:0x01844030" size="4" volatile="true"/>
+    <symbol name="L1DWIWC" address="ram:0x01844034" size="4" volatile="true"/>
+    <symbol name="L1DIBAR" address="ram:0x01844048" size="4" volatile="true"/>
+    <symbol name="L1DIWC" address="ram:0x0184404C" size="4" volatile="true"/>
+    <symbol name="L2WB" address="ram:0x01845000" size="4" volatile="true"/>
+    <symbol name="L2WBINV" address="ram:0x01845004" size="4" volatile="true"/>
+    <symbol name="MAR128" address="ram:0x01848200" size="4" volatile="true"/>
+    <symbol name="MAR129" address="ram:0x01848204" size="4" volatile="true"/>
+    <symbol name="MAR130" address="ram:0x01848208" size="4" volatile="true"/>
+    <symbol name="MAR131" address="ram:0x0184820C" size="4" volatile="true"/>
+    <symbol name="MAR132" address="ram:0x01848210" size="4" volatile="true"/>
+    <symbol name="MAR133" address="ram:0x01848214" size="4" volatile="true"/>
+    <symbol name="MAR134" address="ram:0x01848218" size="4" volatile="true"/>
+    <symbol name="MAR135" address="ram:0x0184821C" size="4" volatile="true"/>
+    <symbol name="MAR136" address="ram:0x01848220" size="4" volatile="true"/>
+    <symbol name="MAR137" address="ram:0x01848224" size="4" volatile="true"/>
+    <symbol name="MAR138" address="ram:0x01848228" size="4" volatile="true"/>
+    <symbol name="MAR139" address="ram:0x0184822C" size="4" volatile="true"/>
+    <symbol name="MAR140" address="ram:0x01848230" size="4" volatile="true"/>
+    <symbol name="MAR141" address="ram:0x01848234" size="4" volatile="true"/>
+    <symbol name="MAR142" address="ram:0x01848238" size="4" volatile="true"/>
+    <symbol name="MAR143" address="ram:0x0184823C" size="4" volatile="true"/>
+    <symbol name="MAR144" address="ram:0x01848240" size="4" volatile="true"/>
+    <symbol name="MAR145" address="ram:0x01848244" size="4" volatile="true"/>
+    <symbol name="MAR146" address="ram:0x01848248" size="4" volatile="true"/>
+    <symbol name="MAR147" address="ram:0x0184824C" size="4" volatile="true"/>
+    <symbol name="MAR148" address="ram:0x01848250" size="4" volatile="true"/>
+    <symbol name="MAR149" address="ram:0x01848254" size="4" volatile="true"/>
+    <symbol name="MAR150" address="ram:0x01848258" size="4" volatile="true"/>
+    <symbol name="MAR151" address="ram:0x0184825C" size="4" volatile="true"/>
+    <symbol name="MAR152" address="ram:0x01848260" size="4" volatile="true"/>
+    <symbol name="MAR153" address="ram:0x01848264" size="4" volatile="true"/>
+    <symbol name="MAR154" address="ram:0x01848268" size="4" volatile="true"/>
+    <symbol name="MAR155" address="ram:0x0184826C" size="4" volatile="true"/>
+    <symbol name="MAR156" address="ram:0x01848270" size="4" volatile="true"/>
+    <symbol name="MAR157" address="ram:0x01848274" size="4" volatile="true"/>
+    <symbol name="MAR158" address="ram:0x01848278" size="4" volatile="true"/>
+    <symbol name="MAR159" address="ram:0x0184827C" size="4" volatile="true"/>
+    <symbol name="MAR160" address="ram:0x01848280" size="4" volatile="true"/>
+    <symbol name="MAR161" address="ram:0x01848284" size="4" volatile="true"/>
+    <symbol name="MAR162" address="ram:0x01848288" size="4" volatile="true"/>
+    <symbol name="MAR163" address="ram:0x0184828C" size="4" volatile="true"/>
+    <symbol name="MAR164" address="ram:0x01848290" size="4" volatile="true"/>
+    <symbol name="MAR165" address="ram:0x01848294" size="4" volatile="true"/>
+    <symbol name="MAR166" address="ram:0x01848298" size="4" volatile="true"/>
+    <symbol name="MAR167" address="ram:0x0184829C" size="4" volatile="true"/>
+    <symbol name="MAR168" address="ram:0x018482A0" size="4" volatile="true"/>
+    <symbol name="MAR169" address="ram:0x018482A4" size="4" volatile="true"/>
+    <symbol name="MAR170" address="ram:0x018482A8" size="4" volatile="true"/>
+    <symbol name="MAR171" address="ram:0x018482AC" size="4" volatile="true"/>
+    <symbol name="MAR172" address="ram:0x018482B0" size="4" volatile="true"/>
+    <symbol name="MAR173" address="ram:0x018482B4" size="4" volatile="true"/>
+    <symbol name="MAR174" address="ram:0x018482B8" size="4" volatile="true"/>
+    <symbol name="MAR175" address="ram:0x018482BC" size="4" volatile="true"/>
+    <symbol name="MAR176" address="ram:0x018482C0" size="4" volatile="true"/>
+    <symbol name="MAR177" address="ram:0x018482C4" size="4" volatile="true"/>
+    <symbol name="MAR178" address="ram:0x018482C8" size="4" volatile="true"/>
+    <symbol name="MAR179" address="ram:0x018482CC" size="4" volatile="true"/>
+    <symbol name="MAR180" address="ram:0x018482D0" size="4" volatile="true"/>
+    <symbol name="MAR181" address="ram:0x018482D4" size="4" volatile="true"/>
+    <symbol name="MAR182" address="ram:0x018482D8" size="4" volatile="true"/>
+    <symbol name="MAR183" address="ram:0x018482DC" size="4" volatile="true"/>
+    <symbol name="MAR184" address="ram:0x018482E0" size="4" volatile="true"/>
+    <symbol name="MAR185" address="ram:0x018482E4" size="4" volatile="true"/>
+    <symbol name="MAR186" address="ram:0x018482E8" size="4" volatile="true"/>
+    <symbol name="MAR187" address="ram:0x018482EC" size="4" volatile="true"/>
+    <symbol name="MAR188" address="ram:0x018482F0" size="4" volatile="true"/>
+    <symbol name="MAR189" address="ram:0x018482F4" size="4" volatile="true"/>
+    <symbol name="MAR190" address="ram:0x018482F8" size="4" volatile="true"/>
+    <symbol name="MAR191" address="ram:0x018482FC" size="4" volatile="true"/>
+    <symbol name="HPIC" address="ram:0x01880000" size="4" volatile="true"/>
+    <symbol name="HPI_TRCTL" address="ram:0x018A0000" size="4" volatile="true"/>
+    <symbol name="DRR0" address="ram:0x018C0000" size="4" volatile="true"/>
+    <symbol name="DXR0" address="ram:0x018C0004" size="4" volatile="true"/>
+    <symbol name="SPCR0" address="ram:0x018C0008" size="4" volatile="true"/>
+    <symbol name="RCR0" address="ram:0x018C000C" size="4" volatile="true"/>
+    <symbol name="XCR0" address="ram:0x018C0010" size="4" volatile="true"/>
+    <symbol name="SRGR0" address="ram:0x018C0014" size="4" volatile="true"/>
+    <symbol name="MCR0" address="ram:0x018C0018" size="4" volatile="true"/>
+    <symbol name="RCERE00" address="ram:0x018C001C" size="4" volatile="true"/>
+    <symbol name="XCERE00" address="ram:0x018C0020" size="4" volatile="true"/>
+    <symbol name="PCR0" address="ram:0x018C0024" size="4" volatile="true"/>
+    <symbol name="RCERE10" address="ram:0x018C0028" size="4" volatile="true"/>
+    <symbol name="XCERE10" address="ram:0x018C002C" size="4" volatile="true"/>
+    <symbol name="RCERE20" address="ram:0x018C0030" size="4" volatile="true"/>
+    <symbol name="XCERE20" address="ram:0x018C0034" size="4" volatile="true"/>
+    <symbol name="RCERE30" address="ram:0x018C0038" size="4" volatile="true"/>
+    <symbol name="XCERE30" address="ram:0x018C003C" size="4" volatile="true"/>
+    <symbol name="DRR1" address="ram:0x01900000" size="4" volatile="true"/>
+    <symbol name="DXR1" address="ram:0x01900004" size="4" volatile="true"/>
+    <symbol name="SPCR1" address="ram:0x01900008" size="4" volatile="true"/>
+    <symbol name="RCR1" address="ram:0x0190000C" size="4" volatile="true"/>
+    <symbol name="XCR1" address="ram:0x01900010" size="4" volatile="true"/>
+    <symbol name="SRGR1" address="ram:0x01900014" size="4" volatile="true"/>
+    <symbol name="MCR1" address="ram:0x01900018" size="4" volatile="true"/>
+    <symbol name="RCERE01" address="ram:0x0190001C" size="4" volatile="true"/>
+    <symbol name="XCERE01" address="ram:0x01900020" size="4" volatile="true"/>
+    <symbol name="PCR1" address="ram:0x01900024" size="4" volatile="true"/>
+    <symbol name="RCERE11" address="ram:0x01900028" size="4" volatile="true"/>
+    <symbol name="XCERE11" address="ram:0x0190002C" size="4" volatile="true"/>
+    <symbol name="RCERE21" address="ram:0x01900030" size="4" volatile="true"/>
+    <symbol name="XCERE21" address="ram:0x01900034" size="4" volatile="true"/>
+    <symbol name="RCERE31" address="ram:0x01900038" size="4" volatile="true"/>
+    <symbol name="XCERE31" address="ram:0x0190003C" size="4" volatile="true"/>
+    <symbol name="CTL0" address="ram:0x01940000" size="4" volatile="true"/>
+    <symbol name="PRD0" address="ram:0x01940004" size="4" volatile="true"/>
+    <symbol name="CNT0" address="ram:0x01940008" size="4" volatile="true"/>
+    <symbol name="CTL1" address="ram:0x01980000" size="4" volatile="true"/>
+    <symbol name="PRD1" address="ram:0x01980004" size="4" volatile="true"/>
+    <symbol name="CNT1" address="ram:0x01980008" size="4" volatile="true"/>
+    <symbol name="MUXH" address="ram:0x019C0000" size="4" volatile="true"/>
+    <symbol name="MUXL" address="ram:0x019C0004" size="4" volatile="true"/>
+    <symbol name="EXTPOL" address="ram:0x019C0008" size="4" volatile="true"/>
+    <symbol name="EPRH" address="ram:0x01A0FF9C" size="4" volatile="true"/>
+    <symbol name="CIPRH" address="ram:0x01A0FFA4" size="4" volatile="true"/>
+    <symbol name="CIERH" address="ram:0x01A0FFA8" size="4" volatile="true"/>
+    <symbol name="CCERH" address="ram:0x01A0FFAC" size="4" volatile="true"/>
+    <symbol name="ERH" address="ram:0x01A0FFB0" size="4" volatile="true"/>
+    <symbol name="EERH" address="ram:0x01A0FFB4" size="4" volatile="true"/>
+    <symbol name="ECRH" address="ram:0x01A0FFB8" size="4" volatile="true"/>
+    <symbol name="ESRH" address="ram:0x01A0FFBC" size="4" volatile="true"/>
+    <symbol name="PQAR0" address="ram:0x01A0FFC0" size="4" volatile="true"/>
+    <symbol name="PQAR1" address="ram:0x01A0FFC4" size="4" volatile="true"/>
+    <symbol name="PQAR2" address="ram:0x01A0FFC8" size="4" volatile="true"/>
+    <symbol name="PQAR3" address="ram:0x01A0FFCC" size="4" volatile="true"/>
+    <symbol name="EPRL" address="ram:0x01A0FFDC" size="4" volatile="true"/>
+    <symbol name="PQSR" address="ram:0x01A0FFE0" size="4" volatile="true"/>
+    <symbol name="CIPRL" address="ram:0x01A0FFE4" size="4" volatile="true"/>
+    <symbol name="CIERL" address="ram:0x01A0FFE8" size="4" volatile="true"/>
+    <symbol name="CCERL" address="ram:0x01A0FFEC" size="4" volatile="true"/>
+    <symbol name="ERL" address="ram:0x01A0FFF0" size="4" volatile="true"/>
+    <symbol name="EERL" address="ram:0x01A0FFF4" size="4" volatile="true"/>
+    <symbol name="ECRL" address="ram:0x01A0FFF8" size="4" volatile="true"/>
+    <symbol name="ESRL" address="ram:0x01A0FFFC" size="4" volatile="true"/>
+    <symbol name="CTL2" address="ram:0x01AC0000" size="4" volatile="true"/>
+    <symbol name="PRD2" address="ram:0x01AC0004" size="4" volatile="true"/>
+    <symbol name="CNT2" address="ram:0x01AC0008" size="4" volatile="true"/>
+    <symbol name="GPEN" address="ram:0x01B00000" size="4" volatile="true"/>
+    <symbol name="GPDIR" address="ram:0x01B00004" size="4" volatile="true"/>
+    <symbol name="GPVAL" address="ram:0x01B00008" size="4" volatile="true"/>
+    <symbol name="GPDH" address="ram:0x01B00010" size="4" volatile="true"/>
+    <symbol name="GPHM" address="ram:0x01B00014" size="4" volatile="true"/>
+    <symbol name="GPDL" address="ram:0x01B00018" size="4" volatile="true"/>
+    <symbol name="GPLM" address="ram:0x01B0001C" size="4" volatile="true"/>
+    <symbol name="GPGC" address="ram:0x01B00020" size="4" volatile="true"/>
+    <symbol name="GPPOL" address="ram:0x01B00024" size="4" volatile="true"/>
+    <symbol name="PERCFG" address="ram:0x01B3F000" size="4" volatile="true"/>
+    <symbol name="DEVSTAT" address="ram:0x01B3F004" size="4" volatile="true"/>
+    <symbol name="JTAGID" address="ram:0x01B3F008" size="4" volatile="true"/>
+    <symbol name="PCFGLOCK" address="ram:0x01B3F018" size="4" volatile="true"/>
+    <symbol name="I2COAR0" address="ram:0x01B40000" size="4" volatile="true"/>
+    <symbol name="I2CIER0" address="ram:0x01B40004" size="4" volatile="true"/>
+    <symbol name="I2CSTR0" address="ram:0x01B40008" size="4" volatile="true"/>
+    <symbol name="I2CCLKL0" address="ram:0x01B4000C" size="4" volatile="true"/>
+    <symbol name="I2CCLKH0" address="ram:0x01B40010" size="4" volatile="true"/>
+    <symbol name="I2CCNT0" address="ram:0x01B40014" size="4" volatile="true"/>
+    <symbol name="I2CDRR0" address="ram:0x01B40018" size="4" volatile="true"/>
+    <symbol name="I2CSAR0" address="ram:0x01B4001C" size="4" volatile="true"/>
+    <symbol name="I2CDXR0" address="ram:0x01B40020" size="4" volatile="true"/>
+    <symbol name="I2CMDR0" address="ram:0x01B40024" size="4" volatile="true"/>
+    <symbol name="I2CISRC0" address="ram:0x01B40028" size="4" volatile="true"/>
+    <symbol name="I2CPSC0" address="ram:0x01B40030" size="4" volatile="true"/>
+    <symbol name="I2CPID10" address="ram:0x01B40034" size="4" volatile="true"/>
+    <symbol name="I2CPID20" address="ram:0x01B40038" size="4" volatile="true"/>
+    <symbol name="MCASP0_PID" address="ram:0x01B4C000" size="4" volatile="true"/>
+    <symbol name="MCASP0_PWRDEMU" address="ram:0x01B4C004" size="4" volatile="true"/>
+    <symbol name="MCASP0_PFUNC" address="ram:0x01B4C010" size="4" volatile="true"/>
+    <symbol name="MCASP0_PDIR" address="ram:0x01B4C014" size="4" volatile="true"/>
+    <symbol name="MCASP0_PDOUT" address="ram:0x01B4C018" size="4" volatile="true"/>
+    <symbol name="MCASP0_PDIN_PDSET" address="ram:0x01B4C01C" size="4" volatile="true"/>
+    <symbol name="MCASP0_PDCLR" address="ram:0x01B4C020" size="4" volatile="true"/>
+    <symbol name="MCASP0_GBLCTL" address="ram:0x01B4C044" size="4" volatile="true"/>
+    <symbol name="MCASP0_AMUTE" address="ram:0x01B4C048" size="4" volatile="true"/>
+    <symbol name="MCASP0_DLBCTL" address="ram:0x01B4C04C" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITCTL" address="ram:0x01B4C050" size="4" volatile="true"/>
+    <symbol name="MCASP0_RGBLCTL" address="ram:0x01B4C060" size="4" volatile="true"/>
+    <symbol name="MCASP0_RMASK" address="ram:0x01B4C064" size="4" volatile="true"/>
+    <symbol name="MCASP0_RFMT" address="ram:0x01B4C068" size="4" volatile="true"/>
+    <symbol name="MCASP0_AFSRCTL" address="ram:0x01B4C06C" size="4" volatile="true"/>
+    <symbol name="MCASP0_ACLKRCTL" address="ram:0x01B4C070" size="4" volatile="true"/>
+    <symbol name="MCASP0_AHCLKRCTL" address="ram:0x01B4C074" size="4" volatile="true"/>
+    <symbol name="MCASP0_RTDM" address="ram:0x01B4C078" size="4" volatile="true"/>
+    <symbol name="MCASP0_RINTCTL" address="ram:0x01B4C07C" size="4" volatile="true"/>
+    <symbol name="MCASP0_RSTAT" address="ram:0x01B4C080" size="4" volatile="true"/>
+    <symbol name="MCASP0_RSLOT" address="ram:0x01B4C084" size="4" volatile="true"/>
+    <symbol name="MCASP0_RCLKCHK" address="ram:0x01B4C088" size="4" volatile="true"/>
+    <symbol name="MCASP0_XGBLCTL" address="ram:0x01B4C0A0" size="4" volatile="true"/>
+    <symbol name="MCASP0_XMASK" address="ram:0x01B4C0A4" size="4" volatile="true"/>
+    <symbol name="MCASP0_XFMT" address="ram:0x01B4C0A8" size="4" volatile="true"/>
+    <symbol name="MCASP0_AFSXCTL" address="ram:0x01B4C0AC" size="4" volatile="true"/>
+    <symbol name="MCASP0_ACLKXCTL" address="ram:0x01B4C0B0" size="4" volatile="true"/>
+    <symbol name="MCASP0_AHCLKXCTL" address="ram:0x01B4C0B4" size="4" volatile="true"/>
+    <symbol name="MCASP0_XTDM" address="ram:0x01B4C0B8" size="4" volatile="true"/>
+    <symbol name="MCASP0_XINTCTL" address="ram:0x01B4C0BC" size="4" volatile="true"/>
+    <symbol name="MCASP0_XSTAT" address="ram:0x01B4C0C0" size="4" volatile="true"/>
+    <symbol name="MCASP0_XSLOT" address="ram:0x01B4C0C4" size="4" volatile="true"/>
+    <symbol name="MCASP0_XCLKCHK" address="ram:0x01B4C0C8" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITCSRA0" address="ram:0x01B4C100" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITCSRA1" address="ram:0x01B4C104" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITCSRA2" address="ram:0x01B4C108" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITCSRA3" address="ram:0x01B4C10C" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITCSRA4" address="ram:0x01B4C110" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITCSRA5" address="ram:0x01B4C114" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITCSRB0" address="ram:0x01B4C118" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITCSRB1" address="ram:0x01B4C11C" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITCSRB2" address="ram:0x01B4C120" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITCSRB3" address="ram:0x01B4C124" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITCSRB4" address="ram:0x01B4C128" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITCSRB5" address="ram:0x01B4C12C" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITUDRA0" address="ram:0x01B4C130" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITUDRA1" address="ram:0x01B4C134" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITUDRA2" address="ram:0x01B4C138" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITUDRA3" address="ram:0x01B4C13C" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITUDRA4" address="ram:0x01B4C140" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITUDRA5" address="ram:0x01B4C144" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITUDRB0" address="ram:0x01B4C148" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITUDRB1" address="ram:0x01B4C14C" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITUDRB2" address="ram:0x01B4C150" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITUDRB3" address="ram:0x01B4C154" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITUDRB4" address="ram:0x01B4C158" size="4" volatile="true"/>
+    <symbol name="MCASP0_DITUDRB5" address="ram:0x01B4C15C" size="4" volatile="true"/>
+    <symbol name="MCASP0_SRCTL0" address="ram:0x01B4C180" size="4" volatile="true"/>
+    <symbol name="MCASP0_SRCTL1" address="ram:0x01B4C184" size="4" volatile="true"/>
+    <symbol name="MCASP0_SRCTL2" address="ram:0x01B4C188" size="4" volatile="true"/>
+    <symbol name="MCASP0_SRCTL3" address="ram:0x01B4C18C" size="4" volatile="true"/>
+    <symbol name="MCASP0_SRCTL4" address="ram:0x01B4C190" size="4" volatile="true"/>
+    <symbol name="MCASP0_SRCTL5" address="ram:0x01B4C194" size="4" volatile="true"/>
+    <symbol name="MCASP0_SRCTL6" address="ram:0x01B4C198" size="4" volatile="true"/>
+    <symbol name="MCASP0_SRCTL7" address="ram:0x01B4C19C" size="4" volatile="true"/>
+    <symbol name="MCASP0_XBUF0" address="ram:0x01B4C200" size="4" volatile="true"/>
+    <symbol name="MCASP0_XBUF1" address="ram:0x01B4C204" size="4" volatile="true"/>
+    <symbol name="MCASP0_XBUF2" address="ram:0x01B4C208" size="4" volatile="true"/>
+    <symbol name="MCASP0_XBUF3" address="ram:0x01B4C20C" size="4" volatile="true"/>
+    <symbol name="MCASP0_XBUF4" address="ram:0x01B4C210" size="4" volatile="true"/>
+    <symbol name="MCASP0_XBUF5" address="ram:0x01B4C214" size="4" volatile="true"/>
+    <symbol name="MCASP0_XBUF6" address="ram:0x01B4C218" size="4" volatile="true"/>
+    <symbol name="MCASP0_XBUF7" address="ram:0x01B4C21C" size="4" volatile="true"/>
+    <symbol name="MCASP0_RBUF0" address="ram:0x01B4C280" size="4" volatile="true"/>
+    <symbol name="MCASP0_RBUF1" address="ram:0x01B4C284" size="4" volatile="true"/>
+    <symbol name="MCASP0_RBUF2" address="ram:0x01B4C288" size="4" volatile="true"/>
+    <symbol name="MCASP0_RBUF3" address="ram:0x01B4C28C" size="4" volatile="true"/>
+    <symbol name="MCASP0_RBUF4" address="ram:0x01B4C290" size="4" volatile="true"/>
+    <symbol name="MCASP0_RBUF5" address="ram:0x01B4C294" size="4" volatile="true"/>
+    <symbol name="MCASP0_RBUF6" address="ram:0x01B4C298" size="4" volatile="true"/>
+    <symbol name="MCASP0_RBUF7" address="ram:0x01B4C29C" size="4" volatile="true"/>
+    <symbol name="RSTSRC" address="ram:0x01C00000" size="4" volatile="true"/>
+    <symbol name="PCIIS" address="ram:0x01C00008" size="4" volatile="true"/>
+    <symbol name="PCIIEN" address="ram:0x01C0000C" size="4" volatile="true"/>
+    <symbol name="DSPMA" address="ram:0x01C00010" size="4" volatile="true"/>
+    <symbol name="PCIMA" address="ram:0x01C00014" size="4" volatile="true"/>
+    <symbol name="PCIMC" address="ram:0x01C00018" size="4" volatile="true"/>
+    <symbol name="CDSPA" address="ram:0x01C0001C" size="4" volatile="true"/>
+    <symbol name="CPCIA" address="ram:0x01C00020" size="4" volatile="true"/>
+    <symbol name="CCNT" address="ram:0x01C00024" size="4" volatile="true"/>
+    <symbol name="HSR" address="ram:0x01C1FFF0" size="4" volatile="true"/>
+    <symbol name="HDCR" address="ram:0x01C1FFF4" size="4" volatile="true"/>
+    <symbol name="DSPP" address="ram:0x01C1FFF8" size="4" volatile="true"/>
+    <symbol name="EEADD" address="ram:0x01C20000" size="4" volatile="true"/>
+    <symbol name="EEDAT" address="ram:0x01C20004" size="4" volatile="true"/>
+    <symbol name="EECTL" address="ram:0x01C20008" size="4" volatile="true"/>
+    <symbol name="PCI_TRCTL" address="ram:0x01C30000" size="4" volatile="true"/>
+    <symbol name="VP0_PID" address="ram:0x01C40000" size="4" volatile="true"/>
+    <symbol name="VP0_PCR" address="ram:0x01C40004" size="4" volatile="true"/>
+    <symbol name="VP0_PFUNC" address="ram:0x01C40020" size="4" volatile="true"/>
+    <symbol name="VP0_PDIR" address="ram:0x01C40024" size="4" volatile="true"/>
+    <symbol name="VP0_PDIN" address="ram:0x01C40028" size="4" volatile="true"/>
+    <symbol name="VP0_PDOUT" address="ram:0x01C4002C" size="4" volatile="true"/>
+    <symbol name="VP0_PDSET" address="ram:0x01C40030" size="4" volatile="true"/>
+    <symbol name="VP0_PDCLR" address="ram:0x01C40034" size="4" volatile="true"/>
+    <symbol name="VP0_PIEN" address="ram:0x01C40038" size="4" volatile="true"/>
+    <symbol name="VP0_PIPO" address="ram:0x01C4003C" size="4" volatile="true"/>
+    <symbol name="VP0_PISTAT" address="ram:0x01C40040" size="4" volatile="true"/>
+    <symbol name="VP0_PICLR" address="ram:0x01C40044" size="4" volatile="true"/>
+    <symbol name="VP0_CTL" address="ram:0x01C400C0" size="4" volatile="true"/>
+    <symbol name="VP0_STAT" address="ram:0x01C400C4" size="4" volatile="true"/>
+    <symbol name="VP0_IE" address="ram:0x01C400C8" size="4" volatile="true"/>
+    <symbol name="VP0_IS" address="ram:0x01C400CC" size="4" volatile="true"/>
+    <symbol name="VP0_VC_STAT" address="ram:0x01C40100" size="4" volatile="true"/>
+    <symbol name="VP0_VC_CTL" address="ram:0x01C40104" size="4" volatile="true"/>
+    <symbol name="VP0_VC_ASTRT1" address="ram:0x01C40108" size="4" volatile="true"/>
+    <symbol name="VP0_VC_ASTOP1" address="ram:0x01C4010C" size="4" volatile="true"/>
+    <symbol name="VP0_VC_ASTRT2" address="ram:0x01C40110" size="4" volatile="true"/>
+    <symbol name="VP0_VC_ASTOP2" address="ram:0x01C40114" size="4" volatile="true"/>
+    <symbol name="VP0_VC_AVINT" address="ram:0x01C40118" size="4" volatile="true"/>
+    <symbol name="VP0_VC_ATHRLD" address="ram:0x01C4011C" size="4" volatile="true"/>
+    <symbol name="VP0_VC_AEVTCT" address="ram:0x01C40120" size="4" volatile="true"/>
+    <symbol name="VP0_VC_BSTAT" address="ram:0x01C40140" size="4" volatile="true"/>
+    <symbol name="VP0_VC_BCTL" address="ram:0x01C40144" size="4" volatile="true"/>
+    <symbol name="VP0_VC_BSTRT1" address="ram:0x01C40148" size="4" volatile="true"/>
+    <symbol name="VP0_VC_BSTOP1" address="ram:0x01C4014C" size="4" volatile="true"/>
+    <symbol name="VP0_VC_BSTRT2" address="ram:0x01C40150" size="4" volatile="true"/>
+    <symbol name="VP0_VC_BSTOP2" address="ram:0x01C40154" size="4" volatile="true"/>
+    <symbol name="VP0_VC_BVINT" address="ram:0x01C40158" size="4" volatile="true"/>
+    <symbol name="VP0_VC_BTHRLD" address="ram:0x01C4015C" size="4" volatile="true"/>
+    <symbol name="VP0_VC_BEVTCT" address="ram:0x01C40160" size="4" volatile="true"/>
+    <symbol name="VP0_TSI_CTL" address="ram:0x01C40180" size="4" volatile="true"/>
+    <symbol name="VP0_TSI_CLKINITL" address="ram:0x01C40184" size="4" volatile="true"/>
+    <symbol name="VP0_TSI_CLKINITM" address="ram:0x01C40188" size="4" volatile="true"/>
+    <symbol name="VP0_TSI_STCLKL" address="ram:0x01C4018C" size="4" volatile="true"/>
+    <symbol name="VP0_TSI_STCLKM" address="ram:0x01C40190" size="4" volatile="true"/>
+    <symbol name="VP0_TSI_STCMPL" address="ram:0x01C40194" size="4" volatile="true"/>
+    <symbol name="VP0_TSI_STCMPM" address="ram:0x01C40198" size="4" volatile="true"/>
+    <symbol name="VP0_TSI_STMSKL" address="ram:0x01C4019C" size="4" volatile="true"/>
+    <symbol name="VP0_TSI_STMSKM" address="ram:0x01C401A0" size="4" volatile="true"/>
+    <symbol name="VP0_TSI_TICKS" address="ram:0x01C401A4" size="4" volatile="true"/>
+    <symbol name="VP0_VD_STAT" address="ram:0x01C40200" size="4" volatile="true"/>
+    <symbol name="VP0_VD_CTL" address="ram:0x01C40204" size="4" volatile="true"/>
+    <symbol name="VP0_VD_FRMSZ" address="ram:0x01C40208" size="4" volatile="true"/>
+    <symbol name="VP0_VD_HBLNK" address="ram:0x01C4020C" size="4" volatile="true"/>
+    <symbol name="VP0_VD_VBLKS1" address="ram:0x01C40210" size="4" volatile="true"/>
+    <symbol name="VP0_VD_VBLKE1" address="ram:0x01C40214" size="4" volatile="true"/>
+    <symbol name="VP0_VD_VBLKS2" address="ram:0x01C40218" size="4" volatile="true"/>
+    <symbol name="VP0_VD_VBLKE2" address="ram:0x01C4021C" size="4" volatile="true"/>
+    <symbol name="VP0_VD_IMGOFF1" address="ram:0x01C40220" size="4" volatile="true"/>
+    <symbol name="VP0_VD_IMGSZ1" address="ram:0x01C40224" size="4" volatile="true"/>
+    <symbol name="VP0_VD_IMGOFF2" address="ram:0x01C40228" size="4" volatile="true"/>
+    <symbol name="VP0_VD_IMGSZ2" address="ram:0x01C4022C" size="4" volatile="true"/>
+    <symbol name="VP0_VD_FLDT1" address="ram:0x01C40230" size="4" volatile="true"/>
+    <symbol name="VP0_VD_FLDT2" address="ram:0x01C40234" size="4" volatile="true"/>
+    <symbol name="VP0_VD_THRLD" address="ram:0x01C40238" size="4" volatile="true"/>
+    <symbol name="VP0_VD_HSYNC" address="ram:0x01C4023C" size="4" volatile="true"/>
+    <symbol name="VP0_VD_VSYNS1" address="ram:0x01C40240" size="4" volatile="true"/>
+    <symbol name="VP0_VD_VSYNE1" address="ram:0x01C40244" size="4" volatile="true"/>
+    <symbol name="VP0_VD_VSYNS2" address="ram:0x01C40248" size="4" volatile="true"/>
+    <symbol name="VP0_VD_VSYNE2" address="ram:0x01C4024C" size="4" volatile="true"/>
+    <symbol name="VP0_VD_RELOAD" address="ram:0x01C40250" size="4" volatile="true"/>
+    <symbol name="VP0_VD_DISPEVT" address="ram:0x01C40254" size="4" volatile="true"/>
+    <symbol name="VP0_VD_CLIP" address="ram:0x01C40258" size="4" volatile="true"/>
+    <symbol name="VP0_VD_DEFVAL" address="ram:0x01C4025C" size="4" volatile="true"/>
+    <symbol name="VP0_VD_VINT" address="ram:0x01C40260" size="4" volatile="true"/>
+    <symbol name="VP0_VD_FBIT" address="ram:0x01C40264" size="4" volatile="true"/>
+    <symbol name="VP0_VD_VBIT1" address="ram:0x01C40268" size="4" volatile="true"/>
+    <symbol name="VP0_VD_VBIT2" address="ram:0x01C4026C" size="4" volatile="true"/>
+    <symbol name="VP1_PID" address="ram:0x01C44000" size="4" volatile="true"/>
+    <symbol name="VP1_PCR" address="ram:0x01C44004" size="4" volatile="true"/>
+    <symbol name="VP1_PFUNC" address="ram:0x01C44020" size="4" volatile="true"/>
+    <symbol name="VP1_PDIR" address="ram:0x01C44024" size="4" volatile="true"/>
+    <symbol name="VP1_PDIN" address="ram:0x01C44028" size="4" volatile="true"/>
+    <symbol name="VP1_PDOUT" address="ram:0x01C4402C" size="4" volatile="true"/>
+    <symbol name="VP1_PDSET" address="ram:0x01C44030" size="4" volatile="true"/>
+    <symbol name="VP1_PDCLR" address="ram:0x01C44034" size="4" volatile="true"/>
+    <symbol name="VP1_PIEN" address="ram:0x01C44038" size="4" volatile="true"/>
+    <symbol name="VP1_PIPO" address="ram:0x01C4403C" size="4" volatile="true"/>
+    <symbol name="VP1_PISTAT" address="ram:0x01C44040" size="4" volatile="true"/>
+    <symbol name="VP1_PICLR" address="ram:0x01C44044" size="4" volatile="true"/>
+    <symbol name="VP1_CTL" address="ram:0x01C440C0" size="4" volatile="true"/>
+    <symbol name="VP1_STAT" address="ram:0x01C440C4" size="4" volatile="true"/>
+    <symbol name="VP1_IE" address="ram:0x01C440C8" size="4" volatile="true"/>
+    <symbol name="VP1_IS" address="ram:0x01C440CC" size="4" volatile="true"/>
+    <symbol name="VP1_VC_STAT" address="ram:0x01C44100" size="4" volatile="true"/>
+    <symbol name="VP1_VC_CTL" address="ram:0x01C44104" size="4" volatile="true"/>
+    <symbol name="VP1_VC_ASTRT1" address="ram:0x01C44108" size="4" volatile="true"/>
+    <symbol name="VP1_VC_ASTOP1" address="ram:0x01C4410C" size="4" volatile="true"/>
+    <symbol name="VP1_VC_ASTRT2" address="ram:0x01C44110" size="4" volatile="true"/>
+    <symbol name="VP1_VC_ASTOP2" address="ram:0x01C44114" size="4" volatile="true"/>
+    <symbol name="VP1_VC_AVINT" address="ram:0x01C44118" size="4" volatile="true"/>
+    <symbol name="VP1_VC_ATHRLD" address="ram:0x01C4411C" size="4" volatile="true"/>
+    <symbol name="VP1_VC_AEVTCT" address="ram:0x01C44120" size="4" volatile="true"/>
+    <symbol name="VP1_VC_BSTAT" address="ram:0x01C44140" size="4" volatile="true"/>
+    <symbol name="VP1_VC_BCTL" address="ram:0x01C44144" size="4" volatile="true"/>
+    <symbol name="VP1_VC_BSTRT1" address="ram:0x01C44148" size="4" volatile="true"/>
+    <symbol name="VP1_VC_BSTOP1" address="ram:0x01C4414C" size="4" volatile="true"/>
+    <symbol name="VP1_VC_BSTRT2" address="ram:0x01C44150" size="4" volatile="true"/>
+    <symbol name="VP1_VC_BSTOP2" address="ram:0x01C44154" size="4" volatile="true"/>
+    <symbol name="VP1_VC_BVINT" address="ram:0x01C44158" size="4" volatile="true"/>
+    <symbol name="VP1_VC_BTHRLD" address="ram:0x01C4415C" size="4" volatile="true"/>
+    <symbol name="VP1_VC_BEVTCT" address="ram:0x01C44160" size="4" volatile="true"/>
+    <symbol name="VP1_TSI_CTL" address="ram:0x01C44180" size="4" volatile="true"/>
+    <symbol name="VP1_TSI_CLKINITL" address="ram:0x01C44184" size="4" volatile="true"/>
+    <symbol name="VP1_TSI_CLKINITM" address="ram:0x01C44188" size="4" volatile="true"/>
+    <symbol name="VP1_TSI_STCLKL" address="ram:0x01C4418C" size="4" volatile="true"/>
+    <symbol name="VP1_TSI_STCLKM" address="ram:0x01C44190" size="4" volatile="true"/>
+    <symbol name="VP1_TSI_STCMPL" address="ram:0x01C44194" size="4" volatile="true"/>
+    <symbol name="VP1_TSI_STCMPM" address="ram:0x01C44198" size="4" volatile="true"/>
+    <symbol name="VP1_TSI_STMSKL" address="ram:0x01C4419C" size="4" volatile="true"/>
+    <symbol name="VP1_TSI_STMSKM" address="ram:0x01C441A0" size="4" volatile="true"/>
+    <symbol name="VP1_TSI_TICKS" address="ram:0x01C441A4" size="4" volatile="true"/>
+    <symbol name="VP1_VD_STAT" address="ram:0x01C44200" size="4" volatile="true"/>
+    <symbol name="VP1_VD_CTL" address="ram:0x01C44204" size="4" volatile="true"/>
+    <symbol name="VP1_VD_FRMSZ" address="ram:0x01C44208" size="4" volatile="true"/>
+    <symbol name="VP1_VD_HBLNK" address="ram:0x01C4420C" size="4" volatile="true"/>
+    <symbol name="VP1_VD_VBLKS1" address="ram:0x01C44210" size="4" volatile="true"/>
+    <symbol name="VP1_VD_VBLKE1" address="ram:0x01C44214" size="4" volatile="true"/>
+    <symbol name="VP1_VD_VBLKS2" address="ram:0x01C44218" size="4" volatile="true"/>
+    <symbol name="VP1_VD_VBLKE2" address="ram:0x01C4421C" size="4" volatile="true"/>
+    <symbol name="VP1_VD_IMGOFF1" address="ram:0x01C44220" size="4" volatile="true"/>
+    <symbol name="VP1_VD_IMGSZ1" address="ram:0x01C44224" size="4" volatile="true"/>
+    <symbol name="VP1_VD_IMGOFF2" address="ram:0x01C44228" size="4" volatile="true"/>
+    <symbol name="VP1_VD_IMGSZ2" address="ram:0x01C4422C" size="4" volatile="true"/>
+    <symbol name="VP1_VD_FLDT1" address="ram:0x01C44230" size="4" volatile="true"/>
+    <symbol name="VP1_VD_FLDT2" address="ram:0x01C44234" size="4" volatile="true"/>
+    <symbol name="VP1_VD_THRLD" address="ram:0x01C44238" size="4" volatile="true"/>
+    <symbol name="VP1_VD_HSYNC" address="ram:0x01C4423C" size="4" volatile="true"/>
+    <symbol name="VP1_VD_VSYNS1" address="ram:0x01C44240" size="4" volatile="true"/>
+    <symbol name="VP1_VD_VSYNE1" address="ram:0x01C44244" size="4" volatile="true"/>
+    <symbol name="VP1_VD_VSYNS2" address="ram:0x01C44248" size="4" volatile="true"/>
+    <symbol name="VP1_VD_VSYNE2" address="ram:0x01C4424C" size="4" volatile="true"/>
+    <symbol name="VP1_VD_RELOAD" address="ram:0x01C44250" size="4" volatile="true"/>
+    <symbol name="VP1_VD_DISPEVT" address="ram:0x01C44254" size="4" volatile="true"/>
+    <symbol name="VP1_VD_CLIP" address="ram:0x01C44258" size="4" volatile="true"/>
+    <symbol name="VP1_VD_DEFVAL" address="ram:0x01C4425C" size="4" volatile="true"/>
+    <symbol name="VP1_VD_VINT" address="ram:0x01C44260" size="4" volatile="true"/>
+    <symbol name="VP1_VD_FBIT" address="ram:0x01C44264" size="4" volatile="true"/>
+    <symbol name="VP1_VD_VBIT1" address="ram:0x01C44268" size="4" volatile="true"/>
+    <symbol name="VP1_VD_VBIT2" address="ram:0x01C4426C" size="4" volatile="true"/>
+    <symbol name="VP2_PID" address="ram:0x01C48000" size="4" volatile="true"/>
+    <symbol name="VP2_PCR" address="ram:0x01C48004" size="4" volatile="true"/>
+    <symbol name="VP2_PFUNC" address="ram:0x01C48020" size="4" volatile="true"/>
+    <symbol name="VP2_PDIR" address="ram:0x01C48024" size="4" volatile="true"/>
+    <symbol name="VP2_PDIN" address="ram:0x01C48028" size="4" volatile="true"/>
+    <symbol name="VP2_PDOUT" address="ram:0x01C4802C" size="4" volatile="true"/>
+    <symbol name="VP2_PDSET" address="ram:0x01C48030" size="4" volatile="true"/>
+    <symbol name="VP2_PDCLR" address="ram:0x01C48034" size="4" volatile="true"/>
+    <symbol name="VP2_PIEN" address="ram:0x01C48038" size="4" volatile="true"/>
+    <symbol name="VP2_PIPO" address="ram:0x01C4803C" size="4" volatile="true"/>
+    <symbol name="VP2_PISTAT" address="ram:0x01C48040" size="4" volatile="true"/>
+    <symbol name="VP2_PICLR" address="ram:0x01C48044" size="4" volatile="true"/>
+    <symbol name="VP2_CTL" address="ram:0x01C480C0" size="4" volatile="true"/>
+    <symbol name="VP2_STAT" address="ram:0x01C480C4" size="4" volatile="true"/>
+    <symbol name="VP2_IE" address="ram:0x01C480C8" size="4" volatile="true"/>
+    <symbol name="VP2_IS" address="ram:0x01C480CC" size="4" volatile="true"/>
+    <symbol name="VP2_VC_STAT" address="ram:0x01C48100" size="4" volatile="true"/>
+    <symbol name="VP2_VC_CTL" address="ram:0x01C48104" size="4" volatile="true"/>
+    <symbol name="VP2_VC_ASTRT1" address="ram:0x01C48108" size="4" volatile="true"/>
+    <symbol name="VP2_VC_ASTOP1" address="ram:0x01C4810C" size="4" volatile="true"/>
+    <symbol name="VP2_VC_ASTRT2" address="ram:0x01C48110" size="4" volatile="true"/>
+    <symbol name="VP2_VC_ASTOP2" address="ram:0x01C48114" size="4" volatile="true"/>
+    <symbol name="VP2_VC_AVINT" address="ram:0x01C48118" size="4" volatile="true"/>
+    <symbol name="VP2_VC_ATHRLD" address="ram:0x01C4811C" size="4" volatile="true"/>
+    <symbol name="VP2_VC_AEVTCT" address="ram:0x01C48120" size="4" volatile="true"/>
+    <symbol name="VP2_VC_BSTAT" address="ram:0x01C48140" size="4" volatile="true"/>
+    <symbol name="VP2_VC_BCTL" address="ram:0x01C48144" size="4" volatile="true"/>
+    <symbol name="VP2_VC_BSTRT1" address="ram:0x01C48148" size="4" volatile="true"/>
+    <symbol name="VP2_VC_BSTOP1" address="ram:0x01C4814C" size="4" volatile="true"/>
+    <symbol name="VP2_VC_BSTRT2" address="ram:0x01C48150" size="4" volatile="true"/>
+    <symbol name="VP2_VC_BSTOP2" address="ram:0x01C48154" size="4" volatile="true"/>
+    <symbol name="VP2_VC_BVINT" address="ram:0x01C48158" size="4" volatile="true"/>
+    <symbol name="VP2_VC_BTHRLD" address="ram:0x01C4815C" size="4" volatile="true"/>
+    <symbol name="VP2_VC_BEVTCT" address="ram:0x01C48160" size="4" volatile="true"/>
+    <symbol name="VP2_TSI_CTL" address="ram:0x01C48180" size="4" volatile="true"/>
+    <symbol name="VP2_TSI_CLKINITL" address="ram:0x01C48184" size="4" volatile="true"/>
+    <symbol name="VP2_TSI_CLKINITM" address="ram:0x01C48188" size="4" volatile="true"/>
+    <symbol name="VP2_TSI_STCLKL" address="ram:0x01C4818C" size="4" volatile="true"/>
+    <symbol name="VP2_TSI_STCLKM" address="ram:0x01C48190" size="4" volatile="true"/>
+    <symbol name="VP2_TSI_STCMPL" address="ram:0x01C48194" size="4" volatile="true"/>
+    <symbol name="VP2_TSI_STCMPM" address="ram:0x01C48198" size="4" volatile="true"/>
+    <symbol name="VP2_TSI_STMSKL" address="ram:0x01C4819C" size="4" volatile="true"/>
+    <symbol name="VP2_TSI_STMSKM" address="ram:0x01C481A0" size="4" volatile="true"/>
+    <symbol name="VP2_TSI_TICKS" address="ram:0x01C481A4" size="4" volatile="true"/>
+    <symbol name="VP2_VD_STAT" address="ram:0x01C48200" size="4" volatile="true"/>
+    <symbol name="VP2_VD_CTL" address="ram:0x01C48204" size="4" volatile="true"/>
+    <symbol name="VP2_VD_FRMSZ" address="ram:0x01C48208" size="4" volatile="true"/>
+    <symbol name="VP2_VD_HBLNK" address="ram:0x01C4820C" size="4" volatile="true"/>
+    <symbol name="VP2_VD_VBLKS1" address="ram:0x01C48210" size="4" volatile="true"/>
+    <symbol name="VP2_VD_VBLKE1" address="ram:0x01C48214" size="4" volatile="true"/>
+    <symbol name="VP2_VD_VBLKS2" address="ram:0x01C48218" size="4" volatile="true"/>
+    <symbol name="VP2_VD_VBLKE2" address="ram:0x01C4821C" size="4" volatile="true"/>
+    <symbol name="VP2_VD_IMGOFF1" address="ram:0x01C48220" size="4" volatile="true"/>
+    <symbol name="VP2_VD_IMGSZ1" address="ram:0x01C48224" size="4" volatile="true"/>
+    <symbol name="VP2_VD_IMGOFF2" address="ram:0x01C48228" size="4" volatile="true"/>
+    <symbol name="VP2_VD_IMGSZ2" address="ram:0x01C4822C" size="4" volatile="true"/>
+    <symbol name="VP2_VD_FLDT1" address="ram:0x01C48230" size="4" volatile="true"/>
+    <symbol name="VP2_VD_FLDT2" address="ram:0x01C48234" size="4" volatile="true"/>
+    <symbol name="VP2_VD_THRLD" address="ram:0x01C48238" size="4" volatile="true"/>
+    <symbol name="VP2_VD_HSYNC" address="ram:0x01C4823C" size="4" volatile="true"/>
+    <symbol name="VP2_VD_VSYNS1" address="ram:0x01C48240" size="4" volatile="true"/>
+    <symbol name="VP2_VD_VSYNE1" address="ram:0x01C48244" size="4" volatile="true"/>
+    <symbol name="VP2_VD_VSYNS2" address="ram:0x01C48248" size="4" volatile="true"/>
+    <symbol name="VP2_VD_VSYNE2" address="ram:0x01C4824C" size="4" volatile="true"/>
+    <symbol name="VP2_VD_RELOAD" address="ram:0x01C48250" size="4" volatile="true"/>
+    <symbol name="VP2_VD_DISPEVT" address="ram:0x01C48254" size="4" volatile="true"/>
+    <symbol name="VP2_VD_CLIP" address="ram:0x01C48258" size="4" volatile="true"/>
+    <symbol name="VP2_VD_DEFVAL" address="ram:0x01C4825C" size="4" volatile="true"/>
+    <symbol name="VP2_VD_VINT" address="ram:0x01C48260" size="4" volatile="true"/>
+    <symbol name="VP2_VD_FBIT" address="ram:0x01C48264" size="4" volatile="true"/>
+    <symbol name="VP2_VD_VBIT1" address="ram:0x01C48268" size="4" volatile="true"/>
+    <symbol name="VP2_VD_VBIT2" address="ram:0x01C4826C" size="4" volatile="true"/>
+    <symbol name="VICCTL" address="ram:0x01C4C000" size="4" volatile="true"/>
+    <symbol name="VICIN" address="ram:0x01C4C004" size="4" volatile="true"/>
+    <symbol name="VPDIV" address="ram:0x01C4C008" size="4" volatile="true"/>
+    <symbol name="TXIDVER" address="ram:0x01C80000" size="4" volatile="true"/>
+    <symbol name="TXCONTROL" address="ram:0x01C80004" size="4" volatile="true"/>
+    <symbol name="TXTEARDOWN" address="ram:0x01C80008" size="4" volatile="true"/>
+    <symbol name="RXIDVER" address="ram:0x01C80010" size="4" volatile="true"/>
+    <symbol name="RXCONTROL" address="ram:0x01C80014" size="4" volatile="true"/>
+    <symbol name="RXTEARDOWN" address="ram:0x01C80018" size="4" volatile="true"/>
+    <symbol name="RXMBPENABLE" address="ram:0x01C80100" size="4" volatile="true"/>
+    <symbol name="RXUNICASTSET" address="ram:0x01C80104" size="4" volatile="true"/>
+    <symbol name="RXUNICASTCLEAR" address="ram:0x01C80108" size="4" volatile="true"/>
+    <symbol name="RXMAXLEN" address="ram:0x01C8010C" size="4" volatile="true"/>
+    <symbol name="RXBUFFEROFFSET" address="ram:0x01C80110" size="4" volatile="true"/>
+    <symbol name="RXFILTERLOWTHRESH" address="ram:0x01C80114" size="4" volatile="true"/>
+    <symbol name="RX0FLOWTHRESH" address="ram:0x01C80120" size="4" volatile="true"/>
+    <symbol name="RX1FLOWTHRESH" address="ram:0x01C80124" size="4" volatile="true"/>
+    <symbol name="RX3FLOWTHRESH" address="ram:0x01C8012C" size="4" volatile="true"/>
+    <symbol name="RX5FLOWTHRESH" address="ram:0x01C80134" size="4" volatile="true"/>
+    <symbol name="RX7FLOWTHRESH" address="ram:0x01C8013C" size="4" volatile="true"/>
+    <symbol name="RX1FREEBUFFER" address="ram:0x01C80144" size="4" volatile="true"/>
+    <symbol name="RX3FREEBUFFER" address="ram:0x01C8014C" size="4" volatile="true"/>
+    <symbol name="RX5FREEBUFFER" address="ram:0x01C80154" size="4" volatile="true"/>
+    <symbol name="RX7FREEBUFFER" address="ram:0x01C8015C" size="4" volatile="true"/>
+    <symbol name="MACSTATUS" address="ram:0x01C80164" size="4" volatile="true"/>
+    <symbol name="TXINTSTATRAW" address="ram:0x01C80170" size="4" volatile="true"/>
+    <symbol name="TXINTSTATMASKED" address="ram:0x01C80174" size="4" volatile="true"/>
+    <symbol name="TXINTMASKSET" address="ram:0x01C80178" size="4" volatile="true"/>
+    <symbol name="TXINTMASKCLEAR" address="ram:0x01C8017C" size="4" volatile="true"/>
+    <symbol name="MACINVECTOR" address="ram:0x01C80180" size="4" volatile="true"/>
+    <symbol name="RXINTSTATRAW" address="ram:0x01C80190" size="4" volatile="true"/>
+    <symbol name="RXINTSTATMASKED" address="ram:0x01C80194" size="4" volatile="true"/>
+    <symbol name="RXINTMASKSET" address="ram:0x01C80198" size="4" volatile="true"/>
+    <symbol name="RXINTMASKCLEAR" address="ram:0x01C8019C" size="4" volatile="true"/>
+    <symbol name="MACINTSTATRAW" address="ram:0x01C801A0" size="4" volatile="true"/>
+    <symbol name="MACINTSTATMASKED" address="ram:0x01C801A4" size="4" volatile="true"/>
+    <symbol name="MACINTMASKSET" address="ram:0x01C801A8" size="4" volatile="true"/>
+    <symbol name="MACINTMASKCLEAR" address="ram:0x01C801AC" size="4" volatile="true"/>
+    <symbol name="MACADDRL0" address="ram:0x01C801B0" size="4" volatile="true"/>
+    <symbol name="MACADDRL1" address="ram:0x01C801B4" size="4" volatile="true"/>
+    <symbol name="MACADDRL3" address="ram:0x01C801BC" size="4" volatile="true"/>
+    <symbol name="MACADDRL5" address="ram:0x01C801C4" size="4" volatile="true"/>
+    <symbol name="MACADDRL7" address="ram:0x01C801CC" size="4" volatile="true"/>
+    <symbol name="MACADDRH" address="ram:0x01C801D4" size="4" volatile="true"/>
+    <symbol name="MACHASH1" address="ram:0x01C801D8" size="4" volatile="true"/>
+    <symbol name="MACHASH2" address="ram:0x01C801DC" size="4" volatile="true"/>
+    <symbol name="BOFFTEST" address="ram:0x01C801E0" size="4" volatile="true"/>
+    <symbol name="TPACETEST" address="ram:0x01C801E4" size="4" volatile="true"/>
+    <symbol name="RXPAUSE" address="ram:0x01C801E8" size="4" volatile="true"/>
+    <symbol name="TXPAUSE" address="ram:0x01C801EC" size="4" volatile="true"/>
+    <symbol name="RXGOODFRAMES" address="ram:0x01C80200" size="4" volatile="true"/>
+    <symbol name="RXBCASTFRAMES" address="ram:0x01C80204" size="4" volatile="true"/>
+    <symbol name="RXMCASTFRAMES" address="ram:0x01C80208" size="4" volatile="true"/>
+    <symbol name="RXPAUSEFRAMES" address="ram:0x01C8020C" size="4" volatile="true"/>
+    <symbol name="RXCRCERRORS" address="ram:0x01C80210" size="4" volatile="true"/>
+    <symbol name="RXALIGNCODEERRORS" address="ram:0x01C80214" size="4" volatile="true"/>
+    <symbol name="RXOVERSIZED" address="ram:0x01C80218" size="4" volatile="true"/>
+    <symbol name="RXJABBER" address="ram:0x01C8021C" size="4" volatile="true"/>
+    <symbol name="RXUNDERSIZED" address="ram:0x01C80220" size="4" volatile="true"/>
+    <symbol name="RXFRAGMENTS" address="ram:0x01C80224" size="4" volatile="true"/>
+    <symbol name="RXFILTERED" address="ram:0x01C80228" size="4" volatile="true"/>
+    <symbol name="RXQOSFILTERED" address="ram:0x01C8022C" size="4" volatile="true"/>
+    <symbol name="RXOCTETS" address="ram:0x01C80230" size="4" volatile="true"/>
+    <symbol name="TXGOODFRAMES" address="ram:0x01C80234" size="4" volatile="true"/>
+    <symbol name="TXBCASTFRAMES" address="ram:0x01C80238" size="4" volatile="true"/>
+    <symbol name="TXMCASTFRAMES" address="ram:0x01C8023C" size="4" volatile="true"/>
+    <symbol name="TXPAUSEFRAMES" address="ram:0x01C80240" size="4" volatile="true"/>
+    <symbol name="TXDEFERRED" address="ram:0x01C80244" size="4" volatile="true"/>
+    <symbol name="TXCOLLISION" address="ram:0x01C80248" size="4" volatile="true"/>
+    <symbol name="TXSINGLECOLL" address="ram:0x01C8024C" size="4" volatile="true"/>
+    <symbol name="TXMULTICOLL" address="ram:0x01C80250" size="4" volatile="true"/>
+    <symbol name="TXEXCESSIVECOLL" address="ram:0x01C80254" size="4" volatile="true"/>
+    <symbol name="TXLATECOLL" address="ram:0x01C80258" size="4" volatile="true"/>
+    <symbol name="TXUNDERRUN" address="ram:0x01C8025C" size="4" volatile="true"/>
+    <symbol name="TXCARRIERSLOSS" address="ram:0x01C80260" size="4" volatile="true"/>
+    <symbol name="TXOCTETS" address="ram:0x01C80264" size="4" volatile="true"/>
+    <symbol name="FRAME64" address="ram:0x01C80268" size="4" volatile="true"/>
+    <symbol name="FRAME65T127" address="ram:0x01C8026C" size="4" volatile="true"/>
+    <symbol name="FRAME128T255" address="ram:0x01C80270" size="4" volatile="true"/>
+    <symbol name="FRAME256T511" address="ram:0x01C80274" size="4" volatile="true"/>
+    <symbol name="FRAME512T1023" address="ram:0x01C80278" size="4" volatile="true"/>
+    <symbol name="FRAME1024TUP" address="ram:0x01C8027C" size="4" volatile="true"/>
+    <symbol name="NETOCTETS" address="ram:0x01C80280" size="4" volatile="true"/>
+    <symbol name="RXSOFOVERRUNS" address="ram:0x01C80284" size="4" volatile="true"/>
+    <symbol name="RXMOFOVERRUNS" address="ram:0x01C80288" size="4" volatile="true"/>
+    <symbol name="RXDMAOVERRUNS" address="ram:0x01C8028C" size="4" volatile="true"/>
+    <symbol name="TX0HDP" address="ram:0x01C80600" size="4" volatile="true"/>
+    <symbol name="TX1HDP" address="ram:0x01C80604" size="4" volatile="true"/>
+    <symbol name="TX2HDP" address="ram:0x01C80608" size="4" volatile="true"/>
+    <symbol name="TX3HDP" address="ram:0x01C8060C" size="4" volatile="true"/>
+    <symbol name="TX4HDP" address="ram:0x01C80610" size="4" volatile="true"/>
+    <symbol name="TX5HDP" address="ram:0x01C80614" size="4" volatile="true"/>
+    <symbol name="TX6HDP" address="ram:0x01C80618" size="4" volatile="true"/>
+    <symbol name="TX7HDP" address="ram:0x01C8061C" size="4" volatile="true"/>
+    <symbol name="RX0HDP" address="ram:0x01C80620" size="4" volatile="true"/>
+    <symbol name="RX1HDP" address="ram:0x01C80624" size="4" volatile="true"/>
+    <symbol name="RX3HDP" address="ram:0x01C8062C" size="4" volatile="true"/>
+    <symbol name="RX5HDP" address="ram:0x01C80634" size="4" volatile="true"/>
+    <symbol name="RX7HDP" address="ram:0x01C8063C" size="4" volatile="true"/>
+    <symbol name="TX1INTACK" address="ram:0x01C80644" size="4" volatile="true"/>
+    <symbol name="TX2INTACK" address="ram:0x01C80648" size="4" volatile="true"/>
+    <symbol name="TX3INTACK" address="ram:0x01C8064C" size="4" volatile="true"/>
+    <symbol name="TX4INTACK" address="ram:0x01C80650" size="4" volatile="true"/>
+    <symbol name="TX5INTACK" address="ram:0x01C80654" size="4" volatile="true"/>
+    <symbol name="TX6INTACK" address="ram:0x01C80658" size="4" volatile="true"/>
+    <symbol name="TX7INTACK" address="ram:0x01C8065C" size="4" volatile="true"/>
+    <symbol name="RX0INTACK" address="ram:0x01C80660" size="4" volatile="true"/>
+    <symbol name="RX1INTACK" address="ram:0x01C80664" size="4" volatile="true"/>
+    <symbol name="RX3INTACK" address="ram:0x01C8066C" size="4" volatile="true"/>
+    <symbol name="RX5INTACK" address="ram:0x01C80674" size="4" volatile="true"/>
+    <symbol name="RX7INTACK" address="ram:0x01C8067C" size="4" volatile="true"/>
+    <symbol name="EWTRCTRL" address="ram:0x01C83000" size="4" volatile="true"/>
+    <symbol name="EWCTL" address="ram:0x01C83004" size="4" volatile="true"/>
+    <symbol name="EWINTTCNT" address="ram:0x01C83008" size="4" volatile="true"/>
+    <symbol name="MDIO_VERSION" address="ram:0x01C83800" size="4" volatile="true"/>
+    <symbol name="MDIO_CONTROL" address="ram:0x01C83804" size="4" volatile="true"/>
+    <symbol name="MDIO_ALIVE" address="ram:0x01C83808" size="4" volatile="true"/>
+    <symbol name="MDIO_LINK" address="ram:0x01C8380C" size="4" volatile="true"/>
+    <symbol name="MDIO_LINKINTRAW" address="ram:0x01C83810" size="4" volatile="true"/>
+    <symbol name="MDIO_LINKINTMASKED" address="ram:0x01C83814" size="4" volatile="true"/>
+    <symbol name="MDIO_USERINTRAW" address="ram:0x01C83818" size="4" volatile="true"/>
+    <symbol name="MDIO_USERINTMASKED" address="ram:0x01C8381C" size="4" volatile="true"/>
+    <symbol name="MDIO_USERINTMASKSET" address="ram:0x01C83820" size="4" volatile="true"/>
+    <symbol name="MDIO_USERINTMASKCLEAR" address="ram:0x01C83824" size="4" volatile="true"/>
+    <symbol name="MDIO_USERACCESS0" address="ram:0x01C83828" size="4" volatile="true"/>
+    <symbol name="MDIO_USERACCESS1" address="ram:0x01C8382C" size="4" volatile="true"/>
+    <symbol name="MDIO_USERPHYSEL0" address="ram:0x01C83830" size="4" volatile="true"/>
+    <symbol name="MDIO_USERPHYSEL1" address="ram:0x01C83834" size="4" volatile="true"/>
+    <symbol name="QOPT" address="ram:0x02000000" size="4" volatile="true"/>
+    <symbol name="QSRC" address="ram:0x02000004" size="4" volatile="true"/>
+    <symbol name="QCNT" address="ram:0x02000008" size="4" volatile="true"/>
+    <symbol name="QDST" address="ram:0x0200000C" size="4" volatile="true"/>
+    <symbol name="QIDX" address="ram:0x02000010" size="4" volatile="true"/>
+    <symbol name="QSOPT" address="ram:0x02000020" size="4" volatile="true"/>
+    <symbol name="QSSRC" address="ram:0x02000024" size="4" volatile="true"/>
+    <symbol name="QSCNT" address="ram:0x02000028" size="4" volatile="true"/>
+    <symbol name="QSDST" address="ram:0x0200002C" size="4" volatile="true"/>
+    <symbol name="QSIDX" address="ram:0x02000030" size="4" volatile="true"/>
+  </default_symbols>
+</processor_spec>
