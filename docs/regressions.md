@@ -133,6 +133,10 @@ language version 2 through `C6000BeDefaultLanguageTranslator`, the little-endian
 through Ghidra's default translator (8-byte `contextreg`), and both must decode in
 `dis6x` order.
 
+`tests/fixtures/upgrade-v3.py IMAGE [be]` copies a packed program saved with the version 3.0 languages,
+with compact slots, a protected load, latched branches and a staged write. `C6000UpgradeV3Test.java`
+checks that every instruction and context field is as it was saved.
+
 Hand-built fixtures list compact slots in execution order, one halfword per address.
 `tests/fixtures/compact_order.py` rewrites their big-endian images so each compact
 word's first slot is its 16 LSBs, as the hardware stores it.

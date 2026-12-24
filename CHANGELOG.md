@@ -8,6 +8,12 @@
   big-endian Ghidra accepts, and the analyzers need more room for what they record per instruction. No
   field moved. See `docs/internals.md`.
 
+* All eight languages are version 3.1, for the wider context register. A program saved with 3.0 is decoded
+  again when it is opened, and keeps every context field; one saved with an earlier version is upgraded
+  as before. Once saved, it no longer opens in an older build, so keep a packed copy. Review exact
+  schedules again after the upgrade, because a review hashes the context register. New fixture
+  `upgrade-v3`.
+
 * `C6000 Delay Slots` decodes the instruction behind the window of a 16-bit branch whose delay slot is a 32-bit
   instruction. Ghidra measures the slots with the branch's context (Ghidra #10242), counts that one as two and takes the
   first instruction behind the window along, without decoding it. The path on which the branch does not go ran into

@@ -182,6 +182,7 @@ CORE = [
     case("far-entry", "FarEntry", "C6000_FAR_ENTRY_OK", "json"),
     case("register-branch-tail", "RegisterBranchTail", "C6000_REGISTER_BRANCH_TAIL_OK", None, ["check"], analysis=True),
     case("upgrade-v1", "ElfCompact", "C6000_ELF_COMPACT_OK", None, ["upgraded"]),
+    case("upgrade-v3", "UpgradeV3", "C6000_UPGRADE_V3_OK", None),
     case("delay-window-forms", "DelayWindowForms", "C6000_DELAY_WINDOW_FORMS_OK", None, ["check"], analysis=True),
     case("switch-case-past-end", "SwitchCasePastEnd", "C6000_SWITCH_CASE_PAST_END_OK", None, analysis=True),
     case("pipeline-schedule", "PipelineSemantics", "C6000_PIPELINE_SEMANTICS_OK", None, ["decompiler.xml"]),
@@ -262,7 +263,7 @@ CORE = [
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact", "elf-code-pointer", "elf-code-pointer-callp"}
-GZF = {"upgrade-v1"}
+GZF = {"upgrade-v1", "upgrade-v3"}
 # Raw images loaded elsewhere than 0x1000.
 LOAD_BASE = {"device-map-c6747": "0x11800000", "code-pointer-header": "0x80001000",
              "code-pointer-slots": "0x80001000", "code-pointer-stray": "0x80001000"}

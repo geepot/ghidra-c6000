@@ -598,7 +598,19 @@ references, overrides and comments. Re-run auto-analysis afterwards so delay win
 calls are recovered from the corrected order. The big-endian C67x variants were never
 released at version 1.
 
-All eight languages are version 3.0: `contextreg` grew from 64 to 128 bits for latched
+All eight languages are version 3.1: `contextreg` grew from 128 to 256 bits. That takes a step of the
+minor version only. For one Ghidra needs no old language and no translator: it keeps the stored context,
+which it fits to a wider register at the end where the fields start, and decodes every instruction
+again from it (`ProgramDB.setLanguage`, `RegisterValue.adjustBytes`). No field moved, so all keep their
+values. The step is needed: Ghidra also keeps the context of each instruction's prototype, as a plain
+number that is read into the wrong bits of a wider register, so a program opened without it shows its
+compact code as other instructions.
+
+Decoding again keeps no flow the analyzers set by hand: a jump with a return in its delay slots goes to
+its listed target again, and its C can show paths the hardware does not take. Run auto-analysis again
+after opening such a program.
+
+Version 3.0: `contextreg` grew from 64 to 128 bits for latched
 branches. `data/languages/old/` describes each version 2 language. Little-endian ones
 have a `.trans` file, and Ghidra's default translator carries each field over by name.
 Big-endian ones have a Java translator (`C6000Be*V2LanguageTranslator`) that also primes
