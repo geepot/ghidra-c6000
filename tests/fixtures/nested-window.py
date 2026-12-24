@@ -3064,6 +3064,32 @@ CASES = [
 """ + RET + """{n}_z:
         MVK     .S1     0x45,A4
 """ + RET),
+    # The second jump sits where the first lands, and the code at x is reached only by that landing:
+    # the landing row keeps its reference when its own branch is latched after it, so the jump that is
+    # sure on the straight path stays conditional at x. a ? (b ? h(7) : 9) + 0x40 : 0x4c
+    ("landbr", True, """{n}:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .L2X    A4,B0
+        MV      .L1X    B4,A0
+||      MVK     .S1     9,A4
+  [ B0] B       .S1     {n}_x
+        NOP             3
+  [!B0] MVK     .S1     1,A0
+{n}_in:
+  [!A0] B       .S2     {n}_z
+        MVK     .S1     0,A0
+||      MVK     .L1     0xc,A4
+  [!A0] B       .S1     {n}_z
+{n}_x:
+  [ A0] B       .S1     {n}_h
+  [ A0] MVK     .S1     7,A4
+        NOP
+        NOP
+        NOP
+        ADDKPC  .S2     {n}_z,B3,0
+{n}_z:
+        ADDK    .S1     0x40,A4
+""" + RET),
     # Known-good (issue #110): callarm without the second jump, so the call keeps its whole window. a ? 2b + 16 : b + 7.
     ("callarm0", False, """{n}:
         STW     .D2T2   B3,*B15--[2]
@@ -4162,6 +4188,7 @@ LIFTED = {
     "valret": ["valret_h(7)", "valret_h(0x33)", "+ 0x40", "0x97"],
     # the a == 1 arm stays
     "cmpone": ["0x11", "0x33"],
+    "landbr": ["landbr_h(", "0xc", "= 9;"],
     "bnopnot": ["0x21", "bnopnot_h(0x33)", "0x45"],
     "threeway": ["^ 5", "+ 0x30", "+ 0x40"],
     "callzero": ["callzero_h(5)", "callzero_h(0x12d)", "callzero_h(3)"],
