@@ -53,10 +53,11 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 	/** On an LDW: drop the two low address bits (LdwLow). The bit is c_branch_terminal, which a load has no other use for. */
 	private static final String LDW_ALIGN = "c_branch_terminal";
 	private static final String[] FIELDS = { "c_staged", "c_defer", "c_defer_pair", "c_defer_reg", "c_cm1", "c_cm1_reg", "c_cm2", "c_cm2_reg", LDW_ALIGN };
-	/** Every field that changes native lifting only: staging, latched branches with their landings, implied guards (C6000ImpliedGuardAnalyzer) and software loops (C6000SoftwareLoops). */
+	/** Every field that changes native lifting only: staging, latched branches with their landings, implied guards (C6000ImpliedGuardAnalyzer), predicate regions (C6000RegionAnalyzer) and software loops (C6000SoftwareLoops). */
 	static final String[] LIFTING = { "c_staged", "c_defer", "c_defer_pair", "c_defer_reg", "c_cm1", "c_cm1_reg", "c_cm2", "c_cm2_reg",
 		"c_inert_wrap", "c_inert", "c_latch_t", "c_land1", "c_land1_ind", "c_land1_t", "c_land1_sure", "c_land1_disp",
 		"c_land2", "c_land2_ind", "c_land2_t", "c_land2_sure", "c_land2_disp", "c_guard", "c_guard_reg", "c_guard_nz",
+		"c_hoist", "c_hoist_n", "c_hoisted",
 		"c_spany", "c_sphead", "c_spkind", "c_spforce", "c_spmasked", "c_spbuf", "c_spmoved", "c_sphoist", "c_spback", "c_spback_disp",
 		"c_spexit_disp", "c_spwreg", "c_spwz", "c_spsave", "c_spsreg" };
 
@@ -154,7 +155,7 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 		if (language.getRegister("c_staged") == null) return new Register[0];
 		List<Register> fields = new ArrayList<>();
 		for (String name : STAGED_OR_LATCHED) fields.add(language.getRegister(name));
-		for (String name : new String[] { "c_guard", "c_spany" }) fields.add(language.getRegister(name));
+		for (String name : new String[] { "c_guard", "c_hoist", "c_hoisted", "c_spany" }) fields.add(language.getRegister(name));
 		return fields.toArray(Register[]::new);
 	}
 

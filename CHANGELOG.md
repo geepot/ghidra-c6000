@@ -4,6 +4,13 @@
 
 ### Changed
 
+* New analyzer `C6000 Predicate Regions`, on by default. Compiled code puts unrelated work between instructions on one
+  predicate, most of all in the delay slots of a conditional call: `[A0] B f`, `[A0] MVK 5,B4`, `MVK 3,A5`,
+  `[A0] MVK 7,A4`. The decompiler joins two tests of a predicate only where nothing runs between them, so an argument
+  reached the call merged with what its register held before, and the function got a parameter it does not have. The
+  analyzer moves such an instruction in front of the region where nothing in between depends on it. New
+  fixture `predicate-region`. See `docs/internals.md`.
+
 * New analyzer `C6000 Implied Guards`, on by default. Where an instruction's predicate register was set under another
   predicate (`[A0] MVK 0,A1 || [!A0] CMPLT 0,A11,A1`, then `[A1] STW A11,...`), the predicate implies a test of
   that other register, which the decompiler did not see. It joined the two writes before the store and showed the

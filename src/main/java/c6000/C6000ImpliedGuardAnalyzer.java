@@ -53,7 +53,7 @@ public final class C6000ImpliedGuardAnalyzer extends AbstractAnalyzer {
 				"another predicate, so the decompiler places the instruction where it runs",
 			AnalyzerType.FUNCTION_ANALYZER);
 		setDefaultEnablement(true);
-		// Last: after the functions, windows, staging, latched branches and software loops are final.
+		// Last: after the functions, windows, staging, latched branches, software loops and predicate regions are final.
 		setPriority(AnalysisPriority.DATA_TYPE_PROPOGATION.after().after().after().after());
 	}
 

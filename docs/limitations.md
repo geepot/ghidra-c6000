@@ -140,6 +140,10 @@ has the `C6000 Same-Packet Hazards` warning. A nested or reloading loop
 fixed cycle count, and a loop with a branch before it that lands after its second iteration has started keep one
 pass; the `C6000 Software Loop` bookmark names the reason.
 
+Where `C6000 Predicate Regions` moves an instruction out of a branch's delay slots, the C of that function has
+the decompiler's note `Removing unreachable block` at the branch: that block is the instruction's own p-code, which now
+stands in front of the region. Nothing is missing there.
+
 `C6000 Code Pointers` follows an address built by `MVK`/`MVKH` and a word of data that holds
 one, to the start of code no function owns and nothing falls into. A branch's own target is
 not such an address: a latched branch leaves it as a data reference, and the block it jumps to

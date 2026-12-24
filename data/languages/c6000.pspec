@@ -46,6 +46,9 @@
     <register name="c_guard" hidden="true"/>
     <register name="c_guard_reg" hidden="true"/>
     <register name="c_guard_nz" hidden="true"/>
+    <register name="c_hoist" hidden="true"/>
+    <register name="c_hoist_n" hidden="true"/>
+    <register name="c_hoisted" hidden="true"/>
     <register name="c_spany" hidden="true"/>
     <register name="c_sphead" hidden="true"/>
     <register name="c_spkind" hidden="true"/>

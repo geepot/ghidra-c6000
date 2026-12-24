@@ -167,6 +167,13 @@ define context contextreg
   c_guard       = (171,171) noflow
   c_guard_reg   = (172,174) noflow # the register as a creg (SPRUFE8B Table 3-9): 1 B0 ... 6 A0
   c_guard_nz    = (175,175) noflow # 1: skip where it is nonzero; 0: where it is zero
+  # Predicate regions, set by C6000 Predicate Regions: an unpredicated instruction between two
+  # members of a region on one predicate register moves up, behind an anchor before the region, so
+  # the members' tests are adjacent and the decompiler joins them (see c6000_hoist).
+  c_hoist       = (176,176) noflow # region anchor: the moved instructions' p-code follows its own
+  c_hoist_n     = (177,180) noflow # how many moved instructions follow it
+  c_hoisted     = (181,181) noflow # moved: no p-code here
+  # On a moved instruction c_hoist_n is 0 outside a delay slot, 1 in one, 2 in one where it writes only B3.
   # Software-pipelined loops lifted as loops, set by C6000 Software Loops where the loop buffer decodes a
   # body without flow (C6000SoftwareLoops.modelLoop). The body runs once per iteration, in issue order.
   # c_spany marks every instruction with one of these fields (the wrapper below).
@@ -716,10 +723,23 @@ Land2: is c_land2=3 & c_land2_ind=0 & LandTgt2 { local r:4 = C6000_LANDED; C6000
 @include "c6000_flow_delay.sinc"
 @include "c6000_semantics.sinc"
 define pcodeop c6000_pipeline;
+# A region anchor's moved instructions (C6000HoistPayload): their hardware p-code, in order, after
+# the anchor's own. A moved instruction's own p-code is skipped (the explicit build after the jump
+# keeps SLEIGH from building it first; the jump goes to inst_next, as for c_spmoved). The anchor has no branch of its own: the decompiler numbers
+# injected p-code after all of its instruction's, so a relative branch past the instruction's end, a
+# predicate's skip or a conditional call's, no longer finds that end (flow.cc findRelTarget).
+define pcodeop c6000_hoist;
 # The unreachable explicit build prevents SLEIGH from implicitly building the
 # operand BEFORE the userop. The native return hides the physical CFG; dynamic
 # injection supplies the exact scheduled CFG and its captured return target.
 :^instruction is c_schedule_entry=1 & instruction [ c_schedule_entry=0; c_flow_delay=0; ] { c6000_pipeline(); return [C6000_PIPE_RET]; build instruction; }
+:^instruction is c_schedule_entry=0 & c_spany=0 & c_staged=0 & c_hoisted=1 & c_hoist_n=0 & instruction [ c_hoisted=0; ] { goto inst_next; build instruction; }
+# In a delay slot inst_next is the slot's own next address, not the p-code behind it. A label there keeps the ops the jump
+# passes as an unreachable block, which the decompiler warns of. ADDKPC, which only writes the link, runs instead, and
+# B3 gets its value back: the decompiler drops both.
+:^instruction is c_schedule_entry=0 & c_spany=0 & c_staged=0 & c_hoisted=1 & c_hoist_n=1 & instruction [ c_hoisted=0; c_hoist_n=0; ] { goto <moved>; build instruction; <moved> }
+:^instruction is c_schedule_entry=0 & c_spany=0 & c_staged=0 & c_hoisted=1 & c_hoist_n=2 & instruction [ c_hoisted=0; c_hoist_n=0; ] { local link:4 = B3; build instruction; B3 = link; }
+:^instruction is c_schedule_entry=0 & c_spany=0 & c_staged=0 & c_hoisted=0 & c_hoist=1 & instruction [ c_hoist=0; c_hoist_n=0; ] { build instruction; c6000_hoist(); }
 :^instruction is c_schedule_entry=0 & c_spany=0 & c_staged=1 & StagePre & StagePost & StageCommit1 & StageCommit2 & Land1 & Land2 & instruction [ c_staged=0; ]
 { build StagePre; build instruction; build StagePost; build StageCommit1; build StageCommit2; build Land1; build Land2; }
 # Software-pipelined loops lifted as loops (c_spany). c6000_sphoist: the moved masked instructions' p-code
@@ -781,7 +801,7 @@ SpBack: is c_spback=1 & c_spkind=0 & SpBackTarget & SpWCond
 # before c6000_sprestore keeps the reader's own predicate skip off the CALLOTHER (its injected ops are renumbered).
 :^instruction is c_schedule_entry=0 & c_spany=1 & c_spmoved=0 & c_spsave=2 & SpHead & SpSkip & SpTail & SpBack & instruction [ c_spany=0; ]
 { build SpHead; local skip:1 = SpSkip; if (skip != 0) goto <done>; c6000_sprename(); build instruction; local back:1 = 0; c6000_sprestore(); <done> local end:1 = 0; build SpTail; build SpBack; }
-with : c_schedule_entry=0 & c_spany=0 & c_staged=0 {
+with : c_schedule_entry=0 & c_spany=0 & c_staged=0 & c_hoisted=0 & c_hoist=0 {
 # Figure F-8 pointer branches use op=110 (IRP) or 111 (NRP).
 # The op field overlaps the five-bit register field of Figure F-7; match
 # these fully encoded forms before the general B-register constructors.

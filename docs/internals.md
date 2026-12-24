@@ -337,6 +337,18 @@ neither staged nor latched nor marked for a software loop, gets one, since the b
 fields are lifting fields: `C6000PacketStagingAnalyzer.hardware` leaves them out, so the
 pipeline models, the call analyzer and the schedule hashes do not see them.
 
+### Predicate regions
+
+A region is a straight line in p-code order whose members are 32-bit instructions predicated on one register and
+the transfer of a branch on it; nothing in it writes that register. `C6000RegionAnalyzer` takes each unpredicated
+instruction between two members and moves it in front of the first, where nothing it passes writes what it reads or
+reads or writes what it writes, and no load or store passes a store. It is marked `c_hoisted` and has no p-code in
+place (in a delay slot its p-code is passed over by a jump inside the branch's, or undone for the link that
+`ADDKPC` writes; `c_hoist_n` says which); `C6000HoistPayload` gives its hardware p-code to the userop `c6000_hoist` behind an anchor, the nearest
+instruction before the region that is unpredicated and outside any delay window (`c_hoist`, `c_hoist_n`). An
+instruction that is staged, latched or marked for a software loop ends a region, and so does one with a flow or a userop.
+These are lifting fields too.
+
 ### Software-pipelined loops
 
 The loop buffer runs an SPLOOP body once per initiation interval, several iterations at a time, without a

@@ -972,6 +972,22 @@ public final class C6000DelaySlots {
         }
     }
 
+    /**
+     * The instructions in {@code owner}'s native delay window, counted in the listing (0 when it has none).
+     * Not {@code getDelaySlotDepth()}: Ghidra re-parses the slots with the owner's context (Ghidra #10242),
+     * so a window that mixes 32-bit and compact instructions or holds a fetch-packet header is miscounted
+     * (an 88-byte window of 23 instructions counts 13). Header words count, as the listing steps them.
+     */
+    static int slots(Program p, Instruction owner) {
+        if (owner.getDelaySlotDepth() == 0) return 0;
+        Address last = owner.getMaxAddress().add(owner.getPrototype().getDelaySlotByteCount());
+        int n = 0;
+        for (Instruction cur = p.getListing().getInstructionAfter(owner.getAddress()); cur != null
+                && cur.getAddress().compareTo(last) <= 0 && cur.isInDelaySlot(); cur = p.getListing().getInstructionAfter(cur.getAddress()))
+            n++;
+        return n;
+    }
+
     /** The instruction that owns {@code ins} when it is a delay slot, else {@code ins}. */
     static Instruction unitOwner(Program p, Instruction ins) {
         Instruction owner = ins;
