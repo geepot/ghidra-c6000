@@ -274,45 +274,250 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 
 	/**
 	 * The interrupt service table: sixteen fetch packets, one per interrupt, from the address in
-	 * ISTP (SPRUFE8B 5.1.2, Interrupt Service Table; 2.8.8, ISTP). Code that copies PCE1, the
+	 * ISTP (SPRUFE8B 5.1.2, Interrupt Service Table; 2.8.11, ISTP). Code that copies PCE1, the
 	 * address of its own fetch packet, into ISTP says that its packet is the table's first: start-up
 	 * code in the reset vector does (MVC PCE1,r ; MVC r,ISTP). Each of the sixteen packets from there
 	 * is then an entry the processor branches to, whatever else names it.
+	 * <p>
+	 * Code may also write an address it builds (MVK/MVKH) or loads from an initialized word. The
+	 * table is then at that address's 1K-byte boundary (ISTB, 5.1.2.2), but a table may be copied
+	 * there at run time first (5.1.2.2, Example 5-1), over memory that holds something else in the
+	 * image. So it is followed only where every path into the MVC gives the same address, and the
+	 * table's 512 bytes are loaded, executable and still nothing: no instruction, data or function.
 	 */
 	private static void vectors(Program program, AutoAnalysisManager analysis, java.util.Set<Address> found, TaskMonitor monitor)
 			throws CancelledException {
 		var listing = program.getListing();
 		Register istp = program.getRegister("ISTP"), pce1 = program.getRegister("PCE1");
 		if (istp == null || pce1 == null) return;
+		C6000CallAnalyzer.Walker walker = null;
+		java.util.List<Address> tables = new java.util.ArrayList<>();
 		for (Instruction listed : listing.getInstructions(true)) {
 			monitor.checkCancelled();
 			Instruction insn = C6000PacketStagingAnalyzer.hardware(listed);
 			if (!C6000CallAnalyzer.baseName(insn).startsWith("MVC") || insn.getNumOperands() != 2 || !istp.equals(insn.getRegister(1))) continue;
 			Register carried = insn.getRegister(0);
+			if (carried == null) continue;
 			// The write of that register just before, with nothing between that could change it.
+			boolean fromPce1 = false;
 			Instruction writer = listing.getInstructionBefore(listed.getMinAddress());
-			for (int back = 0; back < 4 && writer != null && carried != null; back++, writer = listing.getInstructionBefore(writer.getMinAddress())) {
+			for (int back = 0; back < 4 && writer != null; back++, writer = listing.getInstructionBefore(writer.getMinAddress())) {
 				Instruction hard = C6000PacketStagingAnalyzer.hardware(writer);
 				if (java.util.Arrays.asList(hard.getResultObjects()).contains(carried)) {
-					if (!C6000CallAnalyzer.baseName(hard).startsWith("MVC") || !pce1.equals(hard.getRegister(0))) break;
-					Address table = writer.getMinAddress().getNewAddress(writer.getMinAddress().getOffset() & ~31L);
-					for (int k = 0; k < VECTORS.length; k++) {
-						Address vector = table.add(32L * k);
-						var block = program.getMemory().getBlock(vector);
-						if (block == null || !block.isInitialized() || listing.getDefinedDataContaining(vector) != null) continue;
-						try {
-							program.getSymbolTable().addExternalEntryPoint(vector);
-							if (program.getSymbolTable().getPrimarySymbol(vector) == null || program.getSymbolTable().getPrimarySymbol(vector).getSource() == SourceType.DEFAULT)
-								program.getSymbolTable().createLabel(vector, "vector_" + VECTORS[k], SourceType.ANALYSIS);
-						}
-						catch (Exception e) {
-							continue;
-						}
-						if (program.getFunctionManager().getFunctionAt(vector) == null && found.add(vector)) make(program, analysis, vector);
+					if (C6000CallAnalyzer.baseName(hard).startsWith("MVC") && pce1.equals(hard.getRegister(0))) {
+						tables.add(writer.getMinAddress().getNewAddress(writer.getMinAddress().getOffset() & ~31L));
+						fromPce1 = true;
 					}
 					break;
 				}
 			}
+			if (fromPce1) continue;
+			if (walker == null) walker = new C6000CallAnalyzer.Walker(program);
+			Long value = istpValue(program, walker, listed, carried);
+			if (value == null) continue;
+			Address table = listed.getMinAddress().getNewAddress(value & ~0x3ffL);
+			if (vacant(program, table)) tables.add(table);
+		}
+		for (Address table : tables) {
+			for (int k = 0; k < VECTORS.length; k++) {
+				Address vector = table.add(32L * k);
+				var block = program.getMemory().getBlock(vector);
+				if (block == null || !block.isInitialized() || listing.getDefinedDataContaining(vector) != null) continue;
+				try {
+					program.getSymbolTable().addExternalEntryPoint(vector);
+					if (program.getSymbolTable().getPrimarySymbol(vector) == null || program.getSymbolTable().getPrimarySymbol(vector).getSource() == SourceType.DEFAULT)
+						program.getSymbolTable().createLabel(vector, "vector_" + VECTORS[k], SourceType.ANALYSIS);
+				}
+				catch (Exception e) {
+					continue;
+				}
+				if (program.getFunctionManager().getFunctionAt(vector) == null && found.add(vector)) {
+					// Decoded within the table: an interrupt service fetch packet is exactly 8 words and
+					// branches away (SPRUFE8B 5.1.2.1), so what lies behind the last one is not run on into.
+					if (listing.getInstructionAt(vector) == null)
+						new ghidra.app.cmd.disassemble.DisassembleCommand(vector,
+							new ghidra.program.model.address.AddressSet(table, table.add(VECTORS.length * 32L - 1)), true).applyTo(program);
+					analysis.createFunction(vector, false);
+				}
+			}
+		}
+	}
+
+	/** LDW's delay slots (SPRUFE8B 4.2.5). */
+	private static final int LOAD_DELAY = 4;
+
+	/** A table's 512 bytes from {@code table}: loaded, executable, and no instruction, data or function yet. */
+	private static boolean vacant(Program program, Address table) {
+		Address last;
+		try {
+			last = table.addNoWrap(VECTORS.length * 32L - 1);
+		}
+		catch (ghidra.program.model.address.AddressOverflowException e) {
+			return false;
+		}
+		var span = new ghidra.program.model.address.AddressSet(table, last);
+		if (!program.getMemory().getLoadedAndInitializedAddressSet().contains(span)) return false;
+		for (var block : program.getMemory().getBlocks())
+			if (span.intersects(block.getStart(), block.getEnd()) && !block.isExecute()) return false;
+		var listing = program.getListing();
+		return !listing.getInstructions(span, true).hasNext() && !listing.getDefinedData(span, true).hasNext() &&
+			!program.getFunctionManager().getFunctionsOverlapping(span).hasNext();
+	}
+
+	/**
+	 * The value {@code r} holds where {@code mvc} reads it, if every path into it gives the same one:
+	 * the straight line before it from the nearest label (what comes in there, by a call or a jump,
+	 * starts that line with nothing known), and each jump into {@code mvc} itself: the code before the
+	 * jump from its own nearest label, the jump and its window. Null where a path does not decide it.
+	 */
+	private static Long istpValue(Program program, C6000CallAnalyzer.Walker walker, Instruction mvc, Register r) {
+		var listing = program.getListing();
+		java.util.List<java.util.List<Instruction>> paths = new java.util.ArrayList<>();
+		java.util.List<Integer> vias = new java.util.ArrayList<>();
+		paths.add(fromLabel(program, walker.lookBack(mvc)));
+		vias.add(-1);
+		for (Reference ref : program.getReferenceManager().getReferencesTo(mvc.getMinAddress())) {
+			if (!ref.getReferenceType().isFlow() || ref.getReferenceType().isFallthrough()) continue;
+			if (!ref.getReferenceType().isJump()) return null;
+			Instruction from = listing.getInstructionAt(ref.getFromAddress());
+			Instruction jump = from == null ? null : walker.entering(from, mvc.getMinAddress());
+			java.util.List<Instruction> slots = jump == null ? null : walker.window(jump);
+			if (slots == null) return null;
+			java.util.List<Instruction> path = new java.util.ArrayList<>(fromLabel(program, walker.lookBack(jump)));
+			vias.add(path.size());
+			path.add(jump);
+			path.addAll(slots);
+			paths.add(path);
+		}
+		Long value = null;
+		for (int k = 0; k < paths.size(); k++) {
+			Long here = valueOn(program, walker, paths.get(k), vias.get(k), r, mvc);
+			if (here == null || (value != null && !value.equals(here))) return null;
+			value = here;
+		}
+		return value;
+	}
+
+	/** {@code path} from its last row that a jump enters: what comes before may have come from anywhere. */
+	private static java.util.List<Instruction> fromLabel(Program program, java.util.List<Instruction> path) {
+		for (int k = path.size() - 1; k > 0; k--)
+			for (Reference ref : program.getReferenceManager().getReferencesTo(path.get(k).getMinAddress()))
+				if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough()) return path.subList(k, path.size());
+		return path;
+	}
+
+	/**
+	 * The value {@code r} holds after {@code path}, whose jump at {@code via} (if not negative) is taken:
+	 * constants (MVK/MVKH, Walker.track) and a word LDW reads from an address they make, in initialized
+	 * memory. An execute packet's members read what was there before it (SPRUFE8B 3.4). A predicated
+	 * write counts only where a branch on the same flag, unchanged, decides it: taken, or fallen with the
+	 * path past its window (3.6).
+	 */
+	private static Long valueOn(Program program, C6000CallAnalyzer.Walker walker, java.util.List<Instruction> path, int via, Register r,
+			Instruction mvc) {
+		Address next = mvc.getMinAddress();
+		// A load's result lands four delay slots after it issues (SPRUFE8B 4.2.5): the MVC must issue after.
+		java.util.List<Instruction> whole = new java.util.ArrayList<>(path);
+		whole.add(mvc);
+		int[] cycles = walker.issueCycles(whole);
+		java.util.Map<Register, Integer> lands = new java.util.HashMap<>(), landing = new java.util.HashMap<>();
+		java.util.Map<Register, long[]> regs = new java.util.HashMap<>();
+		java.util.Map<Register, long[]> atPacket = new java.util.HashMap<>();
+		java.util.Map<Register, long[]> pending = new java.util.HashMap<>();
+		java.util.Set<Register> lost = new java.util.HashSet<>();
+		for (int k = 0; k < path.size(); k++) {
+			Instruction insn = C6000PacketStagingAnalyzer.hardware(path.get(k));
+			if (k == 0 || !parallelWithNext(program, C6000PacketStagingAnalyzer.hardware(path.get(k - 1)))) atPacket = new java.util.HashMap<>(regs);
+			Boolean runs = runs(program, walker, path, via, k, next);
+			if (!Boolean.FALSE.equals(runs)) {
+				java.util.List<Register> written = new java.util.ArrayList<>();
+				for (Object result : insn.getResultObjects()) if (result instanceof Register w) written.add(w);
+				Long loaded = Boolean.TRUE.equals(runs) ? loadedWord(program, insn, atPacket) : null;
+				java.util.Map<Register, long[]> scratch = new java.util.HashMap<>(atPacket);
+				Register known = loaded != null || !Boolean.TRUE.equals(runs) ? null : walker.track(insn, scratch);
+				for (Register w : written) {
+					if (loaded != null && written.size() == 1) {
+						pending.put(w, new long[] { loaded, C6000CallAnalyzer.FULL });
+						landing.put(w, cycles[k] + 1 + LOAD_DELAY);
+					}
+					else if (w.equals(known)) pending.put(w, scratch.get(w));
+					else lost.add(w);
+				}
+			}
+			if (k == path.size() - 1 || !parallelWithNext(program, insn)) {
+				for (Register w : lost) regs.keySet().removeIf(known -> known.equals(w) || known.contains(w) || w.contains(known));
+				for (Register w : lost) lands.remove(w);
+				for (var e : pending.entrySet()) {
+					lands.remove(e.getKey());
+					if (landing.containsKey(e.getKey())) lands.put(e.getKey(), landing.get(e.getKey()));
+					regs.keySet().removeIf(known -> known.equals(e.getKey()) || known.contains(e.getKey()) || e.getKey().contains(known));
+					regs.put(e.getKey(), e.getValue());
+				}
+				lost.clear();
+				pending.clear();
+				landing.clear();
+			}
+		}
+		long[] value = regs.get(r);
+		if (lands.containsKey(r) && lands.get(r) > cycles[whole.size() - 1]) return null;
+		return value != null && value[1] == C6000CallAnalyzer.FULL ? value[0] & 0xffffffffL : null;
+	}
+
+	/**
+	 * Whether the row at {@code k} runs on {@code path}: true unpredicated; else decided by the nearest
+	 * branch on the same flag at or before it (or in its packet), the flag unchanged between: taken (the
+	 * path's jump at {@code via}) it runs on that branch's predicate, fallen (the path goes past its
+	 * window) on the other. Null where nothing decides.
+	 */
+	private static Boolean runs(Program program, C6000CallAnalyzer.Walker walker, java.util.List<Instruction> path, int via, int k,
+			Address next) {
+		String mine = C6000CallAnalyzer.predicate(C6000PacketStagingAnalyzer.hardware(path.get(k)));
+		if (mine == null) return true;
+		String flag = mine.replace("!", "");
+		int end = k;
+		while (end + 1 < path.size() && parallelWithNext(program, C6000PacketStagingAnalyzer.hardware(path.get(end)))) end++;
+		for (int j = end; j >= 0; j--) {
+			Instruction t = C6000PacketStagingAnalyzer.hardware(path.get(j));
+			String theirs = C6000CallAnalyzer.predicate(t);
+			if (theirs == null || !C6000CallAnalyzer.Walker.transfer(t) || !theirs.replace("!", "").equals(flag)) continue;
+			Register reg = program.getRegister(flag);
+			if (reg == null || (j < k && !walker.unchanged(path, j, k, reg))) return null;
+			if (j == via) return mine.equals(theirs);
+			java.util.List<Instruction> slots = walker.window(path.get(j));
+			if (slots == null) return null;
+			// Fallen only where the path goes on past the window: a row after it runs, or the window ends
+			// the path and what comes next, the MVC, is not where the branch goes.
+			Address last = (slots.isEmpty() ? path.get(j) : slots.get(slots.size() - 1)).getMinAddress();
+			int lastAt = -1;
+			for (int i = j; i < path.size() && lastAt < 0; i++) if (path.get(i).getMinAddress().equals(last)) lastAt = i;
+			if (lastAt < 0) return null;
+			if (lastAt == path.size() - 1 && java.util.Arrays.asList(t.getFlows()).contains(next)) return null;
+			return !mine.equals(theirs);
+		}
+		return null;
+	}
+
+	/**
+	 * The word an LDW *R or *+R[k] reads where R holds a constant, from initialized memory (SPRUFE8B
+	 * 3.9.3: *+R[k] scales k by 4); null for any other instruction or form.
+	 */
+	private static Long loadedWord(Program program, Instruction insn, java.util.Map<Register, long[]> regs) {
+		String name = C6000CallAnalyzer.baseName(insn);
+		if (!name.startsWith("LDW") || insn.getNumOperands() < 2) return null;
+		String text = insn.toString();
+		String mode = text.substring(text.indexOf(' ') + 1, text.lastIndexOf(',')).replace(" ", "");
+		java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\*\\+?([AB][0-9]+)(\\[(0x[0-9a-fA-F]+|[0-9]+)\\])?").matcher(mode);
+		if (!m.matches() || (!mode.startsWith("*+") && m.group(3) != null && Long.decode(m.group(3)) != 0)) return null;
+		long[] base = regs.get(program.getRegister(m.group(1)));
+		if (base == null || base[1] != C6000CallAnalyzer.FULL) return null;
+		long offset = m.group(3) == null ? 0 : Long.decode(m.group(3)) * 4;
+		try {
+			Address at = insn.getMinAddress().getNewAddress((base[0] + offset) & 0xffffffffL);
+			if (!program.getMemory().getLoadedAndInitializedAddressSet().contains(at, at.add(3))) return null;
+			return program.getMemory().getInt(at) & 0xffffffffL;
+		}
+		catch (Exception e) {
+			return null;
 		}
 	}
 

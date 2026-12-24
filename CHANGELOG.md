@@ -4,6 +4,17 @@
 
 ### Changed
 
+* `C6000 Code Pointers` also finds an interrupt service table that `ISTP` is pointed at by an
+  address the code builds (`MVK`/`MVKH`) or loads from an initialized word, as start-up code
+  that keeps the table's address in a variable does. The table is at that address's 1K-byte
+  boundary (ISTB). A table can be copied to its address at run time (`SPRUFE8B` 5.1.2.2,
+  Example 5-1), so it is followed only where every path into the `MVC` gives the same address
+  and the table's 512 bytes are loaded, executable, and not yet code, data or a function. A
+  table's vectors, also those found from `PCE1`, are decoded within the table: a service fetch
+  packet is exactly 8 words (5.1.2.1), and the last one's delay slots no longer run on into
+  what follows (a bad-instruction error there kept Ghidra from typing the pointers behind it).
+  New fixture `interrupt-table-word`.
+
 * `C6000 Code Pointers` finds the routine of a switch that nothing calls, jumps to or names, as dead code
   a linker keeps. The words of its table made each case a function of its own and left the routine
   undecoded. Where the undecoded bytes just before a case hold the TI compiler's dispatch (`MVK`/`MVKH` of

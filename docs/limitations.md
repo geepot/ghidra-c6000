@@ -138,8 +138,12 @@ in the image is not found; `C6000 Unowned Code` notes decoded code that belongs 
 
 The interrupt service table is found where code copies `PCE1`, the address of its own fetch
 packet, into `ISTP` (start-up code in the reset vector does): the sixteen fetch packets from
-there become entry points, `vector_RESET` to `vector_INT15`. A table that `ISTP` is pointed at
-by a constant, or one copied elsewhere at run time, is not followed.
+there become entry points, `vector_RESET` to `vector_INT15`. So is a table that `ISTP` is
+pointed at by an address the code builds or loads from an initialized word, where every path
+into the write gives the same address and the table's 512 bytes are loaded, executable, and
+not yet anything else. A table copied to its address at run time, over memory that holds other
+code or nothing in the image, is not followed, nor is an address that reaches `ISTP` any
+other way (through a call, or a word the code writes first).
 
 `C6000 Unreferenced Functions` is a guess, and off by default. Enabled, it first decodes what
 follows a return (`BNOP B3,5`, or the last delay slot of `B B3`), where that passes for a
