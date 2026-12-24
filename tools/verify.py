@@ -97,6 +97,7 @@ CORE = [
     case("abi-pairs", "AbiPairs", "C6000_ABI_PAIRS_OK", None, analysis=True),
     case("circular-mask-switch", "CircularMaskSwitch", "C6000_CIRCULAR_MASK_SWITCH_OK", None, []),
     case("complementary-returns", "ComplementaryReturns", "C6000_COMPLEMENTARY_RETURNS_OK", None, analysis=True),
+    case("control-writes", "ControlWrites", "C6000_CONTROL_WRITES_OK", None, analysis=True),
     case("saved-pairs", "SavedPairs", "C6000_SAVED_PAIRS_OK", None, analysis=True),
     case("abi-stack-ilc", "AbiStackIlc", "C6000_ABI_STACK_ILC_OK", None, analysis=True),
     case("return-window-entry", "ReturnWindowEntry", "C6000_RETURN_WINDOW_ENTRY_OK", None, analysis=True),
@@ -114,12 +115,19 @@ CORE = [
     case("early-guard-switch", "EarlyGuardSwitch", "C6000_EARLY_GUARD_SWITCH_OK", None, analysis=True),
     case("latched-switch", "LatchedSwitch", "C6000_LATCHED_SWITCH_OK", None, analysis=True),
     case("copied-flag-switch", "CopiedFlagSwitch", "C6000_COPIED_FLAG_SWITCH_OK", None, analysis=True),
+    case("signed-range-switch", "SignedRangeSwitch", "C6000_SIGNED_RANGE_SWITCH_OK", None, analysis=True),
+    case("signed-range-switch-protected", "SignedRangeSwitch", "C6000_SIGNED_RANGE_SWITCH_OK", None, ["protected"], analysis=True),
+    case("latched-switch-flows", "LatchedSwitchFlows", "C6000_LATCHED_SWITCH_FLOWS_OK", None, analysis=True),
+    case("switch-path-flags", "SwitchPathFlags", "C6000_SWITCH_PATH_FLAGS_OK", None, analysis=True),
+    case("switch-far-limit", "SwitchFarLimit", "C6000_SWITCH_FAR_LIMIT_OK", None, analysis=True),
     case("empty-table-walk", "EmptyTableWalk", "C6000_EMPTY_TABLE_WALK_OK", None, analysis=True),
     case("shared-landing-fallthrough", "SharedLandingFallthrough", "C6000_SHARED_LANDING_FALLTHROUGH_OK", None, analysis=True),
     case("unreached-call-landing", "UnreachedCallLanding", "C6000_UNREACHED_CALL_LANDING_OK", None, analysis=True),
     case("unreached-call-target", "UnreachedCallLanding", "C6000_UNREACHED_CALL_TARGET_OK", None, ["target"], analysis=True),
     case("settled-switch-cases", "SettledSwitch", "C6000_SETTLED_SWITCH_OK", None, analysis=True),
     case("case-function-switch", "CaseFunctionSwitch", "C6000_CASE_FUNCTION_SWITCH_OK", None, analysis=True),
+    case("protected-load-branch", "ProtectedLoadBranch", "C6000_PROTECTED_LOAD_BRANCH_OK", None, analysis=True),
+    case("protected-load-window", "ProtectedLoadWindow", "C6000_PROTECTED_LOAD_WINDOW_OK", None, analysis=True),
     case("return-landing", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, analysis=True),
     case("return-landing-body", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["body"], analysis=True),
     case("return-landing-switch", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["switch"], analysis=True),
@@ -215,6 +223,7 @@ CORE = [
     case("data-page-borrow", "DataPage", "C6000_DATA_PAGE_OK", None, ["one"], analysis=True),
     case("data-page-borrow-call", "DataPage", "C6000_DATA_PAGE_OK", None, ["none"], analysis=True),
     case("data-page-blocks", "DataPage", "C6000_DATA_PAGE_OK", None, ["blocks"], analysis=True),
+    case("data-page-late", "DataPage", "C6000_DATA_PAGE_OK", None, ["late"], analysis=True),
     case("switch-cases-past-function", "SwitchCasesPastFunction", "C6000_SWITCH_CASES_PAST_FUNCTION_OK", None, analysis=True),
     case("tail-jump-stub", "TailJumpStub", "C6000_TAIL_JUMP_STUB_OK", None, analysis=True),
 ]
@@ -420,6 +429,8 @@ def main():
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
                 elif fixture == "data-page-blocks":
                     command += ["-preScript", "C6000DataPageTest.java", "prepare"]
+                elif fixture == "data-page-late":
+                    command += ["-preScript", "C6000DataPageTest.java", "prepare-late"]
                 elif fixture == "register-branch-tail":
                     command += ["-preScript", "C6000RegisterBranchTailTest.java", "prepare"]
                 elif fixture == "register-call":
@@ -473,6 +484,8 @@ def main():
                     command += ["-preScript", "C6000SetEntry.java", "1040", "-analysisTimeoutPerFile", "120"]
                 elif fixture == "complementary-returns":
                     command += ["-preScript", "C6000ComplementaryReturnsTest.java", "prepare"]
+                elif fixture == "control-writes":
+                    command += ["-preScript", "C6000ControlWritesTest.java", "prepare"]
                 elif fixture == "saved-pairs":
                     command += ["-preScript", "C6000SavedPairsTest.java", "prepare"]
                 elif fixture == "abi-stack-ilc":
@@ -527,6 +540,16 @@ def main():
                     command += ["-preScript", "C6000LatchedSwitchTest.java", "prepare"]
                 elif fixture == "copied-flag-switch":
                     command += ["-preScript", "C6000CopiedFlagSwitchTest.java", "prepare"]
+                elif fixture == "signed-range-switch":
+                    command += ["-preScript", "C6000SignedRangeSwitchTest.java", "prepare"]
+                elif fixture == "signed-range-switch-protected":
+                    command += ["-preScript", "C6000SignedRangeSwitchTest.java", "prepare", "protected"]
+                elif fixture == "latched-switch-flows":
+                    command += ["-preScript", "C6000LatchedSwitchFlowsTest.java", "prepare"]
+                elif fixture == "switch-path-flags":
+                    command += ["-preScript", "C6000SwitchPathFlagsTest.java", "prepare"]
+                elif fixture == "switch-far-limit":
+                    command += ["-preScript", "C6000SwitchFarLimitTest.java", "prepare"]
                 elif fixture == "empty-table-walk":
                     command += ["-preScript", "C6000EmptyTableWalkTest.java", "prepare"]
                 elif fixture == "shared-landing-fallthrough":
@@ -537,6 +560,10 @@ def main():
                     command += ["-preScript", "C6000SettledSwitchTest.java", "prepare"]
                 elif fixture == "case-function-switch":
                     command += ["-preScript", "C6000CaseFunctionSwitchTest.java", "prepare"]
+                elif fixture == "protected-load-branch":
+                    command += ["-preScript", "C6000ProtectedLoadBranchTest.java", "prepare"]
+                elif fixture == "protected-load-window":
+                    command += ["-preScript", "C6000ProtectedLoadWindowTest.java", "prepare"]
                 elif fixture in ("return-window-switch", "return-window-hole"):
                     command += ["-preScript", "C6000ReturnWindowSwitchTest.java", "prepare", *(["hole"] if fixture == "return-window-hole" else [])]
                 elif fixture not in ELF:

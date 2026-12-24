@@ -4,6 +4,54 @@
 
 ### Changed
 
+* The compiler specification lists the control registers whose state outlives a function as global: `CSR`,
+  `IER`, `IFR`, `ISTP`, `IRP`, `NRP`, `TSR`, `ITSR`, `NTSR`, `ECR`, `EFR`, `IERR`, `TSCL` and `TSCH`
+  (`SPRUFE8B` 2.8, 2.9). A write nothing read before the return, as `DINT`, `RINT` or `MVC` to `CSR`,
+  `IER` or `ICR` makes, was dead to the decompiler, so functions that enable or disable interrupts came
+  out empty. `AMR`, `FADCR` and `FMCR` stay as they were: the EABI fixes them at call boundaries.
+  New fixture `control-writes`.
+
+* `C6000 Data Page` runs on new instructions and decides again whenever they write B14, taking
+  back a value it gave before. It ran once, on the bytes, before code reached later (start-up
+  code found through a pointer in data) was disassembled, and then saw no load of B14 at all:
+  every function kept `unaff_B14`. New fixture `data-page-late`.
+
+* `C6000 Jump Tables` finds a guard's limit in a register that was set before the tree of compares the
+  guard is in, past what a look-back decodes, where it is the same on every way to the guard. New
+  fixture `switch-far-limit`.
+
+* `C6000 Jump Tables` finds three more shapes of switch, where instructions that do not run on the way to
+  the dispatch also write the index or the guard's flag: one predicated on a copy of an exit branch's
+  flag made beside that branch or behind it, not only before it; and one on the flag of a branch not
+  taken, where the jump the path comes in by tests that register too. Their cases had become functions
+  of their own. A compare that may not have run no longer bounds a table, unless it runs on its own
+  flag being zero. New fixture `switch-path-flags`.
+
+* `C6000 Jump Tables` reads a latched dispatch that lands on its own row, and removes flows to
+  addresses outside the program from a dispatch whose table it has. Ghidra's switch analysis may set
+  such flows from an intermediate listing; they stayed, and the function lost its cases. New fixture
+  `latched-switch-flows`.
+
+* `C6000 Jump Tables` also bounds a table by a signed range: the TI compiler tests a switch's
+  cases inside a tree of signed compares (`CMPGT idx,hi` whose flag branches away, `CMPGT lo,idx`
+  whose flag keeps the jump into the dispatch from going), not with one unsigned compare. A lower
+  and an upper compare of the index both keep the dispatch from issuing; the tightest of each
+  bounds the table, so the words behind it are not read as cases. A predicated compare counts
+  only where an earlier branch on the other sense of its flag was not taken. A compare's limit
+  is read as its execute packet reads it, before any member's result lands (`SPRUFE8B` 3.4), for
+  the unsigned guard too: a limit register written beside the compare still holds the old value.
+  The decompiler had given up ("Too many branches") and left the cases' code outside every
+  function, or split cases off as functions of their own. New fixtures `signed-range-switch`,
+  `signed-range-switch-protected`.
+
+* A predicated load in a protected fetch packet (header `PROT` bit) counts five cycles, like any other
+  load there, in every analysis. It was left untimed, as if its four NOP cycles might depend on the
+  predicate; but `SPRUFE8B` 3.10.2.2 adds them after each load, and the TI assembler folds the
+  `NOP 4` after a predicated load into that bit. `C6000 Packet Staging` held such a load's result
+  back past the packets that read it, and a branch with one in its delay slots had no complete
+  window, so the nested branches behind it were not lifted: a switch could be dispatched on the
+  value from before its own load. New fixtures `protected-load-branch`, `protected-load-window`.
+
 * `C6000 Device Memory Map`, in Auto, applies a device's map on the family's own evidence (the
   SYSCFG unlock, or addresses in three peripheral blocks with a system block among them) whether
   or not the code also builds the addresses of two megamodule parts. A C6747 firmware that
