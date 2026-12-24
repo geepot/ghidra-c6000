@@ -991,6 +991,8 @@ public final class C6000DelaySlots {
         try {
             for (var unit : undo.units()) {
                 RegisterValue context = unit.context();
+                // An instruction with no stored context of its own decodes with the program's.
+                if (context == null) context = p.getProgramContext().getDisassemblyContext(unit.at());
                 for (var field : fields.getOrDefault(unit.at(), Map.of()).entrySet()) {
                     context = context.assign(field.getKey(), field.getValue());
                     p.getProgramContext().setValue(field.getKey(), unit.at(), unit.at(), field.getValue());

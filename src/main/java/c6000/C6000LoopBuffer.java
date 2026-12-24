@@ -212,6 +212,12 @@ public final class C6000LoopBuffer {
 	private final boolean immediateReload;
 	private final boolean predicatedStart;
 	private final int fetchDelay;
+	/** Last instruction of the SPKERNEL execute packet; set by fromProgram. */
+	private Address kernelEnd;
+	/** Body instructions executed from program memory only (SPMASK'd, or a BNOP): the first pass only. */
+	private Set<Address> programOnly = Set.of();
+	/** Body instructions in issue order, SPMASK and SPKERNEL included. */
+	private List<Instruction> bodyInstructions = List.of();
 
 	private C6000LoopBuffer(Kind kind, int ii, Address loopStart, Address bodyStart,
 			int sourcePackets, List<SourceCycle> source, Set<Address> protectedLoads,
@@ -241,6 +247,14 @@ public final class C6000LoopBuffer {
 	}
 	public int sourcePackets() { return sourcePackets; }
 	public Address bodyStart() { return bodyStart; }
+	/** Last instruction of the SPKERNEL execute packet. */
+	public Address kernelEnd() { return kernelEnd; }
+	/** Body instructions run from program memory only: SPMASK'd ones and BNOPs (SPRUFE8B 7.11, 3.12 BNOP). */
+	public Set<Address> programOnly() { return programOnly; }
+	/** Body instructions in issue order, SPMASK and SPKERNEL included. */
+	public List<Instruction> bodyInstructions() { return bodyInstructions; }
+	public boolean predicatedStart() { return predicatedStart; }
+	public boolean immediateReload() { return immediateReload; }
 	/** Address of the execute packet to save in IRP/NRP for an interrupted loop. */
 	public Address interruptReturnPacket() { return loopStart; }
 
@@ -283,6 +297,9 @@ public final class C6000LoopBuffer {
 		Address bodyStart = cursor.getMinAddress();
 		List<SourceCycle> cycles = new ArrayList<>();
 		Set<Address> protectedLoads = new HashSet<>();
+		Address kernelEnd = null;
+		Set<Address> programOnly = new HashSet<>();
+		List<Instruction> body = new ArrayList<>();
 		int packets = 0;
 		while (cursor != null && cursor.getMinAddress().compareTo(kernel.getMinAddress()) <= 0) {
 			List<Instruction> packet = new ArrayList<>();
@@ -304,6 +321,8 @@ public final class C6000LoopBuffer {
 					kernel.getMinAddress()) > 0)) {
 				throw new IllegalArgumentException("missing SPKERNEL execute packet");
 			}
+			body.addAll(packet);
+			if (reachedKernel) kernelEnd = packet.get(packet.size() - 1).getMinAddress();
 			packets++;
 			int mask = 0;
 			int duration = 1;
@@ -324,6 +343,8 @@ public final class C6000LoopBuffer {
 					bufferedOps.add(insn);
 				}
 			}
+			for (Instruction insn : programOps)
+				if (!bufferedOps.contains(insn)) programOnly.add(insn.getMinAddress());
 			cycles.add(new SourceCycle(programOps, bufferedOps, mask));
 			for (int i = 1; i < duration; i++) {
 				cycles.add(new SourceCycle(List.of(), List.of(), 0));
@@ -337,11 +358,15 @@ public final class C6000LoopBuffer {
 		boolean immediateReload = kernel.getMnemonicString().contains("SPKERNELR");
 		boolean reloadable = kind != Kind.SPLOOPW &&
 			(predicatedStart || immediateReload);
-		return new C6000LoopBuffer(kind, ii, start.getMinAddress(), bodyStart,
+		C6000LoopBuffer buffer = new C6000LoopBuffer(kind, ii, start.getMinAddress(), bodyStart,
 			packets, List.copyOf(cycles), Set.copyOf(protectedLoads),
 			reloadable, immediateReload, predicatedStart,
 			immediateReload ? 0 :
 			fetchDelay(ii, scalar(kernel)));
+		buffer.kernelEnd = kernelEnd;
+		buffer.programOnly = Set.copyOf(programOnly);
+		buffer.bodyInstructions = List.copyOf(body);
+		return buffer;
 	}
 
 	private static int fetchDelay(int ii, int encoded) {

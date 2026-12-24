@@ -316,6 +316,27 @@ staging; the call analyzer, the hazard analyzer, the low-half and jump-table ana
 and the exact-schedule compiler and its hashes use it, so staging never changes what they
 see.
 
+### Software-pipelined loops
+
+The loop buffer runs an SPLOOP body once per initiation interval, several iterations at a time, without a
+branch in the code. `C6000SoftwareLoops.modelLoop` lifts it as a loop that runs its body once per iteration,
+in the order it is listed. `C6000LoopBuffer` decodes the body, and context fields (`c_spany` marks an
+instruction that has one) carry the rest to the p-code:
+
+* The `SPLOOP` starts the loop's state (`c_sphead`): whether this is the first pass, and how many passes
+  `SPLOOPD` makes before `ILC` counts (SPRUFE8B Table 7-4).
+* The last instruction of the `SPKERNEL` packet goes back to the body (`c_spback`, `c_spback_disp`), while
+  `ILC` counts down or while the condition of `SPLOOPW` holds.
+* An `SPMASK`ed instruction runs from program memory, on the first pass only (7.11). Where it commutes with the
+  body before it, its p-code moves to the end of the `SPLOOP` packet (`c_spmoved`; the userop `c6000_sphoist`,
+  filled in by `C6000SploopHoistPayload`), so the decompiler sees no choice inside the loop; elsewhere it stays
+  and tests for the first pass (`c_spmasked`).
+* An `SPLOOP` with `ILC` 0 runs none of its buffered instructions (7.9.1): it leaves for the code behind the
+  loop (`c_spexit_disp`) or, where a masked instruction stays in the body, the others are skipped (`c_spbuf`).
+
+They are lifting fields, like the staging ones: `C6000PacketStagingAnalyzer.hardware` leaves them out, so the
+schedule models and the other analyzers see the instruction as it is.
+
 ### Call and return recovery
 
 The call analyzer recognizes a B or BNOP transfer as a returning call when its delay

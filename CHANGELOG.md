@@ -4,6 +4,16 @@
 
 ### Changed
 
+* `C6000 Software Loops` lifts a software-pipelined loop (`SPLOOP`, `SPLOOPD`, `SPLOOPW`) as a loop. Its body ran
+  once in the C: a count the loop keeps came out as a constant, and code that depends on it was removed as
+  unreachable. The `SPKERNEL` packet now goes back to the body: `ILC` times for `SPLOOP`, `ILC` plus the forced
+  passes for `SPLOOPD`, while its condition register holds for `SPLOOPW` (`SPRUFE8B` 7.4.3, 7.9, 7.10). `SPMASK`ed
+  instructions run on the first pass only, moved in front of the loop where that makes no difference. A nested or
+  reloading loop, one with a branch in its body and one in a branch's delay slots keep the single pass, and the
+  bookmark at the `SPLOOP` says why. New fixtures `sploop-ilc`, `sploop-count`, `sploop-wcond`,
+  `sploop-mate`. See
+  `docs/internals.md` and `docs/limitations.md`.
+
 * `contextreg` is 256 bits in all eight languages. The 128-bit register had no free field left that
   big-endian Ghidra accepts, and the analyzers need more room for what they record per instruction. No
   field moved. See `docs/internals.md`.

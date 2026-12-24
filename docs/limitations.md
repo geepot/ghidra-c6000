@@ -127,6 +127,19 @@ held or warned for floating-point instructions and other multiplies: they read t
 and write their result words in several pipeline stages, which the issue cycle alone does not
 decide.
 
+A software-pipelined loop is lifted as a loop whose body runs once per iteration in the order it is
+listed. That is what the hardware computes unless an iteration uses a value the one before it has not
+written yet in that order, or writes after a later one has read. `SPLOOPW` is taken to end after the pass
+whose last write clears its condition register: code that clears it too late for the hardware's test, three
+cycles before the stage boundary (SPRUFE8B 7.10.2), runs one more iteration than the C shows. The iterations an
+`SPLOOPW` loop has started when it ends run on to that point on the hardware (7.10), so a pointer it steps can be
+further there. Where an instruction
+that runs on every pass reads a register before the write of a masked one has landed, in its packet or its delay slots, it
+has the `C6000 Same-Packet Hazards` warning. A nested or reloading loop
+(a predicated `SPLOOP`, `SPKERNELR`, `SPMASKR`), a body with a branch in it, a body with an instruction of no
+fixed cycle count, and a loop in a branch's delay slots keep one pass; the `C6000 Software Loop` bookmark names
+the reason.
+
 `C6000 Code Pointers` follows an address built by `MVK`/`MVKH` and a word of data that holds
 one, to the start of code no function owns and nothing falls into. A branch's own target is
 not such an address: a latched branch leaves it as a data reference, and the block it jumps to

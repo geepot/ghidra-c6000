@@ -43,6 +43,22 @@
     <register name="c_land2_ind" hidden="true"/>
     <register name="c_land2_t" hidden="true"/>
     <register name="c_land2_disp" hidden="true"/>
+    <register name="c_spany" hidden="true"/>
+    <register name="c_sphead" hidden="true"/>
+    <register name="c_spkind" hidden="true"/>
+    <register name="c_spforce" hidden="true"/>
+    <register name="c_spmasked" hidden="true"/>
+    <register name="c_spbuf" hidden="true"/>
+    <register name="c_spmoved" hidden="true"/>
+    <register name="c_sphoist" hidden="true"/>
+    <register name="c_spback" hidden="true"/>
+    <register name="c_spback_disp" hidden="true"/>
+    <register name="c_spexit_disp" hidden="true"/>
+    <register name="c_spwreg" hidden="true"/>
+    <register name="c_spwz" hidden="true"/>
+    <register name="C6000_SPAGAIN" hidden="true"/>
+    <register name="C6000_SPOFF" hidden="true"/>
+    <register name="C6000_SPN" hidden="true"/>
     <register name="C6000_STAGE_OLD" hidden="true"/>
     <register name="C6000_STAGE_OLD2" hidden="true"/>
     <register name="C6000_LATCH_T0" hidden="true"/>
