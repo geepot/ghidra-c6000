@@ -129,6 +129,7 @@ CORE = [
     case("protected-load-branch", "ProtectedLoadBranch", "C6000_PROTECTED_LOAD_BRANCH_OK", None, analysis=True),
     case("protected-load-window", "ProtectedLoadWindow", "C6000_PROTECTED_LOAD_WINDOW_OK", None, analysis=True),
     case("switch-head", "SwitchHead", "C6000_SWITCH_HEAD_OK", None, analysis=True),
+    case("interrupt-table-word", "InterruptTableWord", "C6000_INTERRUPT_TABLE_WORD_OK", None, analysis=True),
     case("return-landing", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, analysis=True),
     case("return-landing-body", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["body"], analysis=True),
     case("return-landing-switch", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["switch"], analysis=True),
@@ -567,6 +568,8 @@ def main():
                     command += ["-preScript", "C6000ProtectedLoadWindowTest.java", "prepare"]
                 elif fixture == "switch-head":
                     command += ["-preScript", "C6000SwitchHeadTest.java", "prepare"]
+                elif fixture == "interrupt-table-word":
+                    command += ["-preScript", "C6000InterruptTableWordTest.java", "prepare"]
                 elif fixture in ("return-window-switch", "return-window-hole"):
                     command += ["-preScript", "C6000ReturnWindowSwitchTest.java", "prepare", *(["hole"] if fixture == "return-window-hole" else [])]
                 elif fixture not in ELF:
