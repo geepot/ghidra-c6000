@@ -4,6 +4,11 @@
 
 ### Changed
 
+* `C6000 Data Page` runs on new instructions and decides again whenever they write B14, taking
+  back a value it gave before. It ran once, on the bytes, before code reached later (start-up
+  code found through a pointer in data) was disassembled, and then saw no load of B14 at all:
+  every function kept `unaff_B14`. New fixture `data-page-late`.
+
 * `C6000 Jump Tables` finds a guard's limit in a register that was set before the tree of compares the
   guard is in, past what a look-back decodes, where it is the same on every way to the guard. New
   fixture `switch-far-limit`.
