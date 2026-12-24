@@ -600,6 +600,10 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				// A fetch packet header decoded in the listing issues nothing: step over it, as next()
 				// does, or it takes a cycle (SPRUFE8B 3.10.2).
 				if (baseName(previous).equals("CPKT")) continue;
+				// A latched call lands at an instruction the listing gives the call's flow (c6000.sinc Land
+				// kind 2): the callee runs between it and its return point, so what was written before it
+				// is not what the code after it reads (SPRAB89B 3.1.1, 3.2).
+				if (!transfer(previous) && (previous.getFlowType().isCall() || landingsAt(previous.getMinAddress()).stream().anyMatch(l -> l.kind() == 2))) break;
 				prior.add(0, previous);
 				List<Instruction> path = new ArrayList<>(prior);
 				path.add(insn);
@@ -888,6 +892,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					if (i > 0) for (Reference ref : program.getReferenceManager().getReferencesTo(stretch.get(i).getMinAddress()))
 						label |= ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough() &&
 							(ref.getFromAddress().compareTo(first.getMinAddress()) < 0 || ref.getFromAddress().compareTo(stretch.get(stretch.size() - 1).getMaxAddress()) > 0);
+					// A call's return point is come back to from the callee, with what it returns.
+					if (i > 0) label |= calledBack(stretch.get(i));
 					if (issuedAny.contains(stretch.get(i).getMinAddress()) && !label) continue;
 					Instruction through = null;
 					for (int j = i; through == null && j < stretch.size(); j++) if (transfer(stretch.get(j))) through = stretch.get(j);
@@ -1981,7 +1987,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				Instruction insn = listing.getInstructionAt(at);
 				if (insn == null) insn = planned.get(at);
 				if (insn == null) insn = decoded.get(at);
-				if (insn == null || externalEntry(insn)) return true;
+				if (insn == null || externalEntry(insn) || calledBack(insn)) return true;
 				for (Reference ref : program.getReferenceManager().getReferencesTo(at))
 					if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough() && !own.contains(ref.getFromAddress())) return true;
 				// Falling in from an instruction the plan does not run; a fetch packet's header runs
@@ -2144,6 +2150,24 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		}
 
 		/**
+		 * A run that leaves the compared code at {@code to} with nothing in flight goes on with every latch
+		 * clear: a landing at or after {@code to} that the code there falls onto is passed with its latch
+		 * clear, so it is no landing every run passes set (liftPlan's always). A branch's other path that
+		 * comes back into the stretch behind its landing is such a run (SPRUFE8B 3.6: a branch whose
+		 * predicate is false does nothing; 4.2.6). Not where the way there issues the landing's own
+		 * unpredicated branch again (a loop back to before it): that sets the latch.
+		 */
+		private void leftClear(Lifting lifting, Address to) {
+			if (landingUse == null) return;
+			for (Latch latch : lifting.latches()) {
+				Address land = latch.land().getMinAddress(), branch = latch.branch().getMinAddress();
+				if (land.compareTo(to) < 0) continue;
+				if (predicate(latch.branch()) == null && branch.compareTo(to) >= 0 && branch.compareTo(land) < 0) continue;
+				landingUse.computeIfAbsent(land + "/" + latch.slot(), k -> new boolean[2])[1] = true;
+			}
+		}
+
+		/**
 		 * The lifting by latched branches, planned or the listing's: instructions in address order; a
 		 * latched branch only writes whether it is taken into its latch, and an instruction carrying a
 		 * landing for a set latch clears it and calls the target and goes on, or leaves for it. Like the
@@ -2172,6 +2196,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					// Reached with no return set where returns land together: returnsTogether must see it.
 					if (landingUse != null && lifting != LISTED && landAt.getOrDefault(at, List.of()).stream().filter(land -> land.kind() == 3).count() > 1)
 						landingUse.computeIfAbsent(at + "/return", k -> new boolean[2])[1] = true;
+					if (lifting != LISTED) leftClear(lifting, at);
 					return new Run(trace, "continues at " + at, null);
 				}
 				if (!seen.add(at)) {
@@ -2205,7 +2230,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 							!landingsAt(at).isEmpty() || !after.getMinAddress().equals(callp.getFallThrough()))
 							return Run.unproven(insn + " at " + at + " is not lifted as a call that returns behind its packet");
 						trace.add("calls " + destination(insn, C6000PacketStagingAnalyzer.hardware(insn).getDefaultFlows()[0]));
-						if (!inside(after.getMinAddress(), region)) return new Run(trace, "continues at " + after.getMinAddress(), null);
+						if (!inside(after.getMinAddress(), region)) { if (lifting != LISTED) leftClear(lifting, after.getMinAddress()); return new Run(trace, "continues at " + after.getMinAddress(), null); }
 						insn = after;
 						continue;
 					}
@@ -2240,7 +2265,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 						// The call beside it, if taken, comes back at its return point, not here.
 						if (!called) continue;
 						boolean pending = java.util.Arrays.stream(set).anyMatch(java.util.Objects::nonNull);
-						if (!pending && !inside(land.target(), region)) return new Run(trace, "continues at " + land.target(), null);
+						if (!pending && !inside(land.target(), region)) { if (lifting != LISTED) leftClear(lifting, land.target()); return new Run(trace, "continues at " + land.target(), null); }
 						next = decode(land.target());
 						break;
 					}
@@ -2272,7 +2297,10 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					if (others && (land.kind() == 2 || land.target() == null))
 						return Run.unproven("the latched lifting leaves for " + where + " with a branch still to land");
 					if (land.kind() == 2) { trace.add("calls " + where); called = true; continue; }
-					if (land.target() == null || (!others && !inside(land.target(), region))) return new Run(trace, "continues at " + where, null);
+					if (land.target() == null || (!others && !inside(land.target(), region))) {
+						if (land.target() != null && lifting != LISTED) leftClear(lifting, land.target());
+						return new Run(trace, "continues at " + where, null);
+					}
 					next = decode(land.target());
 					break;
 				}
@@ -2298,19 +2326,22 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				current = next(current);
 			}
 			if (current == null) return "the code after its windows does not decode";
-			List<Instruction> path = new ArrayList<>(before(first));
+			// At a call's return point the callee ran last, not the code before it in address order.
+			List<Instruction> path = new ArrayList<>(calledBack(first) ? List.of() : before(first));
 			int base = path.size();
 			path.addAll(stretch);
 			Map<Address, Integer> index = new HashMap<>();
 			List<Integer> predicated = new ArrayList<>();
 			List<Address> returns = new ArrayList<>();
-			for (int i = base; i < path.size(); i++) {
+			for (int i = 0; i < path.size(); i++) {
 				Instruction insn = path.get(i);
-				index.put(insn.getMinAddress(), i);
+				if (i >= base) index.put(insn.getMinAddress(), i);
 				if (!transfer(insn)) continue;
-				if (predicate(insn) != null) predicated.add(i);
+				if (i >= base && predicate(insn) != null) predicated.add(i);
+				// A call of the look-back too, and a latched one, whose call the listing has on its landing:
+				// what the callee returns is no value written before it.
 				Instruction listed = listing.getInstructionAt(insn.getMinAddress());
-				if (listed != null && C6000PacketStagingAnalyzer.flow(listed).isCall()) returns.add(insn.getMinAddress());
+				if (listed != null && (C6000PacketStagingAnalyzer.flow(listed).isCall() || latchedCall(listed))) returns.add(insn.getMinAddress());
 			}
 			if (predicated.size() > MAX_PATH_TRANSFERS) return "it has too many predicated transfers to compare";
 			Stretch region = new Stretch(first.getMinAddress(), current.getMinAddress(), path, index, predicated, returns);
@@ -2375,12 +2406,43 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		private int segment(Stretch region, int i) {
 			int count = 0;
 			for (Address call : region.returns()) {
-				int c = region.index().get(call);
+				Integer at = region.index().get(call);
+				int c = at != null ? at : lookBack(region, call);
+				if (c < 0) continue;
 				Instruction insn = region.path().get(c);
-				boolean go = predicate(insn) == null || Boolean.TRUE.equals(segTaken == null ? null : segTaken.get(call));
+				// A predicated call of the look-back, whose outcome no run decides, is taken to have gone.
+				boolean go = predicate(insn) == null || at == null || Boolean.TRUE.equals(segTaken == null ? null : segTaken.get(call));
 				if (go && segCycles != null && segCycles[i] >= segCycles[c] + 1 + DELAY_CYCLES) count++;
 			}
 			return count;
+		}
+
+		/** The path index of look-back instruction {@code at}; -1 when not on the path. */
+		private static int lookBack(Stretch region, Address at) {
+			List<Instruction> path = region.path();
+			for (int k = 0; k < path.size(); k++) if (path.get(k).getMinAddress().equals(at)) return k;
+			return -1;
+		}
+
+		/** A latched branch whose own landing is a call's (c6000.sinc Land kind 2). */
+		private boolean latchedCall(Instruction listed) {
+			if (!C6000PacketStagingAnalyzer.inert(listed)) return false;
+			int slot = field(listed, "c_latch_t");
+			Instruction at = listed;
+			for (int n = 0; at != null && n <= 2 * MAX_WINDOW; n++, at = next(at))
+				for (Landing land : landingsAt(at.getMinAddress()))
+					if (land.slot() == slot) return land.kind() == 2;
+			return false;
+		}
+
+		/** {@code insn} is where a call returns, as the listing's fall-through override from that call records it. */
+		private boolean calledBack(Instruction insn) {
+			for (Reference ref : program.getReferenceManager().getReferencesTo(insn.getMinAddress())) {
+				if (!ref.getReferenceType().isFallthrough() || ref.getSource() != ghidra.program.model.symbol.SourceType.USER_DEFINED) continue;
+				Instruction from = listing.getInstructionAt(ref.getFromAddress());
+				if (from != null && !adjacent(from, insn) && (C6000PacketStagingAnalyzer.flow(from).isCall() || latchedCall(from))) return true;
+			}
+			return false;
 		}
 
 		/** False when a predicate known on this path keeps {@code insn} from running. */

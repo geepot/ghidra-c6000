@@ -4,6 +4,12 @@
 
 ### Changed
 
+* `C6000 Nested Branch Lifting` takes a landing for one that is always made only where every path makes it. Two were
+  missed. After a call, a register held the callee's result, but the value written before the call was used, also for a
+  latched call and at the point it returns to (`SPRAB89B` 3.1.1, 3.2). And a path that leaves the stretch with nothing
+  in flight can fall onto a landing later. A jump there was shown as one that always goes, and the code behind it, calls
+  included, was in no function. New fixture `latch-sure-reach`.
+
 * `C6000 Nested Branch Lifting` lifts a chain of nests. Code like `if (a) f(); if (b) g();` compiles to windows that each
   issue the next one's branch while one of their own is in flight, so no stretch up to the end of the first windows
   closes, and all of them were refused and warned. The stretch now grows over the window that blocked it and is planned
