@@ -620,9 +620,9 @@ is in Ghidra ([#10242](https://github.com/NationalSecurityAgency/ghidra/issues/1
 delay slot with the branch's own context, not the slot's, so a window that mixes 32-bit
 and compact instructions is measured at the wrong length. `CodeManager.addInstructions`
 uses that length for the range it reports as disassembled and for its conflict check.
-Any whole-program re-disassembly does this, upgrade or not, and re-running auto-analysis
-does not restore those instructions. Re-import when the listing must match a fresh
-analysis exactly.
+Any whole-program re-disassembly does this, upgrade or not. Run auto-analysis again after
+it: `C6000 Delay Slots` decodes an instruction such a window left out. A fetch packet header
+left out can stay missing. Re-import when the listing must match a fresh analysis exactly.
 
 The same miscount gives a conditional jump with a window a wrong default fall-through,
 and Ghidra's `FollowFlow` counts a window's slots with `getDelaySlotDepth` when it computes

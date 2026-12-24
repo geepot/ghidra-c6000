@@ -594,6 +594,25 @@ public final class C6000DelaySlots {
             changed = true;
         }
         if (!resume.equals(ins.getFallThrough())) return changed;
+        // The disassembler took as many slots as the generic count says, so it can have run one past
+        // the window and left the next execute packet's first instruction undecoded, a hole of one slot
+        // between decoded code: decode the hole alone.
+        Instruction after = p.getListing().getInstructionAfter(resume);
+        long hole = after == null ? 0 : after.getAddress().subtract(resume);
+        if ((hole == 2 || hole == 4) && p.getListing().getInstructionContaining(resume) == null &&
+                p.getListing().isUndefined(resume, after.getAddress().previous()) && fills(p, resume, (int) hole)) {
+            Disassembler.getDisassembler(p, TaskMonitor.DUMMY, null).disassemble(resume,
+                new AddressSet(resume, after.getAddress().previous()), false);
+            Instruction landed = p.getListing().getInstructionAt(resume);
+            Function holder = p.getFunctionManager().getFunctionContaining(ins.getAddress());
+            if (landed != null && holder != null && !holder.getBody().contains(resume)) {
+                var body = new AddressSet(holder.getBody());
+                body.add(landed.getMinAddress(), landed.getMaxAddress());
+                try { holder.setBody(body); }
+                catch (ghidra.program.database.function.OverlappingFunctionException e) { }
+            }
+            changed = true;
+        }
         // Ghidra's body walk (FollowFlow) counts slots with the same generic parse and can drop the
         // tail of the window once the fall-through skips it: keep the window, as lay() does.
         Function owner = p.getFunctionManager().getFunctionContaining(ins.getAddress());
@@ -685,6 +704,12 @@ public final class C6000DelaySlots {
             return language.parse(new DumbMemBufferImpl(p.getMemory(), at), context, false);
         }
         catch (Exception e) { return null; }
+    }
+
+    /** Whether the slot at {@code at}, decoded with its own context, is exactly {@code bytes} long and has no window of its own. */
+    private static boolean fills(Program p, Address at, int bytes) {
+        InstructionPrototype proto = parsed(p, at);
+        return proto != null && proto.getLength() == bytes && proto.getDelaySlotByteCount() == 0;
     }
 
     /** The next execute packet after a window ending at end: past a fetch-packet header (SPRUFE8B 3.10.2). */

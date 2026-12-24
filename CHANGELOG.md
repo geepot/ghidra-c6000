@@ -4,6 +4,11 @@
 
 ### Changed
 
+* `C6000 Delay Slots` decodes the instruction behind the window of a 16-bit branch whose delay slot is a 32-bit
+  instruction. Ghidra measures the slots with the branch's context (Ghidra #10242), counts that one as two and takes the
+  first instruction behind the window along, without decoding it. The path on which the branch does not go ran into
+  the gap, and one instruction was missing in the C. New fixture `compact-window-follow`.
+
 * `C6000 Nested Branch Lifting` takes nothing as known from the code in front of a nest that only jumps come to. That code
   always leaves, so it is no way in. What it leaves in a predicate decided which branches of the nest can go, and a call
   that lands in another branch's code had no landing there. New fixture `latch-front-code`.
