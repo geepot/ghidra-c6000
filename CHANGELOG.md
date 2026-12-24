@@ -4,6 +4,8 @@
 
 ### Changed
 
+* A predicate stays known past a call that is known not to go. New fixture `latch-untaken-call`.
+
 * The 16-bit `BNOP` with a fixed count of five (`SPRUFE8B` F.4) has a delay window again: its count is no operand, and nests
   near it were not lifted. New fixture `compact-bnop-five`.
 

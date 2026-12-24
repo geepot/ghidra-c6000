@@ -2975,8 +2975,9 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			Boolean value = executes(path, i, facts);
 			if (value != null) return value;
 			int[] cycles = issueCycles(path);
-			// A call that has not landed by then has changed nothing yet (SPRUFE8B 3.5, 4.2.6).
-			for (int k = 0; k < i; k++) if (isFlow(path.get(k)) && C6000PacketStagingAnalyzer.flow(path.get(k)).isCall() && cycles[i] > cycles[k] + DELAY_CYCLES) return null;
+			// A call that has not landed by then has changed nothing yet (SPRUFE8B 3.5, 4.2.6), and one that did not go never does (3.6).
+			for (int k = 0; k < i; k++) if (isFlow(path.get(k)) && C6000PacketStagingAnalyzer.flow(path.get(k)).isCall() && cycles[i] > cycles[k] + DELAY_CYCLES &&
+				executes(path, k, facts) != Boolean.FALSE) return null;
 			String p = predicate(path.get(i));
 			Register register = program.getRegister(p.replace("!", ""));
 			long[] mine = origin(path, cycles, register, i);
