@@ -4,6 +4,19 @@
 
 ### Changed
 
+* New analyzer `C6000 Switch Analysis`, in place of Ghidra's `Decompiler Switch Analysis`, which the processor
+  specification now leaves off by default for these languages. Ghidra's decompiles on several threads, and each puts
+  its switches into the program as soon as it is done, so what was decoded could differ from run to run, up to a
+  stretch of code that was missing without a word. The new one does the same work, but puts the results in one after
+  the other, in address order, once all are there. A decompile that runs out of time is tried again alone, and
+  reported if that fails too. Ghidra logs `Analyzer 'Decompiler Switch Analysis' ... disabled by PSPEC file override`;
+  that is expected. A script that turned `Decompiler Switch Analysis` off has to turn this one off now. New fixture
+  `switch-order`.
+
+* `C6000 Prototypes` takes the functions that call each other in address order. Their order depended on object hashes,
+  so it could differ between runs. A decompile that runs out of time there or in `C6000 Entered Delay Windows` is
+  reported.
+
 * `C6000 Delay Slots` decodes a branch that was left out of the listing though its delay slot is there. Ghidra adds the
   slots first and can stop before the branch; whether it does depends on the order code is reached in, which can differ
   from one import to the next. The branch and all code only it leads to were then missing, without a warning. Only where

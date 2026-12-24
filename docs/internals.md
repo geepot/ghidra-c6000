@@ -315,8 +315,22 @@ slots have been decoded. The name-based **Known** analyzer still runs.
 
 An early pass classifies B3 returns before switch analysis. Register branches retain
 conservative fallthrough during discovery, then are redecoded as terminal branches or
-returns before Decompiler Switch Analysis. A late pass revisits code discovered while
-switches are being recovered.
+returns before switch analysis. A late pass revisits code discovered while switches are
+being recovered.
+
+### The same result every time
+
+`C6000SwitchAnalyzer` takes the place of Ghidra's **Decompiler Switch Analysis**, which the
+processor spec leaves off by default. Ghidra's applies each decompiled function's switches
+(references, labels, disassembled cases, the function's body) from the thread that decompiled
+it, while others still decompile, so the order depends on the load. Ours decompiles every
+function on the unchanged program, in parallel, and applies the results on the analysis
+thread in address order, with Ghidra's own `DecompilerSwitchAnalysisCmd`.
+
+An analyzer here must not let any of these reach the program: the order in which threads
+finish; the order of a `HashSet` or `HashMap` of `Function` objects, which hash by identity
+(so do the sets `Function.getCalledFunctions` returns); the order of `Set.of` or `Map.of`, which
+changes with every start of Java; a time limit, unless it is logged when it strikes.
 
 ### Switch dispatch
 

@@ -371,12 +371,19 @@ public final class C6000DelaySlots {
             decompiler.setOptions(new ghidra.app.decompiler.DecompileOptions());
             if (!decompiler.openProgram(C6000Recording.raw(program))) return false;
             var result = decompiler.decompileFunction(function, 60, monitor);
+            late(function, result);
             String error = result == null || result.decompileCompleted() ? null : result.getErrorMessage();
             return error != null && error.contains("Bad instruction count exceeded");
         }
         finally {
             decompiler.dispose();
         }
+    }
+
+    /** Says that the decompiler's time limit, not the function, decided that its windows stay: another run of the same program may differ. */
+    private static void late(Function function, ghidra.app.decompiler.DecompileResults result) {
+        if (result != null && result.isTimedOut())
+            Msg.warn(C6000DelaySlots.class, "C6000 Delay Slots> " + function.getEntryPoint() + " is not decompiled within 60 s: whether its delay windows exceed the decompiler's limit is not known");
     }
 
     public static int relieveOverlaps(Program program, AddressSetView set, TaskMonitor monitor)
@@ -409,6 +416,7 @@ public final class C6000DelaySlots {
                     monitor.checkCancelled();
                     var result = decompiler.decompileFunction(function, 60, monitor);
                     if (result == null || result.decompileCompleted()) break;
+                    late(function, result);
                     String error = result.getErrorMessage();
                     Instruction branch = overlapped(program, error);
                     // Other bad data (an unmapped target, say) can be the last straw:

@@ -49,6 +49,7 @@ import ghidra.util.exception.CancelledException;
 import ghidra.util.task.TaskMonitor;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -150,6 +151,7 @@ public class C6000PrototypeAnalyzer extends AbstractAnalyzer {
 				monitor.checkCancelled();
 				if (f.isThunk() || f.isExternal() || f.getSignatureSource() != SourceType.DEFAULT) continue;
 				var result = decompiler.decompileFunction(f, 60, monitor);
+				if (result.isTimedOut()) Msg.warn(this, getName() + "> " + f.getEntryPoint() + " is not decompiled within 60 s, so it gets no prototype");
 				HighFunction high = result.getHighFunction();
 				if (high == null) { run.count("not decompiled"); continue; }
 				try {
@@ -451,7 +453,9 @@ public class C6000PrototypeAnalyzer extends AbstractAnalyzer {
 					Function f = (Function) top[0];
 					@SuppressWarnings("unchecked")
 					Iterator<Function> it = (Iterator<Function>) top[1];
-					if (it == null) { it = f.getCalledFunctions(monitor).iterator(); top[1] = it; }
+					// In address order: the set is hashed by object, so among functions that call each other its order would decide
+					// which one goes first, and differ from run to run.
+					if (it == null) { it = f.getCalledFunctions(monitor).stream().sorted(Comparator.comparing(Function::getEntryPoint)).iterator(); top[1] = it; }
 					if (it.hasNext()) {
 						Function g = it.next();
 						if (!g.isExternal() && seen.add(g)) stack.push(new Object[] { g, null });
