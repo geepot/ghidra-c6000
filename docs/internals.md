@@ -81,12 +81,15 @@ primer sets to each compact slot's halfword. `tools/gen_compact_context.py` mirr
 bytes long. Little-endian languages keep the `insn16` token (issue #31). Java readers use
 `C6000PacketContext.halfword`.
 
-Since language version 3 in both byte orders, `contextreg` is 128 bits and each field has
-the same position in both. Bits 0-23 hold the decode and recovery fields and big-endian
-bits 32-47 hold `c_h16`; bits 24-31 and 48-62 hold the packet staging fields and bits
-63-122 the latched-branch fields (landing displacements are 20 bits). Bits 123-127 are unused: big-endian Ghidra fails to load
-a language with a context field that reaches into them. New fields are `noflow` with a
-`c_` prefix, unless they really must flow.
+`contextreg` is 256 bits in both byte orders and each field has the same position in both.
+Bits 0-23 hold the decode and recovery fields and big-endian bits 32-47 hold `c_h16`; bits
+24-31 and 48-62 hold the packet staging fields and bits 63-122 the latched-branch fields
+(landing displacements are 20 bits). Bits 123-255 are unused. Big-endian Ghidra fails to load
+a language with a context field in the register's last five bits, which were 123-127 while it
+was 128 bits, so keep 251-255 free. New fields are `noflow` with a `c_` prefix, unless they
+really must flow. Give a new field bits above those of every other: SLEIGH packs the fields into
+the register in the order of their bits, so one in between moves all behind it, and a program
+that was saved before then has their values in the wrong fields.
 
 Only the eighth word of a compact fetch packet decodes as a 4-byte `CPKT` instruction.
 The `1110` prefix in bits 31..28 is the reserved predication encoding `creg=7, z=0`

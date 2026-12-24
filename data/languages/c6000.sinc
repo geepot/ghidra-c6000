@@ -85,7 +85,9 @@ define register offset=0x2000 size=4
 # slot's halfword (issue #31).  Both byte orders use 8 bytes, so fields at the
 # same positions mean the same thing in both; little-endian was 4 bytes before
 # language version 2 (bits 0-23 then filled 24 of its 32 bits).
-define register offset=0x3000 size=16 [ contextreg ];
+# It has been 16 bytes since latched branches came, and its last free fields are gone: big-endian
+# Ghidra refuses a field in the last five bits.  32 bytes leave room for what analysis records.
+define register offset=0x3000 size=32 [ contextreg ];
 
 # Synthetic execution address for Ghidra's p-code emulator.  C6000 exposes
 # PCE1 to instructions, while the emulator needs a distinct current PC.
@@ -141,7 +143,7 @@ define context contextreg
   c_cm2_reg   = (56,61) noflow
   c_defer_pair = (62,62) noflow # hold the other half of c_defer_reg's register pair too
   # Latched branches, set by the nested-branch lifting analyzer.
-  # Big-endian Ghidra rejects the language when a field reaches past bit 122 of this register, so
+  # Big-endian Ghidra rejected the language when a field reached past bit 122 of the 16-byte register, so
   # these stop there: 20-bit displacements, and c_inert in the bit left below.
   c_inert       = (63,63) noflow # this branch does not transfer where it issues
   c_inert_wrap  = (64,65) noflow # 1: latch this branch's predicate; 2: and its register target
