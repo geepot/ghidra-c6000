@@ -128,12 +128,12 @@ tools/build.sh --install /path/to/ghidra   # ... and unzip it into <ghidra>/Ghid
 ```
 
 Set `GHIDRA_INSTALL_DIR` and `JAVA_HOME` if Ghidra and that JDK are not in Homebrew's
-default locations. The script exists because Gradle's `buildExtension` does **not**
-compile SLEIGH: a zip built without the `.sla` files installs cleanly and then fails at
-import with `Unsupported language`. `build.sh` compiles every `.slaspec` first and
-checks archive integrity, all four compiled language variants, the loader opinion,
-extension JAR and compatibility version. It also rejects local research, scratch and
-cache files. The verified zip path is recorded in `$GHIDRA_WORK/archive-path.txt`
+default locations. Gradle's `buildExtension` compiles every `.slaspec` first (the
+`compileSleigh` task), so even a plain `gradlew buildExtension` yields a zip with the
+`.sla` files; a zip without them would install cleanly and then fail at import with
+`Unsupported language`. `build.sh` adds the verification: archive integrity, all four
+compiled language variants, the loader opinion, extension JAR and compatibility
+version. It also rejects local research, scratch and cache files. The verified zip path is recorded in `$GHIDRA_WORK/archive-path.txt`
 (`scratch/build/archive-path.txt` by default).
 
 ## Testing
