@@ -108,6 +108,9 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 		// Ghidra's constant tracking gives no reference for a constant whose halves are apart, or
 		// have a call landing between them: join MVK/MVKL and MVKH on one register here.
 		for (java.util.List<Instruction> body : code) {
+			// A fetch packet's header issues nothing, and may stand inside an execute packet that goes on in
+			// the next fetch packet (SPRUFE8B 3.5, 3.10.2): it does not end one.
+			body.removeIf(i -> C6000CallAnalyzer.baseName(i).startsWith("CPKT"));
 			java.util.Map<Register, Long> low = new java.util.HashMap<>();
 			boolean called = false;
 			for (int index = 0; index < body.size(); index++) {
@@ -133,7 +136,9 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 				java.util.Set<Object> later = new java.util.HashSet<>();
 				for (int next = index; next + 1 < body.size() && parallelWithNext(program, body.get(next)); next++)
 					later.addAll(java.util.Arrays.asList(C6000PacketStagingAnalyzer.hardware(body.get(next + 1)).getResultObjects()));
-				for (Object result : insn.getResultObjects())
+				// A branch writes no half: the results Ghidra lists for one are its delay slots', whose rows are read
+				// as they come (a CALLP's link, B3, is never joined).
+				if (!insn.getPrototype().hasDelaySlots()) for (Object result : insn.getResultObjects())
 					if (result instanceof Register r && !later.contains(r)) low.keySet().removeIf(k -> k.equals(r) || k.contains(r) || r.contains(k));
 				if (plain && (name.equals("MVK") || name.equals("MVKL"))) low.put(dst, value.getUnsignedValue());
 				// A callee may change every register the ABI does not make it preserve (SPRAB89 3.2), but only

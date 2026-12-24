@@ -4,6 +4,12 @@
 
 ### Changed
 
+* `C6000 Code Pointers` joins the halves of a callback's address in two cases it missed. Where a fetch
+  packet's header lies between the call that takes it and the `MVKH` beside it, the header no longer ends
+  the execute packet. And a branch no longer counts as a write of the register: the results Ghidra lists
+  for one are its delay slots', whose own rows are read. New fixtures `code-pointer-header`,
+  `code-pointer-slots`.
+
 * `C6000 Code Pointers` also finds an interrupt service table that `ISTP` is pointed at by an
   address the code builds (`MVK`/`MVKH`) or loads from an initialized word, as start-up code
   that keeps the table's address in a variable does. The table is at that address's 1K-byte
