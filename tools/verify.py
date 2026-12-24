@@ -260,6 +260,10 @@ CORE = [
     case("switch-cases-past-function", "SwitchCasesPastFunction", "C6000_SWITCH_CASES_PAST_FUNCTION_OK", None, analysis=True),
     case("tail-jump-stub", "TailJumpStub", "C6000_TAIL_JUMP_STUB_OK", None, analysis=True),
     case("compact-window-follow", "CompactWindowFollow", "C6000_COMPACT_WINDOW_FOLLOW_OK", None, analysis=True),
+    case("sploop-ilc", "SploopIlc", "C6000_SPLOOP_ILC_OK", None, analysis=True),
+    case("sploop-count", "SploopCount", "C6000_SPLOOP_COUNT_OK", None, analysis=True),
+    case("sploop-wcond", "SploopWcond", "C6000_SPLOOP_WCOND_OK", None, analysis=True),
+    case("sploop-mate", "SploopMate", "C6000_SPLOOP_MATE_OK", None, analysis=True),
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact", "elf-code-pointer", "elf-code-pointer-callp"}
@@ -418,7 +422,7 @@ def main():
                 (("default", "analysis", "c67x", "c67x-analysis")
                  if item[0] in {"pipeline-c67x", "pipeline-resources", "delayed-call-timing",
                                 "analysis-float", "analysis-nonaligned", "circular-mask-switch"}
-                 else ("default", "analysis") if item[0] == "mnemonic-prototypes"
+                 else ("default", "analysis") if item[0] == "mnemonic-prototypes" or item[0].startswith("sploop-")
                  else ("analysis", "c67x-analysis") if item[0] == "fp-status-parity" else ("default",))]
         for index, ((fixture, manifests, scripts, analysis), variant) in enumerate(runs):
             directory = work / endian / f"{index:02d}-{fixture}-{variant}"
@@ -516,6 +520,14 @@ def main():
                     command += ["-preScript", "C6000AbiPairsTest.java", "prepare"]
                 elif fixture == "compact-window-follow":
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
+                elif fixture == "sploop-ilc":
+                    command += ["-preScript", "C6000SploopIlcTest.java", "prepare"]
+                elif fixture == "sploop-count":
+                    command += ["-preScript", "C6000SploopCountTest.java", "prepare"]
+                elif fixture == "sploop-wcond":
+                    command += ["-preScript", "C6000SploopWcondTest.java", "prepare"]
+                elif fixture == "sploop-mate":
+                    command += ["-preScript", "C6000SploopMateTest.java", "prepare"]
                 elif fixture == "switch-case-past-end":
                     # Known-bad analysis never ends: let Ghidra stop it, and fail below.
                     command += ["-preScript", "C6000SetEntry.java", "1040", "-analysisTimeoutPerFile", "120"]
