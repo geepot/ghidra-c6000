@@ -2759,6 +2759,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			List<Integer> pending = new ArrayList<>();
 			if (way != null && wayJump >= 0 && wayFlights)
 				for (int i = wayJump + 1; i < base; i++) if (transfer(path.get(i))) pending.add(i);
+			List<Integer> passed = passed(path, base);
 			// Predicated transfers the hardware issues beyond the stretch while a branch is in flight,
 			// found as the runs reach them; nothing is known about their predicates, so both outcomes run.
 			List<Instruction> beyond = new ArrayList<>();
@@ -2770,6 +2771,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				List<PredicateFact> facts = new ArrayList<>();
 				// The jump this way comes in by was taken.
 				if (way != null && wayJump >= 0) addFact(facts, wayJump, path.get(wayJump), true);
+				for (int i : passed) addFact(facts, i, path.get(i), false);
 				boolean consistent = true;
 				arriving = new ArrayList<>();
 				for (int v = 0; v < pending.size() && consistent; v++) {
@@ -2819,6 +2821,32 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				}
 			}
 			return null;
+		}
+
+		/**
+		 * The predicated jumps of {@code path} before {@code base} that did not go, or control would have left before {@code base}: the code
+		 * goes on in address order where they land, and nothing comes in behind them.
+		 */
+		private List<Integer> passed(List<Instruction> path, int base) {
+			List<Integer> passed = new ArrayList<>();
+			int end = way != null ? wayJump : base;
+			for (int i = 0; i < end; i++) {
+				Instruction branch = path.get(i);
+				if (!transfer(branch) || predicate(branch) == null || segCycles[i] + 1 + DELAY_CYCLES > segCycles[end]) continue;
+				Address[] flows = C6000PacketStagingAnalyzer.hardware(branch).getDefaultFlows();
+				Instruction listed = listing.getInstructionAt(branch.getMinAddress());
+				// One that may be a call comes back behind itself; one to where the path goes on anyway shows nothing.
+				if (branch.getRegister(0) != null || flows.length != 1 || listed == null || C6000PacketStagingAnalyzer.flow(listed).isCall() || latchedCall(listed) ||
+					!Boolean.TRUE.equals(localTarget(branch))) continue;
+				boolean alone = true;
+				for (int j = i + 1; j < path.size() && j <= end && alone; j++) {
+					Instruction insn = path.get(j);
+					alone = !insn.getMinAddress().equals(flows[0]) && (j == end || !entered(insn)) &&
+						(segCycles[j] >= segCycles[i] + 1 + DELAY_CYCLES || transfer(insn) || !definesLink(insn, program.getRegister("B3")));
+				}
+				if (alone) passed.add(i);
+			}
+			return passed;
 		}
 
 		/** The outcome being compared and its issue cycles, for {@link #segment}. */
@@ -3387,6 +3415,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			List<Instruction> ran = new ArrayList<>(pre.subList(0, start));
 			int[] ranCycles = java.util.Arrays.copyOf(preCycles, start + MAX_ISSUED + 1);
 			int ranFrom = preCycles[start];
+			// What runs behind the last call before the stretch that has come back: nothing older says what a predicate is.
+			int behindCall = 0;
+			for (int i = 0; i < start; i++)
+				if (transfer(pre.get(i)) && C6000PacketStagingAnalyzer.flow(pre.get(i)).isCall())
+					for (int j = i + 1; j <= start; j++) if (preCycles[j] > preCycles[i] + DELAY_CYCLES) { behindCall = Math.max(behindCall, j); break; }
 			// Where in ran the code this run issues begins.
 			int ranStart = start;
 			List<PredicateFact> outcomes = new ArrayList<>();
@@ -3410,6 +3443,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 						if (transfer(insn)) {
 							boolean beyond = !region.index().containsKey(insn.getMinAddress());
 							Boolean sure = beyond && predicate(insn) != null ? decided(ran, ranCycles, outcomes) : null;
+							if (sure == null && beyond && predicate(insn) != null && behindCall > 0) sure = decidedSince(ran, ranCycles, outcomes, behindCall);
 							if (sure != null) taken.put(insn.getMinAddress(), sure);
 							// The outcomes were chosen to agree along the addresses; a jump may have passed over a write between two
 							// of them. What ran decides then (SPRUFE8B 3.6): the run goes on with the only outcome it can have.
@@ -3555,6 +3589,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 							// The callee may change any predicate register.
 							ran = new ArrayList<>();
 							ranStart = 0;
+							behindCall = 0;
 							outcomes.clear();
 							link.clear();
 							// It returns where B3 points on this path when known (SPRUFE8B 3.5, 4.2.6); a latched call's listed fall-through is only its next instruction.

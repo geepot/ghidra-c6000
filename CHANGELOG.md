@@ -4,6 +4,9 @@
 
 ### Changed
 
+* `C6000 Nested Branch Lifting` knows more on the way into a nest: what the code behind the last returned call writes, and
+  that a predicated jump before the nest did not go, since control would be elsewhere. New fixture `latch-way-facts`.
+
 * `C6000 Nested Branch Lifting` plans a nest with the ways control really comes in by where the plan does not hold
   otherwise. Every label in a nest was also run as if the code before it fell in with nothing in flight. Behind a jump
   that always goes, or where a branch is always in flight, no such way exists, and on it a call could land without its
