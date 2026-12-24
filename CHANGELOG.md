@@ -4,6 +4,11 @@
 
 ### Changed
 
+* The look-back follows a branch latched in another's delay slots back from its target. It took the data reference such a
+  branch can have to its own target for an unknown way in, and counted a fetch packet's header between the branch and
+  its landing as a cycle; either way it lost the registers set before the branch, and a switch that needs them. New
+  fixture `latch-look-back`.
+
 * `C6000 Nested Branch Lifting` keeps the reference of a landing on a branch it latches. Latching took every flow reference
   off the instruction, that of an earlier branch landing there too, so an analysis that finds ways in by references
   missed one. The references of a register branch move to its landing as what it lands there: a call's are calls.

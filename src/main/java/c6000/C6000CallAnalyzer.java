@@ -2225,7 +2225,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			List<Instruction> path = new ArrayList<>();
 			// The branch issued at most five cycles before; one with no delay cycles left lands behind itself.
 			for (int n = 0; n <= MAX_WINDOW && at != null && branch == null; n++) {
-				path.add(0, at);
+				// A fetch packet's header issues nothing (SPRUFE8B 3.10.2), so it is no cycle on the way.
+				if (!baseName(at).equals("CPKT")) path.add(0, at);
 				if (C6000PacketStagingAnalyzer.inert(at) && field(at, "c_latch_t") == slot) branch = at;
 				at = listing.getInstructionBefore(at.getMinAddress());
 			}
@@ -4092,7 +4093,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 
 		/**
 		 * Reached in ways this cannot see: a function or program entry, or an address something holds as
-		 * data, at any byte of {@code insn}.
+		 * data, other than a latched branch its own target's, at any byte of {@code insn}.
 		 */
 		boolean externalEntry(Instruction insn) {
 			return entryFact(externalEntries, insn, false);
@@ -4130,7 +4131,22 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		private boolean externalEntryNow(Instruction insn) {
 			for (Address at = insn.getMinAddress(); at.compareTo(insn.getMaxAddress()) <= 0; at = at.next()) {
 				if (program.getSymbolTable().isExternalEntryPoint(at) || program.getFunctionManager().getFunctionAt(at) != null) return true;
-				for (Reference ref : program.getReferenceManager().getReferencesTo(at)) if (ref.getReferenceType().isData()) return true;
+				for (Reference ref : program.getReferenceManager().getReferencesTo(at)) if (ref.getReferenceType().isData() && !latchedJump(ref)) return true;
+			}
+			return false;
+		}
+
+		/**
+		 * {@code ref} is what a latched branch keeps to its own target, as data since it does not go there
+		 * itself: the instruction it lands behind has the flow, so that way in is known.
+		 */
+		private boolean latchedJump(Reference ref) {
+			Instruction from = listing.getInstructionAt(ref.getFromAddress());
+			if (from == null || !C6000PacketStagingAnalyzer.inert(from) || !transfer(from)) return false;
+			for (Reference flow : program.getReferenceManager().getReferencesTo(ref.getToAddress())) {
+				if (!flow.getReferenceType().isFlow() || flow.getReferenceType().isFallthrough()) continue;
+				Instruction jump = entering(listing.getInstructionAt(flow.getFromAddress()), ref.getToAddress());
+				if (jump != null && jump.getMinAddress().equals(from.getMinAddress())) return true;
 			}
 			return false;
 		}
@@ -4750,7 +4766,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				if (label == null) return linear;
 				List<Instruction> jumps = new ArrayList<>();
 				for (Reference ref : program.getReferenceManager().getReferencesTo(label.getMinAddress())) {
-					if (ref.getReferenceType().isData()) return linear;
+					if (ref.getReferenceType().isData() && !latchedJump(ref)) return linear;
 					if (!ref.getReferenceType().isFlow() || ref.getReferenceType().isFallthrough()) continue;
 					Instruction jump = entering(listing.getInstructionAt(ref.getFromAddress()), label.getMinAddress());
 					if (jump == null || ref.getReferenceType().isCall() || !transfer(jump)) return linear;
