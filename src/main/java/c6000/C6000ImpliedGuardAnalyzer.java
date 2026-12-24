@@ -54,7 +54,7 @@ public final class C6000ImpliedGuardAnalyzer extends AbstractAnalyzer {
 			AnalyzerType.FUNCTION_ANALYZER);
 		setDefaultEnablement(true);
 		// Last: after the functions, windows, staging, latched branches, software loops and predicate regions are final.
-		setPriority(AnalysisPriority.DATA_TYPE_PROPOGATION.after().after().after().after());
+		setPriority(AnalysisPriority.DATA_TYPE_PROPOGATION.after().after().after().after().after());
 	}
 
 	@Override

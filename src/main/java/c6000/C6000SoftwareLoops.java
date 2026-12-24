@@ -261,6 +261,98 @@ public final class C6000SoftwareLoops {
 			(renamed == 0 ? "" : ", " + renamed + " merged into their masked reader") + ")");
 	}
 
+	/**
+	 * The body instructions of the function's SPLOOPW loops whose predicate is the loop's own condition and is
+	 * true wherever they run (C6000PredicateDropAnalyzer drops their test). The pass runs while the condition
+	 * holds (c6000.sinc, SpWCond), so it is true at the start of every pass after the first; it is true at the
+	 * first when the last write of its register before the loop makes it so (entryTrue). Within a pass it holds
+	 * through the execute packet of the first write of the register, and only when every body write of the
+	 * register lands in the cycle after it issues (no write crosses into the next pass).
+	 */
+	static Set<Address> alwaysTrueGuards(Program program, ghidra.program.model.listing.Function function) {
+		Set<Address> out = new HashSet<>();
+		if (program.getRegister("c_spwreg") == null) return out;
+		Listing listing = program.getListing();
+		for (Instruction start : listing.getInstructions(function.getBody(), true)) {
+			if (!C6000CallAnalyzer.baseName(start).startsWith("SPLOOPW")) continue;
+			try {
+				Instruction kernel = findKernel(listing, start);
+				if (kernel == null) continue;
+				C6000LoopBuffer buffer = C6000LoopBuffer.fromProgram(program, start, kernel);
+				if (refusal(program, start, buffer) != null) continue;
+				int[] cond = condition(start);
+				if (cond == null) continue;
+				Register reg = program.getRegister(List.of("B0", "B1", "B2", "A1", "A2", "A0").get(cond[0] - 1));
+				// The SPLOOP packet and masked instructions (moved to the head) must leave the register alone.
+				boolean ok = true;
+				for (Instruction ins = start; ok && C6000ExecutionPackets.parallelWithNext(program, ins); ) {
+					ins = executableAfter(listing, ins);
+					ok = ins != null && !writes(ins, reg);
+				}
+				if (!ok || !entryTrue(program, start, reg, cond[1])) continue;
+				Set<Address> only = buffer.programOnly();
+				for (Instruction ins : buffer.bodyInstructions())
+					if (writes(ins, reg) && (only.contains(ins.getMinAddress()) || !singleCycle(ins))) ok = false;
+				if (!ok) continue;
+				// A write takes effect after its execute packet: its packet's members still read the old value.
+				boolean written = false;
+				for (Instruction ins : buffer.bodyInstructions()) {
+					int[] c = condition(ins);
+					if (c != null && c[0] == cond[0] && c[1] == cond[1]) out.add(ins.getMinAddress());
+					written |= writes(ins, reg);
+					if (written && !C6000ExecutionPackets.parallelWithNext(program, ins)) break;
+				}
+			}
+			catch (MemoryAccessException | IllegalArgumentException e) {
+				// No proof for this loop.
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * Is SPLOOPW's condition (register reg, negated when z) true where the loop starts? The last write of reg
+	 * before it on the fall-through path sets a constant that makes it true: unconditionally, or under [P]
+	 * with a branch on the opposite of P in the same packet that leaves (so where P fails the loop is not
+	 * reached). Nothing between that write and the loop is a branch target or a transfer.
+	 */
+	private static boolean entryTrue(Program program, Instruction start, Register reg, int z) throws MemoryAccessException {
+		Listing listing = program.getListing();
+		var refs = program.getReferenceManager();
+		Instruction w = null;
+		Instruction cur = executableBefore(listing, start);
+		for (int n = 0; cur != null && n < 64; n++, cur = executableBefore(listing, cur)) {
+			if (writes(cur, reg)) { w = cur; break; }
+			if (transfers(cur)) return false;
+			for (var r : refs.getReferencesTo(cur.getMinAddress())) if (r.getReferenceType().isFlow()) return false;
+		}
+		if (w == null) return false;
+		// Between w and the loop: no flow in (the loop's own references don't matter, start is excluded).
+		for (Instruction x = executableAfter(listing, w); x != null && x.getMinAddress().compareTo(start.getMinAddress()) < 0; x = executableAfter(listing, x))
+			for (var r : refs.getReferencesTo(x.getMinAddress())) if (r.getReferenceType().isFlow()) return false;
+		String name = C6000CallAnalyzer.baseName(w);
+		if (!(name.startsWith("MVK.") || name.startsWith("MVKL.") || name.equals("MVK") || name.equals("MVKL"))) return false;
+		Scalar value = w.getScalar(0);
+		if (value == null || (value.getValue() != 0) == (z == 1)) return false;
+		int[] p = condition(w);
+		if (p == null) return w.getMnemonicString().indexOf('[') < 0 && w.getDelaySlotDepth() == 0;
+		// [P] w: a branch on the opposite of P in w's packet that leaves the stretch from w to the loop.
+		List<Instruction> packet = new ArrayList<>();
+		Instruction first = w;
+		for (Instruction b = executableBefore(listing, w); b != null && C6000ExecutionPackets.parallelWithNext(program, b); b = executableBefore(listing, b)) first = b;
+		for (Instruction x = first; x != null; x = executableAfter(listing, x)) {
+			packet.add(x);
+			if (!C6000ExecutionPackets.parallelWithNext(program, x)) break;
+		}
+		for (Instruction b : packet) {
+			int[] q = condition(b);
+			if (q == null || q[0] != p[0] || q[1] == p[1] || !transfers(b)) continue;
+			for (Address to : C6000PacketStagingAnalyzer.hardware(b).getFlows())
+				if (to.compareTo(w.getMinAddress()) < 0 || to.compareTo(start.getMinAddress()) > 0) return true;
+		}
+		return false;
+	}
+
 	/** Does the instruction (as the hardware has it) write any byte of reg? */
 	private static boolean writes(Instruction ins, Register reg) {
 		for (PcodeOp op : C6000PacketStagingAnalyzer.hardware(ins).getPcode()) {

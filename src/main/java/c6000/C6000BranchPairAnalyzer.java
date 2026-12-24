@@ -182,10 +182,11 @@ public final class C6000BranchPairAnalyzer extends AbstractAnalyzer {
 		return reg == null ? null : new C6000Guards.Predicate(reg, m.group(1).isEmpty());
 	}
 
-	/** A latched 32-bit branch whose latch records its own predicate (no guard). */
+	/** A latched 32-bit branch whose latch records its own predicate (no guard, no drop). */
 	private static boolean latchedOnPredicate(Instruction ins) {
 		int wrap = C6000PacketStagingAnalyzer.field(ins, "c_inert_wrap");
-		return (wrap == 1 || wrap == 2) && ins.getLength() == 4 && C6000PacketStagingAnalyzer.field(ins, "c_guard") == 0;
+		return (wrap == 1 || wrap == 2) && ins.getLength() == 4 && C6000PacketStagingAnalyzer.field(ins, "c_guard") == 0
+			&& C6000PacketStagingAnalyzer.field(ins, "c_drop") == 0;
 	}
 
 	/** Cycles after it issues by which any write has landed (a load's result comes in its fifth). */

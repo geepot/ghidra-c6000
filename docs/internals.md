@@ -366,6 +366,19 @@ same at both: no write of it lands from the earlier branch's packet up to the la
 them, nothing flows in between, and the earlier latch is neither landed nor filled again. The value recorded is the same as
 before; the decompiler then has one test for both landings. Lifting fields too.
 
+### Predicate drops
+
+`C6000PredicateDropAnalyzer` sets `c_drop` on a predicated instruction that may as well run where its predicate fails, and
+the `Cond` table then leaves its test out. The proof starts behind the instruction with its predicate false and has
+`C6000PathWalk` search for a read of the old value: a call reads its arguments (its prototype's, or every argument
+register), `B3`, `B14` and `B15`; a return the callee-saved registers and the function's result. A search that cannot be
+finished drops nothing. The instruction may write general registers only and must not load, store or transfer. Two shapes
+keep their predicate whatever the paths say: an instruction that reads what it writes (`MVKH` keeps the low half), and one
+whose execute packet has another writer, or behind it a reader, of the register.
+
+Regions and guards come after the drops and see a dropped instruction as an unpredicated one. The second pass, behind
+`C6000 Prototypes`, only adds drops.
+
 ### Predicate regions
 
 A region is a straight line in p-code order whose members are 32-bit instructions predicated on one register and

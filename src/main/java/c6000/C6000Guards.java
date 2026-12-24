@@ -64,7 +64,8 @@ public final class C6000Guards {
 		catch (MemoryAccessException e) {
 			return null;
 		}
-		if (own == null || hasFlowInto(program, x) || !plain(x)) return null;
+		// A dropped instruction runs either way (C6000PredicateDropAnalyzer): there is nothing to guard.
+		if (own == null || hasFlowInto(program, x) || !plain(x) || C6000PredicateDropAnalyzer.isDropped(x)) return null;
 		Register r = own.register();
 		List<Instruction> line = new ArrayList<>();      // latest first
 		Instruction cur = x;
@@ -140,6 +141,18 @@ public final class C6000Guards {
 	}
 
 	/**
+	 * The predicate of a predicated 16-bit MVK (SPRUFE8B G.3, Figure G-3: the only predicated compact form that
+	 * is not a branch), from its [A0], [!A0], [B0] or [!B0] prefix; null for anything else.
+	 */
+	static Predicate compactPredicate(Program program, Instruction insn) {
+		if (insn.getLength() != 2) return null;
+		var m = java.util.regex.Pattern.compile("^_?\\[(!?)([AB]0)\\]MVK\\.").matcher(insn.toString());
+		if (!m.find()) return null;
+		Register reg = program.getRegister(m.group(2));
+		return reg == null ? null : new Predicate(reg, m.group(1).isEmpty());
+	}
+
+	/**
 	 * The predicate of an instruction of either width, or null: a 32-bit one's creg and z, a 16-bit one's [A0],
 	 * [!A0], [B0] or [!B0] (SPRUFE8B appendix F.4: the predicated BNOP Sbs7c/Sbu8c, MVK and SPLOOP forms;
 	 * c6000_compact.sinc CPred20, CPredCC).
@@ -203,7 +216,7 @@ public final class C6000Guards {
 	}
 
 	/** Does the CBRANCH at {@code i} jump, within the instruction, to the end of its p-code? */
-	private static boolean skipsToEnd(PcodeOp[] ops, int i) {
+	static boolean skipsToEnd(PcodeOp[] ops, int i) {
 		Varnode target = ops[i].getInput(0);
 		return target.isConstant() && i + target.getOffset() == ops.length;
 	}

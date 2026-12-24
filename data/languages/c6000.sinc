@@ -185,6 +185,10 @@ define context contextreg
   c_hoist_n     = (177,180) noflow # how many moved instructions follow it
   c_hoisted     = (181,181) noflow # moved: no p-code here
   # On a moved instruction c_hoist_n is 0 outside a delay slot, 1 in one, 2 in one where it writes only B3.
+  # Predicate drops, set by C6000 Predicate Drops: where the instruction does not run, the register
+  # it writes is dead (no read before it is written again), so it may as well run: its predicate
+  # test is left out of the p-code, which then has no merge of the old value (see Cond).
+  c_drop        = (203,203) noflow
   # Latch copies, set by C6000 Branch Pairs: a latched branch on the predicate register an earlier
   # latched branch still in flight read, unchanged since, records that latch (or its negation for
   # the opposite sense) instead of testing the register again, so its landing's test and the
@@ -485,18 +489,30 @@ Guard: is c_guard=1 & c_guard_reg=6 & c_guard_nz=1 { if (A0 != 0) goto inst_next
 Guard: is c_guard=1 & c_guard_reg=6 & c_guard_nz=0 { if (A0 == 0) goto inst_next; }
 
 Cond: ""      is z=0 & creg=0 { export 1:1; }   # unconditional
-Cond: "[!B0]" is z=1 & creg=1 & Guard { local p:1 = (B0 == 0); export p; }
-Cond: "[!B1]" is z=1 & creg=2 & Guard { local p:1 = (B1 == 0); export p; }
-Cond: "[!B2]" is z=1 & creg=3 & Guard { local p:1 = (B2 == 0); export p; }
-Cond: "[!A1]" is z=1 & creg=4 & Guard { local p:1 = (A1 == 0); export p; }
-Cond: "[!A2]" is z=1 & creg=5 & Guard { local p:1 = (A2 == 0); export p; }
-Cond: "[!A0]" is z=1 & creg=6 & Guard { local p:1 = (A0 == 0); export p; }
-Cond: "[B0]"  is z=0 & creg=1 & Guard { local p:1 = (B0 != 0); export p; }
-Cond: "[B1]"  is z=0 & creg=2 & Guard { local p:1 = (B1 != 0); export p; }
-Cond: "[B2]"  is z=0 & creg=3 & Guard { local p:1 = (B2 != 0); export p; }
-Cond: "[A1]"  is z=0 & creg=4 & Guard { local p:1 = (A1 != 0); export p; }
-Cond: "[A2]"  is z=0 & creg=5 & Guard { local p:1 = (A2 != 0); export p; }
-Cond: "[A0]"  is z=0 & creg=6 & Guard { local p:1 = (A0 != 0); export p; }
+Cond: "[!B0]" is z=1 & creg=1 & c_drop=0 & Guard { local p:1 = (B0 == 0); export p; }
+Cond: "[!B1]" is z=1 & creg=2 & c_drop=0 & Guard { local p:1 = (B1 == 0); export p; }
+Cond: "[!B2]" is z=1 & creg=3 & c_drop=0 & Guard { local p:1 = (B2 == 0); export p; }
+Cond: "[!A1]" is z=1 & creg=4 & c_drop=0 & Guard { local p:1 = (A1 == 0); export p; }
+Cond: "[!A2]" is z=1 & creg=5 & c_drop=0 & Guard { local p:1 = (A2 == 0); export p; }
+Cond: "[!A0]" is z=1 & creg=6 & c_drop=0 & Guard { local p:1 = (A0 == 0); export p; }
+Cond: "[B0]"  is z=0 & creg=1 & c_drop=0 & Guard { local p:1 = (B0 != 0); export p; }
+Cond: "[B1]"  is z=0 & creg=2 & c_drop=0 & Guard { local p:1 = (B1 != 0); export p; }
+Cond: "[B2]"  is z=0 & creg=3 & c_drop=0 & Guard { local p:1 = (B2 != 0); export p; }
+Cond: "[A1]"  is z=0 & creg=4 & c_drop=0 & Guard { local p:1 = (A1 != 0); export p; }
+Cond: "[A2]"  is z=0 & creg=5 & c_drop=0 & Guard { local p:1 = (A2 != 0); export p; }
+Cond: "[A0]"  is z=0 & creg=6 & c_drop=0 & Guard { local p:1 = (A0 != 0); export p; }
+Cond: "[!B0]" is z=1 & creg=1 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[!B1]" is z=1 & creg=2 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[!B2]" is z=1 & creg=3 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[!A1]" is z=1 & creg=4 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[!A2]" is z=1 & creg=5 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[!A0]" is z=1 & creg=6 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[B0]"  is z=0 & creg=1 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[B1]"  is z=0 & creg=2 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[B2]"  is z=0 & creg=3 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[A1]"  is z=0 & creg=4 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[A2]"  is z=0 & creg=5 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[A0]"  is z=0 & creg=6 & c_drop=1 { export 1:1; }   # dropped: runs either way
 
 # Boolean pcode value of the predicate, for the semantic templates.
 

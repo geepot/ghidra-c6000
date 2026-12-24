@@ -36,7 +36,8 @@ import ghidra.program.model.symbol.FlowType;
 
 /**
  * Which of some general registers a function reads, from a point on, before writing them, on the paths
- * the hardware can take. C6000 Prototypes asks it what a caller does with a call's result.
+ * the hardware can take. C6000 Prototypes asks it what a caller does with a call's result, C6000 Predicate
+ * Drops what reads the old value where a predicated instruction does not run.
  * <p>
  * The search follows the hardware instructions (a row the lifting moved is taken as the instruction it
  * holds) in hardware order (SPRUFE8B 3, 4):
@@ -436,6 +437,12 @@ final class C6000PathWalk {
 		if (p < 0 || held(hold, p)) return MAYBE;
 		if (fact(facts, p) == UNKNOWN) return -1;
 		return (fact(facts, p) == NONZERO) == pred.whenNonzero() ? SURE : NEVER;
+	}
+
+	/** The decision of a branch {@code b} with these facts; BOTH where its predicate's value is not known. */
+	static int decision(Program program, Instruction b, int facts) throws MemoryAccessException {
+		int r = runs(program, C6000PacketStagingAnalyzer.hardware(b), facts, 0);
+		return r == SURE ? TAKEN : r == NEVER ? NOT_TAKEN : BOTH;
 	}
 
 	private final Program program;

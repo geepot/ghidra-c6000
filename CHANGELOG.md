@@ -4,6 +4,15 @@
 
 ### Changed
 
+* New analyzer `C6000 Predicate Drops`, on by default. Where a predicated instruction does not run, its register keeps
+  the old value, and the decompiler merges the two, though often nothing reads the old one: it is written again first. The
+  analyzer searches every path on which the instruction does not run, and where none reads the old value, the
+  instruction runs either way in the C (context field `c_drop`). Only for instructions that write general registers and
+  nothing else. The guards of an `SPLOOPW` loop's body that test the loop's own condition go where they always hold: a
+  loaded value was merged with one from before the function. `C6000 Predicate Drops After Prototypes` does it once more when
+  the callees' prototypes say what a call reads. New fixtures `predicate-drop`, `-latched`, `-late`, `-amr`,
+  `-window`, `-compact`, `-self`, `-mate` and `-sploop`. See `docs/internals.md`.
+
 * `C6000 Prototypes` follows the paths the hardware takes to see what a caller does with a call's result. It read on
   from the call in address order, so a read of `A5` or `A4` on a path that cannot be taken made a callee return 8 bytes,
   or a value nothing uses. The search now splits on the predicate registers, runs delay slots before their branch,

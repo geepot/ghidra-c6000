@@ -15,8 +15,8 @@ import ghidra.program.model.pcode.Varnode;
 
 /**
  * The decompiler's p-code for {@code c6000_hoist} at a predicate region's anchor (C6000RegionAnalyzer):
- * the hardware p-code of the instructions moved up behind it, in order. Each is unpredicated and has no
- * flow, so the payload has no branch.
+ * the hardware p-code of the instructions moved up behind it, in order. Each is unpredicated, or dropped
+ * (C6000PredicateDropAnalyzer: its test is left out here too), and has no flow, so the payload has no branch.
  */
 public class C6000HoistPayload extends InjectPayloadCallother {
 	/** How far past the anchor the moved instructions may lie: instructions before it, 4 * REACH bytes after it. */
@@ -39,7 +39,15 @@ public class C6000HoistPayload extends InjectPayloadCallother {
 		if (head == null) throw new IOException("C6000 predicate region: no region anchor at " + context.baseAddr);
 		List<PcodeOp> ops = new ArrayList<>();
 		for (Instruction moved : moved(head)) {
-			for (PcodeOp op : C6000PacketStagingAnalyzer.hardware(moved).getPcode()) {
+			PcodeOp[] own = C6000PacketStagingAnalyzer.hardware(moved).getPcode();
+			boolean dropped = C6000PredicateDropAnalyzer.isDropped(moved);
+			for (int i = 0; i < own.length; i++) {
+				PcodeOp op = own[i];
+				// A dropped instruction runs either way: its test is left out, as Cond does.
+				if (dropped && op.getOpcode() == PcodeOp.CBRANCH && C6000Guards.skipsToEnd(own, i)) {
+					dropped = false;
+					continue;
+				}
 				if (op.isAssignment() || op.getOpcode() == PcodeOp.STORE || op.getOpcode() == PcodeOp.CALLOTHER) {
 					ops.add(new PcodeOp(context.baseAddr, ops.size(), op.getOpcode(), op.getInputs(), op.getOutput()));
 					continue;

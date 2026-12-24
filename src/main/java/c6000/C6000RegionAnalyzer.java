@@ -74,8 +74,8 @@ public final class C6000RegionAnalyzer extends AbstractAnalyzer {
 				"decompiler tests the predicate once (a conditional call's arguments, for one)",
 			AnalyzerType.FUNCTION_ANALYZER);
 		setDefaultEnablement(true);
-		// After the functions, windows, staging and latched branches are final; before implied guards.
-		setPriority(AnalysisPriority.DATA_TYPE_PROPOGATION.after().after().after());
+		// After predicate drops, whose instructions are unpredicated here; before implied guards.
+		setPriority(AnalysisPriority.DATA_TYPE_PROPOGATION.after().after().after().after());
 	}
 
 	@Override
@@ -223,6 +223,13 @@ public final class C6000RegionAnalyzer extends AbstractAnalyzer {
 		if (C6000PacketStagingAnalyzer.stagedOrLatched(ins) || C6000PacketStagingAnalyzer.field(ins, "c_spany") != 0) return BARRIER;
 		Instruction hw = C6000PacketStagingAnalyzer.hardware(ins);
 		if (ins.getDelaySlotDepth() > 0) return BARRIER;      // a branch: its own reads come first
+		if (C6000PredicateDropAnalyzer.isDropped(ins)) {
+			// Runs either way (C6000PredicateDropAnalyzer): unpredicated work like any other.
+			Effects e = effects(program, hw, true);
+			effects.put(ins, e);
+			if (!e.movable()) return BARRIER;
+			return e.reads().isEmpty() && e.writes().isEmpty() && !e.load() && !e.store() ? EMPTY : OTHER;
+		}
 		var p = C6000Guards.encoded(program, hw);
 		if (p != null) return p.register().equals(r) ? MEMBER : BARRIER;
 		if (hw.getLength() != 4 && isPredicatedCompact(hw)) return BARRIER;
@@ -239,9 +246,22 @@ public final class C6000RegionAnalyzer extends AbstractAnalyzer {
 	}
 
 	private static Effects effects(Program program, Instruction hw) {
+		return effects(program, hw, false);
+	}
+
+	/** With {@code dropped}, the instruction's own test is passed over: it runs either way. */
+	private static Effects effects(Program program, Instruction hw, boolean dropped) {
 		Set<Long> reads = new HashSet<>(), writes = new HashSet<>();
 		boolean load = false, store = false, movable = hw.getFlowType().equals(ghidra.program.model.symbol.RefType.FALL_THROUGH);
-		for (PcodeOp op : hw.getPcode()) {
+		PcodeOp[] ops = hw.getPcode();
+		boolean test = false;
+		for (int i = 0; i < ops.length; i++) {
+			PcodeOp op = ops[i];
+			if (dropped && !test && op.getOpcode() == PcodeOp.CBRANCH && C6000Guards.skipsToEnd(ops, i)) {
+				test = true;
+				for (Varnode in : op.getInputs()) bytes(in, reads);
+				continue;
+			}
 			switch (op.getOpcode()) {
 				case PcodeOp.BRANCH: case PcodeOp.CBRANCH: case PcodeOp.BRANCHIND: case PcodeOp.CALL:
 				case PcodeOp.CALLIND: case PcodeOp.RETURN: case PcodeOp.CALLOTHER:
