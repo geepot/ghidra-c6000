@@ -321,6 +321,11 @@ predicates (SPRUFE8B 3.6). The writer then records in `C6000_RAN_<reg>` whether 
 reads it, holds (`c_defer_ran`, `c_defer_creg`, `c_defer_z`), and the commit moves the result only then
 (`c_cm1_ran`, `c_cm2_ran`).
 
+`C6000ResultsInFlight` answers two questions about a result that is held to its landing: which writers bring the same
+result on the other ways in at a label before it lands (`carried`: they are held for the one commit), and whether a
+branch in whose delay slots the write stands has always been overtaken by branches issued before it (`landsFirst`).
+Each answer is a proof; without one the reader keeps its warning.
+
 ### Implied guards
 
 A compiler sets a predicate register under another predicate and tests it later:

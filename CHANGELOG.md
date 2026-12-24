@@ -4,6 +4,12 @@
 
 ### Changed
 
+* `C6000 Packet Staging` holds a late result past a label where every way in brings one for the same register,
+  landing in the same cycle: a loop that loads its next element in its branch's delay slots and still uses the
+  one before it. It read the next one, and had the `C6000 Same-Packet Hazard` warning. A branch in whose delay slots
+  the result is written in address order no longer counts as a way out where other branches always land first, as
+  in a one-cycle loop entered with a branch in each cycle before it. New fixture `late-carried`.
+
 * `C6000 Packet Staging` puts a result it held into the register only where the instruction that made it ran, if another
   member of the packet writes that register too. In `[A0] CMPGT 0,B4,A0 || [!A0] MVK 1,A0` exactly one of the two
   writes `A0`. The compare's result was held until the `MVK` had read `A0`, and then written back over the 1 also

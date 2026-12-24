@@ -333,8 +333,9 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 		return flow.isJump() || flow.isCall() || flow.isTerminal() || ins.getPrototype().hasDelaySlots();
 	}
 
-	/** One staged write: the member that writes, its register, and the member after which the result is committed. */
-	private record Stage(Instruction writer, int[] registers, Instruction committer) {}
+	/** One staged write: the member that writes, its register, and the member after which the result is committed.
+	 *  {@code carriers}: writers on other ways to the committer, held for the same commit (C6000ResultsInFlight.carried). */
+	private record Stage(Instruction writer, int[] registers, Instruction committer, List<Instruction> carriers) {}
 
 	/** Where the write {@code writer} holds for {@code register} is committed: the first instruction after it that carries the commit; null if none. */
 	static Address committed(Program program, Instruction writer, Varnode register) {
@@ -377,11 +378,15 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 					commits.merge(last.getAddress(), -registers.length, Integer::sum);
 					continue;
 				}
+				List<Instruction> carriers = mine.stream().flatMap(r -> r.carriers().stream()).distinct().toList();
 				if (before != null) commits.merge(before.committer().getAddress(), -registers.length, Integer::sum);
-				byWriter.put(writer.getAddress(), new Stage(writer, registers, last));
+				byWriter.put(writer.getAddress(), new Stage(writer, registers, last, carriers));
 			}
 		}
 		List<Stage> stages = new ArrayList<>(byWriter.values());
+		// A writer held for another way's commit must have none of its own, and that commit no condition.
+		stages.removeIf(s -> !s.carriers().isEmpty() && (runs(program, s) != null ||
+			s.carriers().stream().anyMatch(c -> byWriter.containsKey(c.getAddress()))));
 		Set<Address> align = unaligned(program, function);
 		Map<Address, Map<String, Integer>> wanted = wanted(program, stages);
 		for (Address at : align) wanted.computeIfAbsent(at, k -> new HashMap<>()).put(LDW_ALIGN, 1);
@@ -682,6 +687,13 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 	private static Map<Address, Map<String, Integer>> wanted(Program program, List<Stage> stages) {
 		Map<Address, Map<String, Integer>> wanted = new TreeMap<>();
 		for (Stage stage : stages) {
+			for (Instruction carrier : stage.carriers()) {
+				var held = wanted.computeIfAbsent(carrier.getAddress(), k -> new HashMap<>());
+				held.put("c_staged", 1);
+				held.put("c_defer", 1);
+				held.put("c_defer_reg", stage.registers()[0]);
+				if (stage.registers().length == 2) held.put("c_defer_pair", 1);
+			}
 			var writer = wanted.computeIfAbsent(stage.writer().getAddress(), k -> new HashMap<>());
 			writer.put("c_staged", 1);
 			writer.put("c_defer", 1);
@@ -762,6 +774,8 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 		Instruction writer = program.getListing().getInstructionAt(stage.writer().getAddress());
 		Instruction committer = program.getListing().getInstructionAt(stage.committer().getAddress());
 		if (writer == null || committer == null) return false;
+		for (Instruction carrier : stage.carriers())
+			if (!holds(program, new Stage(carrier, stage.registers(), stage.committer(), List.of()))) return false;
 		for (int register : stage.registers()) {
 			String name = (register >= 32 ? "B" : "A") + (register & 31);
 			Register real = program.getRegister(name), held = program.getRegister("C6000_NEW_" + name);

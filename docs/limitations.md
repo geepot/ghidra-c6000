@@ -119,8 +119,9 @@ A result that lands cycles after its instruction issues is written at once by na
 lifting. For a load (four delay slots) and a 16-bit multiply (one), where a later instruction
 issues before the result lands and reads its register, or writes it and must be overwritten
 by it, the write is held the same way until the last such instruction has run (issue #152).
-That is done only in straight-line code: where control can come in or leave between the two,
-or a second late write to the register issues meanwhile, the reader keeps a
+That is done where control cannot come in or leave between the two, or where every jump that comes in
+brings a result of its own for the register that lands in the same cycle; elsewhere,
+or where a second late write to the register issues meanwhile, the reader keeps a
 `C6000 Same-Packet Hazards` warning that says so. A software-pipelined loop that uses a value
 loaded in an earlier iteration is such a case; only an exact schedule models it. Nothing is
 held or warned for floating-point instructions and other multiplies: they read their operands
