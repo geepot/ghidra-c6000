@@ -120,6 +120,8 @@ CORE = [
     case("unreached-call-target", "UnreachedCallLanding", "C6000_UNREACHED_CALL_TARGET_OK", None, ["target"], analysis=True),
     case("settled-switch-cases", "SettledSwitch", "C6000_SETTLED_SWITCH_OK", None, analysis=True),
     case("case-function-switch", "CaseFunctionSwitch", "C6000_CASE_FUNCTION_SWITCH_OK", None, analysis=True),
+    case("protected-load-branch", "ProtectedLoadBranch", "C6000_PROTECTED_LOAD_BRANCH_OK", None, analysis=True),
+    case("protected-load-window", "ProtectedLoadWindow", "C6000_PROTECTED_LOAD_WINDOW_OK", None, analysis=True),
     case("return-landing", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, analysis=True),
     case("return-landing-body", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["body"], analysis=True),
     case("return-landing-switch", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["switch"], analysis=True),
@@ -537,6 +539,10 @@ def main():
                     command += ["-preScript", "C6000SettledSwitchTest.java", "prepare"]
                 elif fixture == "case-function-switch":
                     command += ["-preScript", "C6000CaseFunctionSwitchTest.java", "prepare"]
+                elif fixture == "protected-load-branch":
+                    command += ["-preScript", "C6000ProtectedLoadBranchTest.java", "prepare"]
+                elif fixture == "protected-load-window":
+                    command += ["-preScript", "C6000ProtectedLoadWindowTest.java", "prepare"]
                 elif fixture in ("return-window-switch", "return-window-hole"):
                     command += ["-preScript", "C6000ReturnWindowSwitchTest.java", "prepare", *(["hole"] if fixture == "return-window-hole" else [])]
                 elif fixture not in ELF:
