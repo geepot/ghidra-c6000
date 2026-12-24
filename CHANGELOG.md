@@ -4,6 +4,11 @@
 
 ### Changed
 
+* `C6000 Jump Tables` reads a latched dispatch that lands on its own row, and removes flows to
+  addresses outside the program from a dispatch whose table it has. Ghidra's switch analysis may set
+  such flows from an intermediate listing; they stayed, and the function lost its cases. New fixture
+  `latched-switch-flows`.
+
 * `C6000 Jump Tables` also bounds a table by a signed range: the TI compiler tests a switch's
   cases inside a tree of signed compares (`CMPGT idx,hi` whose flag branches away, `CMPGT lo,idx`
   whose flag keeps the jump into the dispatch from going), not with one unsigned compare. A lower

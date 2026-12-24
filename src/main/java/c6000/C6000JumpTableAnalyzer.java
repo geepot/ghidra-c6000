@@ -112,19 +112,19 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 		AddressSetView set = region;
 		Listing listing = program.getListing();
 		List<Address> branches = new ArrayList<>();
+		C6000CallAnalyzer.Walker walker = new C6000CallAnalyzer.Walker(program);
 		InstructionIterator instructions = listing.getInstructions(set, true);
 		while (instructions.hasNext()) {
 			monitor.checkCancelled();
 			Instruction insn = instructions.next();
 			String op = C6000CallAnalyzer.baseName(insn);
 			if ((op.equals("B.S2") || op.equals("BNOP.S2")) && insn.getRegister(0) != null &&
-				!C6000PacketStagingAnalyzer.inert(insn) && !"B3".equals(insn.getDefaultOperandRepresentation(0)) &&
+				(!C6000PacketStagingAnalyzer.inert(insn) || landsOnItself(walker, insn)) && !"B3".equals(insn.getDefaultOperandRepresentation(0)) &&
 				insn.getFlowOverride() == FlowOverride.NONE && C6000PacketStagingAnalyzer.flow(insn).isComputed()) {
 				branches.add(insn.getAddress());
 			}
 		}
 
-		C6000CallAnalyzer.Walker walker = new C6000CallAnalyzer.Walker(program);
 		Disassembler disassembler = Disassembler.getDisassembler(program, monitor, null);
 		// Fix bodies up in entry order. FunctionDB.hashCode() is the identity hash, so a HashSet
 		// visited functions in a different order on each run, and one function's fixed-up body can
@@ -138,6 +138,14 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 			List<Address> targets = targets(program, walker, branch);
 			if (targets.size() < 2) continue;
 			boolean changed = false;
+			// Ghidra's switch analysis may have come first, with values that are no address in the program: they
+			// replaced the table's flows, and the body lost its cases.
+			for (Reference ref : branch.getReferencesFrom())
+				if (ref.getReferenceType() == RefType.COMPUTED_JUMP && ref.getSource() == SourceType.ANALYSIS &&
+					!targets.contains(ref.getToAddress()) && !program.getMemory().contains(ref.getToAddress())) {
+					program.getReferenceManager().delete(ref);
+					changed = true;
+				}
 			for (Address target : targets) {
 				if (!hasFlowTo(branch, target)) {
 					program.getReferenceManager().addMemoryReference(at, target,
@@ -770,6 +778,12 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 				owner.getID() == function.getID()) return true;
 		}
 		return false;
+	}
+
+	/** A latched register branch whose own idle cycles reach its landing: its row dispatches, as an unlatched one's does. */
+	private static boolean landsOnItself(C6000CallAnalyzer.Walker walker, Instruction insn) {
+		int slot = walker.field(insn, "c_latch_t");
+		return walker.landingsAt(insn.getMinAddress()).stream().anyMatch(l -> l.slot() == slot && l.kind() == 1 && l.target() == null);
 	}
 
 	private static boolean hasFlowTo(Instruction branch, Address target) {
