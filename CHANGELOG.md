@@ -4,6 +4,9 @@
 
 ### Changed
 
+* The 16-bit `BNOP` with a fixed count of five (`SPRUFE8B` F.4) has a delay window again: its count is no operand, and nests
+  near it were not lifted. New fixture `compact-bnop-five`.
+
 * `C6000 Nested Branch Lifting` drops the landing a jump has in address order where no way in makes it and it comes before
   the landing the hardware makes. It ended the nest too early on every plan, so the nest was not lifted. Only where the
   plan without it is shown to run right on every way in. New fixture `latch-late-landing`.

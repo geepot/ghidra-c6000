@@ -5088,8 +5088,13 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			String op = baseName(insn);
 			if (op.startsWith("CALLP")) return 0;
 			if (!op.startsWith("BNOP")) return DELAY_CYCLES;
-			Scalar n = insn.getScalar(1);
-			return n == null ? -1 : Math.max(0, DELAY_CYCLES - (int) n.getValue());
+			// A compact form's fixed count is no operand (C6000ExecutionPackets.bnopCount).
+			try {
+				return Math.max(0, DELAY_CYCLES - C6000ExecutionPackets.bnopCount(insn.getProgram(), insn));
+			}
+			catch (MemoryAccessException | IllegalArgumentException e) {
+				return -1;
+			}
 		}
 
 		/** The instructions issued in {@code jump}'s delay window, in issue order; null where it does not decode. */
