@@ -4,6 +4,10 @@
 
 ### Changed
 
+* `C6000 Code Pointers` no longer leaves a callback alone because code that no function owns reads or
+  writes its address: constant tracking that runs on past a function's end gives such code references that
+  are not its own. New fixture `code-pointer-stray`.
+
 * `C6000 Code Pointers` joins the halves of a callback's address in two cases it missed. Where a fetch
   packet's header lies between the call that takes it and the `MVKH` beside it, the header no longer ends
   the execute packet. And a branch no longer counts as a write of the register: the results Ghidra lists

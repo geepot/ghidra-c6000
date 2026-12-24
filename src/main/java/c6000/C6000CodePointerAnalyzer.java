@@ -579,11 +579,14 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 		catch (ghidra.program.model.mem.MemoryAccessException e) {
 			return false;
 		}
+		// What code no function owns reads or writes says nothing: constant tracking that ran on past a
+		// function's end took that function's registers for its own.
+		var functions = program.getFunctionManager();
 		for (Reference ref : program.getReferenceManager().getReferencesTo(at))
-			if (ref.getReferenceType().isRead() || ref.getReferenceType().isWrite()) return false;
+			if ((ref.getReferenceType().isRead() || ref.getReferenceType().isWrite()) &&
+				functions.getFunctionContaining(ref.getFromAddress()) != null) return false;
 		// Code of a function that jumps or falls in makes it part of that function; padding that no
 		// function owns, decoded on the way past a return's delay slots, does not.
-		var functions = program.getFunctionManager();
 		// So does a switch's: a case its jump table names is the switch's code, also where no function
 		// owns the switch any more (code a settled return landing gave up, C6000NestedLiftAnalyzer.settle).
 		for (Reference ref : program.getReferenceManager().getReferencesTo(at)) {
