@@ -4,6 +4,10 @@
 
 ### Changed
 
+* A call through a stub in the caller's own code, which goes on to another function through a register, is a call
+  where the link is written for it: the function comes back by the calling convention, also where its own end is not
+  followed. It could be latched as a jump, and the code behind it was lost. New fixture `stub-call-link`.
+
 * `C6000 Returns` takes a branch through a copy of `B3` in a register a call may change as a return
   where nothing its callees can run writes that register. Before, every path of a callee had to be
   followed to its return, which failed for far-call trampolines and for hand-written helpers with

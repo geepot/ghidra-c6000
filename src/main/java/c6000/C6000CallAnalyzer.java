@@ -1419,8 +1419,13 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 						// A far-call trampoline: a branch through another register that holds a constant (SPRAB89B
 						// 3.7). The code there is walked on, to its own return through B3. Not a direct jump into
 						// another function, which is a way out of a local subroutine (issue #112).
-						else if (through != null && !b3.equals(through) && kept == null && predicate(insn) == null && trampoline(insn) != null)
-							work.push(landed(taken.at(trampoline(insn)), run, window));
+						// To another function's entry, with B3 as it was found, it comes back from there: a function does, by the
+						// calling convention (SPRAB89B 3.1, 3.2), however it ends.
+						else if (through != null && !b3.equals(through) && kept == null && predicate(insn) == null && trampoline(insn) != null) {
+							Function callee = program.getFunctionManager().getFunctionAt(trampoline(insn));
+							if (callee != null && !callee.equals(mine) && taken.entry()) returns = true;
+							else work.push(landed(taken.at(trampoline(insn)), run, window));
+						}
 						else if (through != null) {
 							if (!b3.equals(through) && (kept == null || mine == null || !mine.getEntryPoint().equals(target) || !copiesEntryLink(insn))) return false;
 							returns = true;
