@@ -277,6 +277,13 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 	private record Guard(int at, Register flag, Linear compared, long limit) {}
 
 	/**
+	 * A signed compare of a value against {@code limit}: {@code flag} is set when the value is above it
+	 * ({@code upper}) or below it. A pair, one of each on the same index, bounds a table whose cases do not
+	 * start at zero; the TI compiler tests a switch's range that way inside a tree of signed compares.
+	 */
+	private record SignedGuard(int at, Register flag, Linear compared, long limit, boolean upper) {}
+
+	/**
 	 * A register's value as {@code scale * src + offset}, where {@code src} is that register's
 	 * value at path position {@code at}. Compilers bias a switch index whose cases don't start at
 	 * zero (compare {@code idx - k}) and fold the bias into the table address ({@code (idx << 2) -
@@ -346,6 +353,10 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 		Map<Register, Linear> packet = new HashMap<>();
 		java.util.Set<Register> twice = new java.util.HashSet<>();
 		List<Guard> guards = new ArrayList<>();
+		List<SignedGuard> ranges = new ArrayList<>();
+		// Constants as the current execute packet reads them: its members read their operands before any
+		// result lands (SPRUFE8B 3.4), so a compare reads a limit written beside it as it was before.
+		Map<Register, long[]> atPacket = new HashMap<>();
 		// Path indexes that do not run: predicated against the jump the path takes, its flag unchanged.
 		java.util.Set<Integer> idle = new java.util.HashSet<>();
 		List<Instruction> path = new ArrayList<>(lookBack);
@@ -389,6 +400,7 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 			// The hardware's instruction: one that stages a write or carries a landing is wrapped in
 			// the listing, and the wrapper does not have its operands.
 			Instruction insn = C6000PacketStagingAnalyzer.hardware(path.get(at));
+			if (at == 0 || !parallelWithNext(program, C6000PacketStagingAnalyzer.hardware(path.get(at - 1)))) atPacket = new HashMap<>(regs);
 			// Past the jump the path follows, what is predicated the other way does not run while the
 			// flag is unchanged (SPRUFE8B 3.6).
 			String own = takenFlag == null || at <= via ? null : C6000CallAnalyzer.predicate(insn);
@@ -512,10 +524,23 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 			else if ((name.equals("CMPLTU") || name.equals("CMPGTU")) && n == 3) {
 				// CMPLTU K,idx (K < idx) or CMPGTU idx,K (idx > K) flags an index past K.
 				int limitAt = name.equals("CMPLTU") ? 0 : 1;
-				Long limit = operandValue(insn, limitAt, regs);
+				Long limit = operandValue(insn, limitAt, atPacket);
 				Register compared = insn.getRegister(1 - limitAt);
 				if (limit != null && compared != null && dst != null)
 					guards.add(new Guard(at, dst, linearOf(linear, compared, at), limit));
+			}
+			else if ((name.equals("CMPGT") || name.equals("CMPLT")) && n == 3 && dst != null &&
+					runs(program, walker, path, fallen, idle, insn, at)) {
+				// CMPGT src1,src2 sets dst when src1 > src2, CMPLT when src1 < src2, both signed (SPRUFE8B 3.12
+				// CMPGT, CMPLT). With a constant on one side and the index on the other, the flag says the index
+				// is above or below the constant.
+				Long k0 = signedValue(insn, 0, atPacket), k1 = signedValue(insn, 1, atPacket);
+				Register r0 = insn.getRegister(0), r1 = insn.getRegister(1);
+				boolean gt = name.equals("CMPGT");
+				if (k0 == null && k1 != null && r0 != null)
+					ranges.add(new SignedGuard(at, dst, linearOf(linear, r0, at), k1, gt));
+				else if (k1 == null && k0 != null && r1 != null)
+					ranges.add(new SignedGuard(at, dst, linearOf(linear, r1, at), k0, !gt));
 			}
 			// A native delay carrier's results include its followers', which come later in this
 			// walk as instructions of their own (as Walker.issueWrites counts them).
@@ -565,6 +590,23 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 				}
 			}
 		}
+		if (bound == null && word != null && word.scale() == 1) {
+			// A signed range: an index below lo or above hi keeps the dispatch from running, so the entries
+			// are those of lo .. hi. The compared value is idx + c, the entry read idx + d.
+			// The tightest of each: every guard that holds keeps the dispatch away, so the cases are where none
+			// is set. A looser one alone would read on into the next table.
+			Long lo = null, hi = null;
+			for (SignedGuard guard : ranges) {
+				if (!rangeGuard(walker, path, guard, word, via, idle)) continue;
+				long edge = guard.limit() - guard.compared().offset();
+				if (guard.upper()) hi = hi == null ? edge : Math.min(hi, edge);
+				else lo = lo == null ? edge : Math.max(lo, edge);
+			}
+			if (lo != null && hi != null && hi >= lo && hi - lo < MAX_ENTRIES) {
+				bound = hi - lo;
+				first = word.offset() + lo;
+			}
+		}
 		Long table = read == null ? null : read.table();
 		List<Address> targets = new ArrayList<>();
 		// No guard, no table: reading until a non-code word runs into the next table.
@@ -589,6 +631,51 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 			}
 		}
 		return targets;
+	}
+
+	/**
+	 * A signed compare that bounds the entry {@code word}: it compares the index the entry is read with,
+	 * unchanged in between, and its flag keeps the dispatch (or the jump the path takes) from issuing.
+	 */
+	private static boolean rangeGuard(C6000CallAnalyzer.Walker walker, List<Instruction> path, SignedGuard guard,
+			Linear word, int via, java.util.Set<Integer> idle) {
+		Linear compared = guard.compared();
+		return compared.src().equals(word.src()) && compared.scale() == 1 &&
+			walker.unchanged(path, Math.min(compared.at(), word.at()), Math.max(compared.at(), word.at()), word.src(), idle) &&
+			(walker.guards(path, guard.at(), guard.flag(), path.size() - 1, idle) ||
+				via > guard.at() && walker.guards(path, guard.at(), guard.flag(), via, idle));
+	}
+
+	/**
+	 * True when {@code insn}, at path index {@code at}, runs where the path goes: unpredicated, or predicated
+	 * opposite to an earlier branch on the path that lands before the dispatch, its flag unchanged since. That
+	 * branch was not taken, so its flag held the other sense, which is what is tested at the beginning of E1
+	 * for every instruction (SPRUFE8B 3.6).
+	 */
+	private static boolean runs(Program program, C6000CallAnalyzer.Walker walker, List<Instruction> path,
+			List<Integer> fallen, java.util.Set<Integer> idle, Instruction insn, int at) {
+		String mine = C6000CallAnalyzer.predicate(insn);
+		if (mine == null) return true;
+		String opposite = mine.startsWith("!") ? mine.substring(1) : "!" + mine;
+		Register flag = program.getRegister(mine.replace("!", ""));
+		for (int k : fallen) {
+			if (k < at && opposite.equals(C6000CallAnalyzer.predicate(C6000PacketStagingAnalyzer.hardware(path.get(k)))) &&
+				walker.unchanged(path, k, at, flag, idle)) return true;
+		}
+		return false;
+	}
+
+	/** True when the next instruction is in {@code insn}'s execute packet; an unreadable p-bit ends it. */
+	private static boolean parallelWithNext(Program program, Instruction insn) {
+		try { return C6000ExecutionPackets.parallelWithNext(program, insn); }
+		catch (MemoryAccessException e) { return false; }
+	}
+
+	/** An operand's signed value: a constant, or a register holding a known one; null otherwise. */
+	private static Long signedValue(Instruction insn, int index, Map<Register, long[]> regs) {
+		Scalar scalar = insn.getScalar(index);
+		if (scalar != null) return scalar.getSignedValue();
+		return constant(regs, insn.getRegister(index));
 	}
 
 	/** The linear value a register holds at path position {@code at}: derived, or its own value there. */
