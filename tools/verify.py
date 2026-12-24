@@ -147,6 +147,7 @@ CORE = [
     case("latch-look-back", "LatchLookBack", "C6000_LATCH_LOOK_BACK_OK", None, analysis=True),
     case("split-link-own", "SplitLinkOwn", "C6000_SPLIT_LINK_OWN_OK", None, analysis=True),
     case("jumped-over-write", "JumpedOverWrite", "C6000_JUMPED_OVER_WRITE_OK", None, analysis=True),
+    case("latch-late-landing", "LatchLateLanding", "C6000_LATCH_LATE_LANDING_OK", None, analysis=True),
     case("slot-without-branch", "SlotWithoutBranch", "C6000_SLOT_WITHOUT_BRANCH_OK", None, analysis=True),
     case("prototypes", "Prototypes", "C6000_PROTOTYPES_OK", None, analysis=True),
     case("wrapper-return", "WrapperReturn", "C6000_WRAPPER_RETURN_OK", None, analysis=True),
@@ -625,6 +626,8 @@ def main():
                     command += ["-preScript", "C6000SplitLinkOwnTest.java", "prepare"]
                 elif fixture == "jumped-over-write":
                     command += ["-preScript", "C6000JumpedOverWriteTest.java", "prepare"]
+                elif fixture == "latch-late-landing":
+                    command += ["-preScript", "C6000LatchLateLandingTest.java", "prepare"]
                 elif fixture == "slot-without-branch":
                     command += ["-preScript", "C6000SlotWithoutBranchTest.java", "prepare"]
                 elif fixture == "prototypes":
