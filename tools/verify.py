@@ -140,6 +140,8 @@ CORE = [
     case("call-return-push", "CallReturn", "C6000_CALL_RETURN_OK", None, analysis=True),
     case("call-return-relift", "CallReturn", "C6000_CALL_RETURN_OK", None, ["relift"], analysis=True),
     case("call-return-relift-shared", "CallReturn", "C6000_CALL_RETURN_OK", None, ["shared"], analysis=True),
+    case("latch-way-in", "LatchWayIn", "C6000_LATCH_WAY_IN_OK", None, analysis=True),
+    case("latch-gone-call", "LatchGoneCall", "C6000_LATCH_GONE_CALL_OK", None, analysis=True),
     case("slot-without-branch", "SlotWithoutBranch", "C6000_SLOT_WITHOUT_BRANCH_OK", None, analysis=True),
     case("prototypes", "Prototypes", "C6000_PROTOTYPES_OK", None, analysis=True),
     case("wrapper-return", "WrapperReturn", "C6000_WRAPPER_RETURN_OK", None, analysis=True),
@@ -604,6 +606,10 @@ def main():
                     command += ["-preScript", "C6000CallReturnTest.java", "prepare-relift"]
                 elif fixture == "call-return-relift-shared":
                     command += ["-preScript", "C6000CallReturnTest.java", "prepare-shared"]
+                elif fixture == "latch-way-in":
+                    command += ["-preScript", "C6000LatchWayInTest.java", "prepare"]
+                elif fixture == "latch-gone-call":
+                    command += ["-preScript", "C6000LatchGoneCallTest.java", "prepare"]
                 elif fixture == "slot-without-branch":
                     command += ["-preScript", "C6000SlotWithoutBranchTest.java", "prepare"]
                 elif fixture == "prototypes":
