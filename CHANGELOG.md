@@ -4,6 +4,9 @@
 
 ### Changed
 
+* No split link warning for a branch whose own delay slots always write `B3`: what the register held before is not used
+  then (`SPRUFE8B` 3.4, 4.2.6). New fixture `split-link-own`.
+
 * The look-back follows a branch latched in another's delay slots back from its target. It took the data reference such a
   branch can have to its own target for an unknown way in, and counted a fetch packet's header between the branch and
   its landing as a cycle; either way it lost the registers set before the branch, and a switch that needs them. New

@@ -3687,6 +3687,23 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			splitLink = to;
 		}
 
+		/**
+		 * The code in {@code branch}'s own delay slots writes B3 whenever {@code branch} goes: where it lands, B3 holds
+		 * that, on whatever path the branch was reached (SPRUFE8B 3.4, 4.2.6), and not {@link #splitLink}.
+		 */
+		boolean writesLink(Instruction branch) {
+			List<Instruction> slots = window(branch);
+			if (slots == null) return false;
+			Register b3 = program.getRegister("B3");
+			List<Instruction> path = new ArrayList<>(List.of(branch));
+			path.addAll(slots);
+			List<PredicateFact> facts = new ArrayList<>();
+			addFact(facts, 0, branch, true);
+			for (int i = 1; i < path.size(); i++)
+				if (definesLink(path.get(i), b3) && Boolean.TRUE.equals(executes(path, i, facts))) return true;
+			return false;
+		}
+
 		/** The straight-line code at {@code target} writes B3, without reading it, and the write has landed before its first transfer issues. */
 		private boolean dropsEntryLink(Address target) {
 			Register b3 = program.getRegister("B3");
