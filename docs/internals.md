@@ -246,6 +246,13 @@ refused for a branch issued just past the stretch, the stretch grows to the end 
 and is planned again (`growTo`, at most `MAX_GROW` times). A grown plan that would land in another
 function is not taken.
 
+The plan is made from the runs that start where nothing is in flight, with what the code physically
+before the stretch left in the registers. That is one way in. `waysIn` runs the comparison again for
+every jump into the stretch, to its start or to a label in it, with what runs before that jump and in
+its delay slots, and with nothing known where a function starts or a call returns. A landing is made
+sure only where it is on every way; a plan that does not hold on one of them is made again with the
+runs of all.
+
 A nest left native (its plan refused or dropped, or a user's override standing) still runs its
 window: after the liftings of a pass, each native branch with a nested transfer whose window is
 not decoded gets its missing slots decoded as plain code, from each slot itself, and added to its

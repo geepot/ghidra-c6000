@@ -4,6 +4,15 @@
 
 ### Changed
 
+* `C6000 Nested Branch Lifting` looks at every way into a stretch, not only at the code physically before it. Where
+  that code leaves a predicate zero, a branch on it was taken to go always, though a jump from elsewhere may bring the
+  other value. A landing is now sure only where it is on every way in, and a plan that does not hold on one of them is
+  made again with all of them. A way in through a jump also has the branches that jump leaves in flight, in its delay
+  slots, and nothing is taken to fall into a label behind a jump that always goes. A latched call's landing that no way
+  in sets is left out: a call behind a jump on the same register goes only where the jump goes too, and lands there, but
+  the C had it once more behind the packet next in address order, often as a loop. A call that returns to different
+  places by where it lands keeps each. New fixtures `latch-way-in` and `latch-gone-call`.
+
 * `C6000 Nested Branch Lifting` keeps the code a predicated call returns to in two cases where it was in no function
   and missing from the C. A call among nested branches is told from a jump by its target's code, which must save `B3`
   and take it back: the 16-bit push and pop (`STW .D2 B3,*B15--[2]`, `LDW .D2 *++B15[2],B3`) now count as that, as the
