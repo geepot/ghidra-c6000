@@ -45,3 +45,62 @@ tasks.named("buildExtension") {
 			archiveFile.get().asFile.canonicalPath + "\n"
 	}
 }
+
+// Development tasks: build the extension and install it into Ghidra's per-user
+// extensions directory, so the Ghidra installation itself stays untouched.
+// (tools/build.sh --install, by contrast, unpacks into the installation.)
+// Everything below is resolved lazily, so none of it runs for an ordinary
+// buildExtension.
+
+// 1. An explicit override (project property, then environment variable).
+// 2. Otherwise Ghidra's own location: the versioned profile name (for example
+//    "ghidra_12.2_PUBLIC") under the settings root, which follows the XDG Base
+//    Directory spec: $XDG_CONFIG_HOME, else %APPDATA% on Windows, else ~/.config.
+def userExtensionsDir = {
+	def overrideProp = project.findProperty("GHIDRA_USER_EXTENSIONS_DIR")
+	if (overrideProp) {
+		return file(overrideProp.toString())
+	}
+	def overrideEnv = System.getenv("GHIDRA_USER_EXTENSIONS_DIR")
+	if (overrideEnv) {
+		return file(overrideEnv)
+	}
+
+	def props = new Properties()
+	file("${ghidraInstallDir}/Ghidra/application.properties").withInputStream { props.load(it) }
+	def profile = "ghidra_${props.getProperty('application.version')}_" +
+			"${props.getProperty('application.release.name').toUpperCase()}"
+
+	def configHome = System.getenv("XDG_CONFIG_HOME")
+	if (!configHome) {
+		def isWindows = System.getProperty("os.name").toLowerCase().contains("win")
+		configHome = isWindows ? System.getenv("APPDATA") : "${System.getProperty('user.home')}/.config"
+	}
+	return file("${configHome}/ghidra/${profile}/Extensions")
+}
+
+tasks.register("uninstallExtension", Delete) {
+	group = "Ghidra"
+	description = "Removes this extension from the per-user extensions directory of the target Ghidra."
+	delete new File(userExtensionsDir(), project.name)
+}
+
+tasks.register("installExtension", Copy) {
+	group = "Ghidra"
+	description = "Builds the extension and installs it into the per-user extensions directory of the target Ghidra."
+	def extensionsDir = userExtensionsDir()
+	def installedDir = new File(extensionsDir, project.name)
+	// Rebuild, and wipe any previous copy first so files removed between builds don't linger.
+	dependsOn "buildExtension", "uninstallExtension"
+	from zipTree(buildExtension.archiveFile)
+	into extensionsDir
+	doLast { println "[*] Installed ${project.name} into ${installedDir}" }
+}
+
+tasks.register("runInGhidra", Exec) {
+	group = "Ghidra"
+	description = "Installs the extension and launches Ghidra (blocks until Ghidra exits)."
+	dependsOn "installExtension"
+	def isWindows = System.getProperty("os.name").toLowerCase().contains("win")
+	executable = new File(ghidraInstallDir, isWindows ? "ghidraRun.bat" : "ghidraRun")
+}

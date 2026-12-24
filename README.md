@@ -136,6 +136,19 @@ extension JAR and compatibility version. It also rejects local research, scratch
 cache files. The verified zip path is recorded in `$GHIDRA_WORK/archive-path.txt`
 (`scratch/build/archive-path.txt` by default).
 
+To try a build in Ghidra without touching its installation, use Gradle's development
+tasks. They install into Ghidra's per-user extensions directory (for example
+`~/.config/ghidra/ghidra_<version>_PUBLIC/Extensions`, or under `%APPDATA%` on Windows)
+instead of unpacking into the installation as `build.sh --install` does. Run them with
+the wrapper Ghidra ships, `$GHIDRA_INSTALL_DIR/support/gradle/gradlew`:
+
+- `installExtension` builds the extension and replaces any earlier copy there;
+- `uninstallExtension` removes it;
+- `runInGhidra` installs it and starts Ghidra.
+
+Set `GHIDRA_USER_EXTENSIONS_DIR` (or pass `-PGHIDRA_USER_EXTENSIONS_DIR=<dir>`) to use
+another directory.
+
 ## Testing
 
 ```sh
