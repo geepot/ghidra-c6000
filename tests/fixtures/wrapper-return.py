@@ -4,7 +4,7 @@
 argument a function stores whole at entry. Usage: IMAGE [be].
 
 Hand-written assembly (cl6x 8.5.0 -mv6740 --abi=eabi --no_compress, linked with the command file
-below), no firmware bytes. C6000WrapperReturnTest.java prepare declares the twenty-two functions.
+below), no firmware bytes. C6000WrapperReturnTest.java prepare declares the thirty-two functions.
 
   get    1000  returns 5 in A4
   put    1020  put(p, v): *p = v (A4, B4)
@@ -30,19 +30,40 @@ below), no firmware bytes. C6000WrapperReturnTest.java prepare declares the twen
   g4     12c0  returns 8 in A4
   sarg   12e0  CALLP g4 ; B leave with ADDKPC and MVK 1,A4 in its delay slots: leave reads A4, but the slot
                wrote it before leave starts, so g4's A4 is not used
+  g5     1300  returns 4 in A4
+  parg   1320  CALLP g5 ; MVK 11,A4 || CALLP leave: leave reads A4, but a call starts after its whole execute
+               packet, so it reads the MVK's 11, not g5's A4
+  g6     1340  returns 6 in A4
+  parg2  1360  CALLP g6 ; ADD || CALLP leave || MVK 11,A4: as parg, with the write after the call in its packet
+  g8     1380  returns 8 in A4
+  larg   13a0  (two fetch packets) CALLP g8 ; B leave with LDW *A3,A4 in its first delay slot, NOP 3 and
+               ADDKPC: the load lands as leave starts (four delay slots, SPRUFE8B 4.2), so leave reads the
+               loaded A4, not g8's
+  g9     13e0  returns 9 in A4
+  larg2  1400  (two fetch packets) CALLP g9 ; B l2x || MVK, then B leave in its window (cycle 1), LDW *A3,A4
+               (cycle 2), NOP 3: the first branch lands on l2x's ADDKPC (cycle 6), leave starts in cycle 7, when the
+               load lands (four delay slots, SPRUFE8B 4.2), so leave reads the loaded A4, not g9's (a branch in
+               another's window: the latched lifting, the call at its landing)
+  g10    1440  returns 10 in A4
+  larg3  1460  (two fetch packets) [B1] B l3o ; [A0] B g10 || four more ; MV A4,A6 ; [!A0] BNOP l3o,2 ;
+               ADDKPC l3r ; l3r: MVK 1,A4: the call issues in the jump's window and, both taken, the jump leaves with
+               the call still to land, so the lifting keeps the nested-window warning (not latched); the call's
+               native window holds no other branch, so it ends before the BNOP and the listing's call returns into
+               the hardware window. The hardware returns to l3r, which overwrites A4; the MV reads the caller's A4
 
 wrap must return A4 (all its callers hand it to leave, which reads it), leave must take A4, and hi's
 argument must be the pair A5:A4, f returns 4 bytes in A4, not 8 in A5:A4, g2
-returns A4, hn takes A5:A4, g3 returns A4 and g4 gets no return from sarg.
+returns A4, hn takes A5:A4, g3 returns A4, and g4, g5, g6, g8, g9 and g10 get no return
+from sarg, parg, parg2, larg, larg2 and larg3.
 
     -heap 0
     -stack 0
-    MEMORY { CODE: o=0x1000 l=0x400 }
+    MEMORY { CODE: o=0x1000 l=0x800 }
     SECTIONS { .text > CODE }
 
 Source:
 
-            .global get, put, wrap, leave, user1, user2, user3, hi, hiuser, f, chk, fuser1, fuser2, fuser3, g2, ruser, hn, hnuser, g3, rret, g4, sarg
+            .global get, put, wrap, leave, user1, user2, user3, hi, hiuser, f, chk, fuser1, fuser2, fuser3, g2, ruser, hn, hnuser, g3, rret, g4, sarg, g5, parg, g6, parg2, g8, larg, g9, larg2, g10, larg3
             .sect ".text"
     get:    MVK     .S1     5,A4
             BNOP    .S2     B3,5
@@ -190,6 +211,81 @@ Source:
     sret:   LDW     .D2T2   *++B15[2],B3
             NOP     4
             BNOP    .S2     B3,5
+            .align  32
+    g5:     MVK     .S1     4,A4
+            BNOP    .S2     B3,5
+            .align  32
+    parg:   STW     .D2T2   B3,*B15--[2]
+            CALLP   .S2     g5,B3
+            MVK     .S1     11,A4
+    ||      CALLP   .S2     leave,B3
+            LDW     .D2T2   *++B15[2],B3
+            NOP     4
+            BNOP    .S2     B3,5
+            .align  32
+    g6:     MVK     .S1     6,A4
+            BNOP    .S2     B3,5
+            .align  32
+    parg2:  STW     .D2T2   B3,*B15--[2]
+            CALLP   .S2     g6,B3
+            ADD     .L2     1,B4,B4
+    ||      CALLP   .S2     leave,B3
+    ||      MVK     .S1     11,A4
+            LDW     .D2T2   *++B15[2],B3
+            NOP     4
+            BNOP    .S2     B3,5
+            .align  32
+    g8:     MVK     .S1     8,A4
+            BNOP    .S2     B3,5
+            .align  32
+    larg:   STW     .D2T2   B3,*B15--[2]
+            MVK     .S1     0x400,A3
+            CALLP   .S2     g8,B3
+            B       .S1     leave
+            LDW     .D1T1   *A3,A4
+            NOP     3
+            ADDKPC  .S2     lret,B3,0
+    lret:   LDW     .D2T2   *++B15[2],B3
+            NOP     4
+            BNOP    .S2     B3,5
+            .align  32
+    g9:     MVK     .S1     9,A4
+            BNOP    .S2     B3,5
+            .align  32
+    larg2:  STW     .D2T2   B3,*B15--[2]
+            CALLP   .S2     g9,B3
+            B       .S2     l2x
+    ||      MVK     .S1     0x400,A3
+            B       .S1     leave
+            LDW     .D1T1   *A3,A4
+            NOP     3
+            ADDKPC  .S2     l2b,B3,0
+    l2x:    ADDKPC  .S2     l2b,B3,0
+    l2b:    LDW     .D2T2   *++B15[2],B3
+            NOP     4
+            BNOP    .S2     B3,5
+            .align  32
+    g10:    MVK     .S1     10,A4
+            BNOP    .S2     B3,5
+            .align  32
+    larg3:  STW     .D2T2   B3,*B15--[2]
+            LDW     .D2T1   *B14[2],A0
+            LDW     .D2T2   *B14[3],B1
+            NOP     4
+      [B1]  B       .S2     l3o
+      [A0]  B       .S1     g10
+    ||      MV      .L2X    A4,B4
+    ||      ADD     .L1     1,A3,A3
+    ||      ADD     .D1     1,A5,A5
+    ||      ADD     .S2     1,B5,B5
+            MV      .L1     A4,A6
+      [!A0] BNOP    .S2     l3o,2
+            ADDKPC  .S2     l3r,B3,0
+    l3r:    MVK     .S1     1,A4
+            STW     .D2T1   A4,*B14[1]
+    l3o:    LDW     .D2T2   *++B15[2],B3
+            NOP     4
+            BNOP    .S2     B3,5
             .align  32"""
 
 from pathlib import Path
@@ -221,6 +317,20 @@ WORDS = [
     0x01BC54F6, 0x018000A8, 0x1FFFFC12, 0x01BC52E6, 0x00006000, 0x008C0362, 0x020C8F78, 0x00006000,
     0x02000428, 0x008CA362, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
     0x01BC54F6, 0x1FFFFC12, 0x0FFFB010, 0x01856162, 0x020000A8, 0x01BC52E6, 0x00006000, 0x008CA362,
+    0x02000228, 0x008CA362, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+    0x01BC54F6, 0x1FFFFC12, 0x020005A9, 0x1FFFA812, 0x01BC52E6, 0x00006000, 0x008CA362, 0x00000000,
+    0x02000328, 0x008CA362, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+    0x01BC54F6, 0x1FFFFC12, 0x0210205B, 0x1FFFA013, 0x020005A8, 0x01BC52E6, 0x00006000, 0x008CA362,
+    0x02000428, 0x008CA362, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+    0x01BC54F6, 0x01820028, 0x1FFFFC12, 0x0FFF9810, 0x020C0264, 0x00004000, 0x01870162, 0x01BC52E6,
+    0x00006000, 0x008CA362, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+    0x020004A8, 0x008CA362, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+    0x01BC54F6, 0x1FFFFC12, 0x00000413, 0x01820028, 0x0FFF8C10, 0x020C0264, 0x00004000, 0x01890162,
+    0x01810162, 0x01BC52E6, 0x00006000, 0x008CA362, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+    0x02000528, 0x008CA362, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+    0x01BC54F6, 0x003842E4, 0x00B862E6, 0x00006000, 0x40000792, 0xCFFFFC11, 0x02101FDB, 0x018C2059,
+    0x02942941, 0x029421A2, 0x03100FD8, 0xD0074122, 0x01850162, 0x020000A8, 0x023822F4, 0x01BC52E6,
+    0x00006000, 0x008CA362, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
 ]
 
 

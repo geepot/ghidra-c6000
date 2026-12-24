@@ -277,6 +277,10 @@ CORE = [
     case("late-queue", "LateQueue", "C6000_LATE_QUEUE_OK", None, analysis=True),
     case("late-words", "LateWords", "C6000_LATE_WORDS_OK", None, analysis=True),
     case("latched-pair", "LatchedPair", "C6000_LATCHED_PAIR_OK", None, analysis=True),
+    case("call-packet-args", "CallPacketArgs", "C6000_CALL_PACKET_ARGS_OK", None, analysis=True),
+    case("result-use-may", "ResultUse", "C6000_RESULT_USE_OK", None, analysis=True),
+    case("result-use-compact", "ResultUse", "C6000_RESULT_USE_OK", None, ["compact"], analysis=True),
+    case("walk-clock", "WalkClock", "C6000_WALK_CLOCK_OK", None, analysis=True),
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact", "elf-code-pointer", "elf-code-pointer-callp"}
@@ -565,6 +569,14 @@ def main():
                     command += ["-preScript", "C6000LateWordsTest.java", "prepare"]
                 elif fixture == "latched-pair":
                     command += ["-preScript", "C6000LatchedPairTest.java", "prepare"]
+                elif fixture == "call-packet-args":
+                    command += ["-preScript", "C6000CallPacketArgsTest.java", "prepare"]
+                elif fixture == "result-use-may":
+                    command += ["-preScript", "C6000ResultUseTest.java", "prepare"]
+                elif fixture == "result-use-compact":
+                    command += ["-preScript", "C6000ResultUseTest.java", "prepare-compact"]
+                elif fixture == "walk-clock":
+                    command += ["-preScript", "C6000WalkClockTest.java", "prepare"]
                 elif fixture == "switch-case-past-end":
                     # Known-bad analysis never ends: let Ghidra stop it, and fail below.
                     command += ["-preScript", "C6000SetEntry.java", "1040", "-analysisTimeoutPerFile", "120"]
