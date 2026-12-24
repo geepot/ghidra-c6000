@@ -56,9 +56,12 @@
     <register name="c_spexit_disp" hidden="true"/>
     <register name="c_spwreg" hidden="true"/>
     <register name="c_spwz" hidden="true"/>
+    <register name="c_spsave" hidden="true"/>
+    <register name="c_spsreg" hidden="true"/>
     <register name="C6000_SPAGAIN" hidden="true"/>
     <register name="C6000_SPOFF" hidden="true"/>
     <register name="C6000_SPN" hidden="true"/>
+    <register name="C6000_SPSAVE" hidden="true"/>
     <register name="C6000_STAGE_OLD" hidden="true"/>
     <register name="C6000_STAGE_OLD2" hidden="true"/>
     <register name="C6000_LATCH_T0" hidden="true"/>

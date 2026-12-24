@@ -18,6 +18,8 @@ package c6000;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -139,7 +141,7 @@ public final class C6000SoftwareLoops {
 
 	/** The context fields of the loop model (c6000.sinc, c_spany). */
 	static final String[] MODEL = { "c_spany", "c_sphead", "c_spkind", "c_spforce", "c_spmasked", "c_spbuf", "c_spmoved",
-		"c_sphoist", "c_spback", "c_spback_disp", "c_spexit_disp", "c_spwreg", "c_spwz" };
+		"c_sphoist", "c_spback", "c_spback_disp", "c_spexit_disp", "c_spwreg", "c_spwz", "c_spsave", "c_spsreg" };
 
 	/**
 	 * Lift the loop as a loop where that is sound (c6000.sinc, SpHead): the body runs, SPMASK'd instructions
@@ -176,7 +178,7 @@ public final class C6000SoftwareLoops {
 			if (refused == null) refused = e.getMessage();
 		}
 		if (refused == null) refused = refusal(program, start, buffer);
-		int moved = 0, masked = 0;
+		int moved = 0, masked = 0, renamed = 0;
 		if (refused == null) {
 			int kind = buffer.kind() == C6000LoopBuffer.Kind.SPLOOPW ? 0 : buffer.kind() == C6000LoopBuffer.Kind.SPLOOP ? 1 : 2;
 			int ii = buffer.initiationInterval();
@@ -192,6 +194,16 @@ public final class C6000SoftwareLoops {
 				if (!only.contains(ins.getMinAddress())) { stay.add(ins); continue; }
 				if (!lands && hoistable(ins, stay) && !usedEarly(program, ins, body)) { set(want, ins.getMinAddress(), "c_spmoved", 1); moved++; }
 				else { set(want, ins.getMinAddress(), "c_spmasked", 1); stay.add(ins); masked++; }
+			}
+			// A kept masked write the later iterations never see on the hardware: merged into its masked reader.
+			Set<Address> kept = new HashSet<>();
+			for (Instruction ins : stay) if (only.contains(ins.getMinAddress())) kept.add(ins.getMinAddress());
+			for (var r : renames(program, buffer, kept).entrySet()) {
+				Address w = r.getKey().ins().getMinAddress(), l = r.getValue();
+				int reg = r.getKey().index();
+				set(want, w, "c_spsave", 1, "c_spsreg", reg);
+				if (l != null) set(want, l, "c_spsave", 2, "c_spsreg", reg);
+				renamed++;
 			}
 			Instruction anchor = packet.get(packet.size() - 1);
 			Address end = buffer.kernelEnd();
@@ -245,7 +257,23 @@ public final class C6000SoftwareLoops {
 			return "lifted once: " + e.getMessage();
 		}
 		if (refused != null) return "lifted once: " + refused;
-		return "lifted as a loop" + (moved + masked == 0 ? "" : " (" + moved + " masked moved up, " + masked + " kept)");
+		return "lifted as a loop" + (moved + masked == 0 ? "" : " (" + moved + " masked moved up, " + masked + " kept" +
+			(renamed == 0 ? "" : ", " + renamed + " merged into their masked reader") + ")");
+	}
+
+	/** Does the instruction (as the hardware has it) write any byte of reg? */
+	private static boolean writes(Instruction ins, Register reg) {
+		for (PcodeOp op : C6000PacketStagingAnalyzer.hardware(ins).getPcode()) {
+			Varnode out = op.getOutput();
+			if (out != null && out.isRegister() && out.getOffset() < reg.getOffset() + reg.getMinimumByteSize()
+				&& reg.getOffset() < out.getOffset() + out.getSize()) return true;
+		}
+		return false;
+	}
+
+	/** Does every write of the instruction land in the cycle after it issues? */
+	private static boolean singleCycle(Instruction ins) {
+		return C6000PipelineCompiler.singleCycle(C6000PacketStagingAnalyzer.hardware(ins));
 	}
 
 	/** The creg and z of a predicated instruction, from its listed condition ("[B2]", "[!A0]"), or null. */
@@ -263,6 +291,209 @@ public final class C6000SoftwareLoops {
 	private static void set(Map<Address, Map<String, Integer>> want, Address at, Object... pairs) {
 		var m = want.computeIfAbsent(at, k -> new HashMap<>());
 		for (int i = 0; i < pairs.length; i += 2) m.put((String) pairs[i], (Integer) pairs[i + 1]);
+	}
+
+	/** A masked write to save: the instruction, and its register's index in c_spsreg (A0-A31, B0-B31). */
+	record Save(Instruction ins, int index) {}
+
+	/**
+	 * Kept masked instructions whose write the hardware's later iterations never see, though the sequential
+	 * lift would show it to them, each with its one masked reader (null when none reads it: then it is dropped).
+	 * The masked instruction issues at its source cycle s of the first pass while iteration k's stages run
+	 * at k*ii + s' (SPRUFE8B 7.7): on the cycle replay, the reads of its value (from its landing to the
+	 * register's next write) must be at most one kept masked instruction, and in the listed pass nothing else
+	 * may read or write the register, or write the write's inputs, between the two; and some unmasked read
+	 * after them, before the register's next listed write (in this pass or the next), would see it. Running the
+	 * write in the reader's own first-pass block, the register saved before and restored after (c6000_sprename,
+	 * c6000_sprestore), then gives every read the hardware's value, under one guard. Single-cycle, plain data
+	 * writers only, of one A or B register; other writers of it single-cycle or a load's data (5 cycles).
+	 */
+	static Map<Save, Address> renames(Program program, C6000LoopBuffer buffer, Set<Address> kept) {
+		Map<Save, Address> out = new LinkedHashMap<>();
+		if (kept.isEmpty()) return out;
+		int ii = buffer.initiationInterval(), stages = (buffer.dynamicLength() + ii - 1) / ii, iters = 2 * stages + 3;
+		List<C6000LoopBuffer.Operation> ops = new ArrayList<>();
+		int max = (iters + stages + 2) * ii + buffer.dynamicLength();
+		try {
+			if (buffer.kind() == C6000LoopBuffer.Kind.SPLOOPW) {
+				try { buffer.replayWhile(0, max, c -> ops.addAll(c.operations), () -> true); }
+				catch (IllegalStateException e) { /* the trace never ends with the condition held */ }
+			}
+			else buffer.replayCounted(buffer.kind() == C6000LoopBuffer.Kind.SPLOOP ? iters : iters + 4, max, c -> ops.addAll(c.operations));
+		}
+		catch (RuntimeException e) {
+			return out;
+		}
+		ops.removeIf(o -> o.idleOnly || o.sourceCycle < 0 || o.iteration >= iters);
+		List<Instruction> body = new ArrayList<>();
+		for (Instruction ins : buffer.bodyInstructions()) if (!isMarker(ins)) body.add(ins);
+		Set<Address> only = buffer.programOnly();
+		Set<Address> used = new HashSet<>();
+		for (int wi = 0; wi < body.size(); wi++) {
+			Instruction w = body.get(wi);
+			if (!kept.contains(w.getMinAddress()) || !singleCycle(w) || used.contains(w.getMinAddress()) || !plain(w)) continue;
+			Register reg = soleOutput(program, w);
+			if (reg == null) continue;
+			Integer index = regIndex(reg);
+			if (index == null) continue;
+			// The hardware: w lands at s + 1; its value lasts to the next landing write of reg.
+			int sw = -1;
+			for (var o : ops) if (o.iteration == 0 && o.instruction.equals(w)) sw = o.sourceCycle;
+			if (sw < 0) continue;
+			long land = sw + 1, next = Long.MAX_VALUE;
+			boolean ok = true;
+			for (var o : ops) {
+				if (o.instruction.equals(w) || !writes(o.instruction, reg)) continue;
+				Integer lat = landing(o.instruction, reg);
+				if (lat == null) { ok = false; break; }
+				long t = (long) o.iteration * ii + o.sourceCycle + lat;
+				if (t == land) { ok = false; break; }
+				if (t > land) next = Math.min(next, t);
+			}
+			if (!ok) continue;
+			Set<Address> readers = new HashSet<>();
+			for (var o : ops) {
+				long t = (long) o.iteration * ii + o.sourceCycle;
+				if (t < land || t >= next || !reads(o.instruction, reg)) continue;
+				if (o.iteration != 0 || !kept.contains(o.instruction.getMinAddress()) || lateReads(o.instruction)) { ok = false; break; }
+				readers.add(o.instruction.getMinAddress());
+			}
+			if (!ok || readers.size() > 1) continue;
+			// The listed pass: its one masked reader, nothing else touching reg or w's inputs up to it.
+			int li = wi;
+			for (int j = wi + 1; j < body.size(); j++) if (readers.contains(body.get(j).getMinAddress())) li = j;
+			if (readers.size() > 0 && li == wi) continue;
+			List<Register> inputs = inputs(program, w);
+			if (inputs == null) continue;
+			// W's packet mates read reg as it was before W either way (packet semantics, kept by staging).
+			Set<Address> mates = packetOf(program, w);
+			for (int j = wi + 1; ok && j <= li; j++) {
+				Instruction x = body.get(j);
+				if (j == li && readers.size() == 1) { if (writes(x, reg) || !plain(x)) ok = false; continue; }
+				if (writes(x, reg) || reads(x, reg) && !mates.contains(x.getMinAddress())) ok = false;
+				for (Register in : inputs) if (writes(x, in)) ok = false;
+			}
+			if (!ok) continue;
+			// Exposed: an unmasked read after it in this pass or the next, before reg's next listed write.
+			boolean exposed = false;
+			scan:
+			for (int pass = 0; pass < 2; pass++)
+				for (int j = pass == 0 ? li + 1 : 0; j < body.size(); j++) {
+					Instruction x = body.get(j);
+					if (pass == 1 && only.contains(x.getMinAddress())) continue;
+					if (reads(x, reg) && !only.contains(x.getMinAddress())) { exposed = true; break scan; }
+					if (writes(x, reg)) break scan;
+				}
+			if (!exposed) continue;
+			Address l = readers.isEmpty() ? null : body.get(li).getMinAddress();
+			if (l != null && used.contains(l)) continue;
+			used.add(w.getMinAddress());
+			if (l != null) used.add(l);
+			out.put(new Save(w, index), l);
+		}
+		return out;
+	}
+
+	/** Plain data p-code (no test, flow or opaque op) and no staging: it can run inside a payload. */
+	private static boolean plain(Instruction ins) {
+		if (C6000PacketStagingAnalyzer.stagedOrLatched(ins)) return false;
+		PcodeOp[] code = C6000PacketStagingAnalyzer.hardware(ins).getPcode();
+		if (code.length == 0) return false;
+		for (PcodeOp op : code)
+			if (!(op.isAssignment() || op.getOpcode() == PcodeOp.STORE) || op.getOpcode() == PcodeOp.CALLOTHER) return false;
+		return true;
+	}
+
+	/** The addresses of ins's execute packet. */
+	private static Set<Address> packetOf(Program program, Instruction ins) {
+		Set<Address> out = new HashSet<>();
+		var listing = program.getListing();
+		try {
+			Instruction first = ins;
+			for (Instruction prev = executableBefore(listing, first); prev != null && C6000ExecutionPackets.parallelWithNext(program, prev);
+					prev = executableBefore(listing, prev))
+				first = prev;
+			for (Instruction cur = first; cur != null; cur = executableAfter(listing, cur)) {
+				out.add(cur.getMinAddress());
+				if (!C6000ExecutionPackets.parallelWithNext(program, cur)) break;
+			}
+		}
+		catch (MemoryAccessException e) {
+			out.add(ins.getMinAddress());
+		}
+		return out;
+	}
+
+	/** The registers an instruction reads, or null when one isn't a named register. */
+	private static List<Register> inputs(Program program, Instruction ins) {
+		List<Register> out = new ArrayList<>();
+		for (PcodeOp op : C6000PacketStagingAnalyzer.hardware(ins).getPcode())
+			for (Varnode in : op.getInputs()) {
+				if (!in.isRegister()) continue;
+				Register r = program.getRegister(in.getAddress(), in.getSize());
+				if (r == null) return null;
+				out.add(r);
+			}
+		return out;
+	}
+
+	/** The one A or B register an instruction writes (flags and status aside), or null. */
+	private static Register soleOutput(Program program, Instruction ins) {
+		Register found = null;
+		for (PcodeOp op : C6000PacketStagingAnalyzer.hardware(ins).getPcode()) {
+			Varnode out = op.getOutput();
+			if (out == null || !out.isRegister()) continue;
+			Register r = program.getRegister(out.getAddress(), out.getSize());
+			if (r == null) return null;
+			String n = r.getName();
+			if (n.startsWith("C6000_") || Set.of("FADCR", "FAUCR", "FMCR", "CSR", "SSR").contains(n)) continue;
+			if (out.getSize() != 4 || found != null && !found.equals(r)) return null;
+			found = r;
+		}
+		return found;
+	}
+
+	private static Integer regIndex(Register r) {
+		String n = r.getName();
+		if (!n.matches("[AB]([0-9]|[12][0-9]|3[01])")) return null;
+		return (n.charAt(0) == 'B' ? 32 : 0) + Integer.parseInt(n.substring(1));
+	}
+
+	/** Cycles after issue in which ins's write of reg lands: 1 single-cycle, 5 a load's data, 1 its address update. */
+	private static Integer landing(Instruction ins, Register reg) {
+		if (singleCycle(ins)) return 1;
+		if (!C6000CallAnalyzer.baseName(ins).startsWith("LD")) return null;
+		PcodeOp[] code = C6000PacketStagingAnalyzer.hardware(ins).getPcode();
+		Set<Integer> data = C6000MemoryWritePhases.loadWrites(code);
+		Integer lat = null;
+		for (int q = 0; q < code.length; q++) {
+			Varnode out = code[q].getOutput();
+			if (out == null || !out.isRegister() || !out.intersects(new Varnode(reg.getAddress(), reg.getMinimumByteSize()))) continue;
+			int l = data.contains(q) ? 5 : 1;
+			if (lat != null && lat != l) return null;
+			lat = l;
+		}
+		return lat;
+	}
+
+	/** Reads reg (an input not written earlier in its own p-code). */
+	private static boolean reads(Instruction ins, Register reg) {
+		Varnode r = new Varnode(reg.getAddress(), reg.getMinimumByteSize());
+		boolean own = false;
+		for (PcodeOp op : C6000PacketStagingAnalyzer.hardware(ins).getPcode()) {
+			if (!own) for (Varnode in : op.getInputs()) if (in.isRegister() && in.intersects(r)) return true;
+			Varnode out = op.getOutput();
+			if (out != null && out.isRegister() && out.intersects(r)) own = true;
+		}
+		return false;
+	}
+
+	/** Reads some operand after E1 (DP adds, compares and multiplies: C6000PipelineCompiler.decode). */
+	private static boolean lateReads(Instruction ins) {
+		String n = C6000CallAnalyzer.baseName(ins);
+		int d = n.indexOf('.');
+		n = d > 0 ? n.substring(0, d) : n;
+		return Set.of("ADDDP", "SUBDP", "CMPEQDP", "CMPLTDP", "CMPGTDP", "MPYSPDP", "MPYDP").contains(n);
 	}
 
 	/** SPMASK and SPKERNEL themselves: no p-code of their own to move. */

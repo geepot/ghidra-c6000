@@ -46,6 +46,8 @@
   </returnaddress>
   <callotherfixup targetop="c6000_pipeline"><pcode dynamic="true"/></callotherfixup>
   <callotherfixup targetop="c6000_sphoist"><pcode dynamic="true"/></callotherfixup>
+  <callotherfixup targetop="c6000_sprename"><pcode dynamic="true"/></callotherfixup>
+  <callotherfixup targetop="c6000_sprestore"><pcode dynamic="true"/></callotherfixup>
   <!-- EABI: AMR is zero at every call boundary (SPRAB89 3.2), so at each function's entry. -->
   <context_data>
     <tracked_set space="ram">

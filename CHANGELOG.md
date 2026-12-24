@@ -4,6 +4,12 @@
 
 ### Changed
 
+* A masked write on a software loop's first pass that only a masked instruction reads no longer shows in the
+  passes behind it. The hardware runs iterations over each other, so such a write lands after the second one has
+  read the register and is written over before anything else reads it; in listed order it reached every later
+  pass. It now runs together with its reader, and the register keeps its value. New fixtures `sploop-save`,
+  `sploop-save-mate`.
+
 * A software-pipelined loop in a branch's delay slots, or right behind another loop, is lifted as a loop too. A
   branch whose delay slots run into a loop also keeps what they do: its window ended at the `SPLOOP`, and an
   instruction in the slots was missing where the branch is taken. The window goes on through the loop's first pass as

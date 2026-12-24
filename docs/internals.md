@@ -331,6 +331,10 @@ instruction that has one) carry the rest to the p-code:
   body before it, its p-code moves to the end of the `SPLOOP` packet (`c_spmoved`; the userop `c6000_sphoist`,
   filled in by `C6000SploopHoistPayload`), so the decompiler sees no choice inside the loop; elsewhere it stays
   and tests for the first pass (`c_spmasked`).
+* A masked write whose value only one other masked instruction reads on the hardware, though later passes would
+  see it in listed order, runs with that reader: `c_spsave` marks both, `c6000_sprename` saves the register and
+  runs the write, and `c6000_sprestore` puts the register back (`C6000SploopRenamePayload`). A replay of the loop
+  buffer decides which write that is (`C6000SoftwareLoops.renames`).
 * An `SPLOOP` with `ILC` 0 runs none of its buffered instructions (7.9.1): it leaves for the code behind the
   loop (`c_spexit_disp`) or, where a masked instruction stays in the body, the others are skipped (`c_spbuf`).
 

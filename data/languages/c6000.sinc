@@ -111,6 +111,8 @@ define register offset=0x3400 size=4
 define register offset=0x3440 size=4 [ C6000_LANDED ];
 # Software-pipelined loop state (c_spany): 0 on the first pass, SPLOOP started with ILC 0, forced passes left.
 define register offset=0x3448 size=4 [ C6000_SPAGAIN C6000_SPOFF C6000_SPN ];
+# The register a merged masked write overwrites, kept around its one masked reader (c_spsave, c6000_sprename).
+define register offset=0x3454 size=4 [ C6000_SPSAVE ];
 define register offset=0x4000 size=4
   [ C6000_NEW_A0 C6000_NEW_A1 C6000_NEW_A2 C6000_NEW_A3 C6000_NEW_A4 C6000_NEW_A5 C6000_NEW_A6 C6000_NEW_A7 C6000_NEW_A8 C6000_NEW_A9 C6000_NEW_A10 C6000_NEW_A11 C6000_NEW_A12 C6000_NEW_A13 C6000_NEW_A14 C6000_NEW_A15 C6000_NEW_A16 C6000_NEW_A17 C6000_NEW_A18 C6000_NEW_A19 C6000_NEW_A20 C6000_NEW_A21 C6000_NEW_A22 C6000_NEW_A23 C6000_NEW_A24 C6000_NEW_A25 C6000_NEW_A26 C6000_NEW_A27 C6000_NEW_A28 C6000_NEW_A29 C6000_NEW_A30 C6000_NEW_A31
     C6000_NEW_B0 C6000_NEW_B1 C6000_NEW_B2 C6000_NEW_B3 C6000_NEW_B4 C6000_NEW_B5 C6000_NEW_B6 C6000_NEW_B7 C6000_NEW_B8 C6000_NEW_B9 C6000_NEW_B10 C6000_NEW_B11 C6000_NEW_B12 C6000_NEW_B13 C6000_NEW_B14 C6000_NEW_B15 C6000_NEW_B16 C6000_NEW_B17 C6000_NEW_B18 C6000_NEW_B19 C6000_NEW_B20 C6000_NEW_B21 C6000_NEW_B22 C6000_NEW_B23 C6000_NEW_B24 C6000_NEW_B25 C6000_NEW_B26 C6000_NEW_B27 C6000_NEW_B28 C6000_NEW_B29 C6000_NEW_B30 C6000_NEW_B31 ];
@@ -184,6 +186,11 @@ define context contextreg
   c_spexit_disp = (149,158) noflow
   c_spwreg      = (159,161) noflow
   c_spwz        = (162,162) noflow
+  # c_spsave: a masked write of c_spsreg (A0-A31, B0-B31) the hardware's later iterations don't see
+  # (C6000SoftwareLoops.renames): 1 on the write, no p-code in place; 2 on its one masked reader, whose
+  # c6000_sprename saves the register to C6000_SPSAVE and runs the write, c6000_sprestore puts it back after.
+  c_spsave      = (163,164) noflow
+  c_spsreg      = (165,170) noflow
 @if ENDIAN == "big"
 @include "c6000_compact_context.sinc"
 @endif
@@ -692,8 +699,11 @@ define pcodeop c6000_pipeline;
 :^instruction is c_schedule_entry=0 & c_spany=0 & c_staged=1 & StagePre & StagePost & StageCommit1 & StageCommit2 & Land1 & Land2 & instruction [ c_staged=0; ]
 { build StagePre; build instruction; build StagePost; build StageCommit1; build StageCommit2; build Land1; build Land2; }
 # Software-pipelined loops lifted as loops (c_spany). c6000_sphoist: the moved masked instructions' p-code
-# (C6000SploopHoistPayload).
+# (C6000SploopHoistPayload). c6000_sprename and c6000_sprestore: around the reader of a merged masked write
+# (C6000SploopRenamePayload).
 define pcodeop c6000_sphoist;
+define pcodeop c6000_sprename;
+define pcodeop c6000_sprestore;
 SpBackTarget: reloc is c_spback_disp [ reloc = inst_start - c_spback_disp * 2; ] { export *[ram]:4 reloc; }
 SpExitTarget: reloc is c_spexit_disp [ reloc = inst_start + c_spexit_disp * 2; ] { export *[ram]:4 reloc; }
 SpHead: is c_sphead=0 { }
@@ -731,16 +741,22 @@ SpWCond: is c_spwreg=5 & c_spwz=1 { local p:1 = A2 == 0; export p; }
 SpWCond: is c_spwreg=6 & c_spwz=1 { local p:1 = A0 == 0; export p; }
 SpBack: is c_spback=1 & c_spkind=0 & SpBackTarget & SpWCond
 { C6000_SPAGAIN = 1; if (SpWCond) goto SpBackTarget; }
-# A moved masked instruction (c_spmoved) has no p-code in place: it runs in c6000_sphoist's payload. It is
-# jumped over, since an operand that is not built is built first. The jump goes to inst_next, not to a label at
-# the end: Ghidra 12.1.4 no longer finds a label once it has dropped the ops the jump passes, and an op behind
-# the label would keep those as an unreachable block to warn of.
-:^instruction is c_schedule_entry=0 & c_spany=1 & c_spmoved=1 & SpBack & instruction [ c_spany=0; ]
+# A moved masked instruction (c_spmoved) has no p-code in place: it runs in c6000_sphoist's payload; nor has a
+# merged masked write (c_spsave=1), which runs with its reader. It is jumped over, since an operand that is not
+# built is built first. The jump goes to inst_next, not to a label at the end: Ghidra 12.1.4 no longer finds a
+# label once it has dropped the ops the jump passes, and an op behind the label would keep those as an
+# unreachable block to warn of.
+:^instruction is c_schedule_entry=0 & c_spany=1 & (c_spmoved=1 | c_spsave=1) & SpBack & instruction [ c_spany=0; ]
 { build SpBack; goto inst_next; build instruction; }
-:^instruction is c_schedule_entry=0 & c_spany=1 & c_spmoved=0 & SpHead & SpSkip & SpTail & SpBack & instruction [ c_spany=0; ]
+:^instruction is c_schedule_entry=0 & c_spany=1 & c_spmoved=0 & c_spsave=0 & SpHead & SpSkip & SpTail & SpBack & instruction [ c_spany=0; ]
 # The COPY after <done> keeps every relative skip that ends the instruction (its predicate's, this one) on
 # an op of its own: the decompiler numbers c6000_sphoist's injected p-code after the instruction's.
 { build SpHead; local skip:1 = SpSkip; if (skip != 0) goto <done>; build instruction; <done> local end:1 = 0; build SpTail; build SpBack; }
+# The one masked reader of a merged masked write (c_spsave=2), in one first-pass block: c6000_sprename saves the
+# register to C6000_SPSAVE and runs the write, the reader runs, c6000_sprestore puts the register back. The COPY
+# before c6000_sprestore keeps the reader's own predicate skip off the CALLOTHER (its injected ops are renumbered).
+:^instruction is c_schedule_entry=0 & c_spany=1 & c_spmoved=0 & c_spsave=2 & SpHead & SpSkip & SpTail & SpBack & instruction [ c_spany=0; ]
+{ build SpHead; local skip:1 = SpSkip; if (skip != 0) goto <done>; c6000_sprename(); build instruction; local back:1 = 0; c6000_sprestore(); <done> local end:1 = 0; build SpTail; build SpBack; }
 with : c_schedule_entry=0 & c_spany=0 & c_staged=0 {
 # Figure F-8 pointer branches use op=110 (IRP) or 111 (NRP).
 # The op field overlaps the five-bit register field of Figure F-7; match

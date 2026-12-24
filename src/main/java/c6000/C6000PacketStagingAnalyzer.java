@@ -58,7 +58,7 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 		"c_inert_wrap", "c_inert", "c_latch_t", "c_land1", "c_land1_ind", "c_land1_t", "c_land1_sure", "c_land1_disp",
 		"c_land2", "c_land2_ind", "c_land2_t", "c_land2_sure", "c_land2_disp",
 		"c_spany", "c_sphead", "c_spkind", "c_spforce", "c_spmasked", "c_spbuf", "c_spmoved", "c_sphoist", "c_spback", "c_spback_disp",
-		"c_spexit_disp", "c_spwreg", "c_spwz" };
+		"c_spexit_disp", "c_spwreg", "c_spwz", "c_spsave", "c_spsreg" };
 
 	public C6000PacketStagingAnalyzer() {
 		super("C6000 Packet Staging",
