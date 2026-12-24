@@ -772,6 +772,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		 * {@link #liftMismatch} says whether it is on every path. Null when a transfer has no latched
 		 * form or the stretch needs more latches or landings than there are.
 		 */
+		private static final String UNFOLLOWED = "a way into its stretch cannot be followed";
 		/** Why the last liftPlan gave no plan. */
 		String liftRefusal;
 		/** The last liftPlan met a branch beyond its stretch that is not latched yet: another stretch's lifting may give it one. */
@@ -799,6 +800,12 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		private boolean wide;
 		/** The last plan runs what the hardware runs on every way into its stretch (waysIn). */
 		private boolean everyWay;
+
+		/**
+		 * Planning with the ways the stretch is really come in by only (jumpedInto): a label is run for each jump to it, with what that jump
+		 * leaves in flight and known, and not as if the code before it fell in with nothing in flight. Every one of them must be followed.
+		 */
+		private boolean realWays;
 
 		/** Plan with runs of a nest the stretch has grown over from its own label too. */
 		private boolean ownRuns;
@@ -849,7 +856,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 
 		private Lifting liftPlanWays(Instruction outer) {
 			Lifting plan = liftPlanFrom(outer);
-			if (plan == null || everyWay) return plan;
+			if (plan != null && everyWay) return plan;
 			// It holds on the straight way in only: where a call returns, or a branch lands, may differ on another.
 			// Planned with those ways, it is taken where it holds on all of them.
 			boolean wasNarrowed = narrowed, wasCut = cutAtCallp;
@@ -858,9 +865,14 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			try {
 				Lifting all = liftPlanFrom(outer);
 				if (all != null && everyWay && liftMismatch(all, outer) == null) return all;
+				// Nor that: then without the runs of a label as if the code before it fell in with nothing in flight.
+				realWays = true;
+				all = liftPlanFrom(outer);
+				if (all != null && everyWay && liftMismatch(all, outer) == null) return all;
 			}
 			finally {
 				wide = false;
+				realWays = false;
 			}
 			narrowed = wasNarrowed;
 			cutAtCallp = wasCut;
@@ -1011,9 +1023,9 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			List<Instruction[]> entries = new ArrayList<>();
 			issuedAny = new HashSet<>();
 			try {
-				why = compare(first, outer, null, null);
 				Address stop = stretch.get(stretch.size() - 1).getMinAddress();
-				if (wide && why == null) waysIn(first, outer, null, first, stop);
+				why = realWays && onlyJumpedInto(first) ? null : compare(first, outer, null, null);
+				if (wide && why == null && !waysIn(first, outer, null, first, stop) && realWays) why = UNFOLLOWED;
 				for (int i = 0; why == null && i < stretch.size(); i++) {
 					// The first instruction no run has issued, with a transfer still to come; and a
 					// label a jump comes in at, which is entered without what was in flight before it.
@@ -1024,7 +1036,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 						label |= ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough() &&
 							(ref.getFromAddress().compareTo(first.getMinAddress()) < 0 || ref.getFromAddress().compareTo(stretch.get(stretch.size() - 1).getMaxAddress()) > 0);
 					// A call's return point is come back to from the callee, with what it returns.
-					if (i > 0) label |= calledBack(stretch.get(i));
+					// Not where only a call of the stretch itself does: where that comes back, its link says in the runs from the start.
+					if (i > 0) label |= calledBack(stretch.get(i)) && !(realWays && calledBackFrom(stretch.get(i), first.getMinAddress(), stop));
 					// Behind the end of the start's runs, a jump of the stretch itself comes in too, once nothing else is in flight.
 					boolean grown = ownRuns && i > 0 && stretch.get(i).getMinAddress().getOffset() >= own && jumpedInto(stretch.get(i));
 					label |= grown;
@@ -1033,8 +1046,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					for (int j = i; through == null && j < stretch.size(); j++) if (transfer(stretch.get(j))) through = stretch.get(j);
 					if (through == null) break;
 					entries.add(new Instruction[] { stretch.get(i), through, grown ? stretch.get(i) : first });
-					why = compare(stretch.get(i), through, null, null);
-					if (wide && why == null) waysIn(stretch.get(i), through, null, grown ? stretch.get(i) : first, stop);
+					why = realWays && jumpedInto(stretch.get(i)) ? null : compare(stretch.get(i), through, null, null);
+					if (wide && why == null && !waysIn(stretch.get(i), through, null, grown ? stretch.get(i) : first, stop) && realWays) why = UNFOLLOWED;
 					// Whatever that run did not reach either is not reached from here.
 					issuedAny.add(stretch.get(i).getMinAddress());
 				}
@@ -2157,7 +2170,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		private String compared(Instruction first, Instruction outer, Lifting lifting, Instruction start, Address stop) {
 			String why = compare(first, outer, null, lifting);
 			// Right on the code before it, and yet wrong on a way in by a jump: then it is not right.
-			if (why == null ? !jumpedInto(first) : !onlyJumpedInto(first)) return why;
+			if (why == null ? !jumpedInto(first) : !onlyJumpedInto(first) && !(realWays && !first.equals(start) && jumpedInto(first))) return why;
 			boolean was = supposed;
 			supposed = false;
 			boolean holds = waysIn(first, outer, lifting, start, stop);
@@ -2875,6 +2888,14 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				if (from != null && !adjacent(from, insn) && (C6000PacketStagingAnalyzer.flow(from).isCall() || latchedCall(from))) return true;
 			}
 			return false;
+		}
+
+		/** Every call the listing has come back to {@code insn} stands from {@code start} to {@code stop}. */
+		private boolean calledBackFrom(Instruction insn, Address start, Address stop) {
+			for (Reference ref : program.getReferenceManager().getReferencesTo(insn.getMinAddress()))
+				if (ref.getReferenceType().isFallthrough() && ref.getSource() == ghidra.program.model.symbol.SourceType.USER_DEFINED &&
+					(ref.getFromAddress().compareTo(start) < 0 || ref.getFromAddress().compareTo(stop) > 0)) return false;
+			return true;
 		}
 
 		/** False when a predicate known on this path keeps {@code insn} from running. */

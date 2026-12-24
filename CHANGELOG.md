@@ -4,6 +4,12 @@
 
 ### Changed
 
+* `C6000 Nested Branch Lifting` plans a nest with the ways control really comes in by where the plan does not hold
+  otherwise. Every label in a nest was also run as if the code before it fell in with nothing in flight. Behind a jump
+  that always goes, or where a branch is always in flight, no such way exists, and on it a call could land without its
+  link: the nest was refused. The point a call of the nest itself comes back to is no way in either. Every real way must
+  still be followed and hold. New fixture `latch-real-ways`.
+
 * `C6000 Nested Branch Lifting` lifts a nest whose jump goes into another one with a branch still in flight, also where that
   one is latched already. It was refused, and native lifting drops the branch in flight: a wait that jumps back to its
   test with the next jump in its last delay slot ran once in the C, and calls behind such a jump were missing or shown as
