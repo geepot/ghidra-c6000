@@ -4,6 +4,10 @@
 
 ### Changed
 
+* `C6000 Jump Tables` finds a guard's limit in a register that was set before the tree of compares the
+  guard is in, past what a look-back decodes, where it is the same on every way to the guard. New
+  fixture `switch-far-limit`.
+
 * `C6000 Jump Tables` finds three more shapes of switch, where instructions that do not run on the way to
   the dispatch also write the index or the guard's flag: one predicated on a copy of an exit branch's
   flag made beside that branch or behind it, not only before it; and one on the flag of a branch not

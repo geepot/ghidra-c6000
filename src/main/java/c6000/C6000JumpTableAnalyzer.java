@@ -533,6 +533,9 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 				int limitAt = name.equals("CMPLTU") ? 0 : 1;
 				Long limit = operandValue(insn, limitAt, atPacket);
 				Register compared = insn.getRegister(1 - limitAt);
+				// A tree of compares may hold the limit in a register from before its first one.
+				if (limit == null && compared != null && insn.getRegister(limitAt) != null)
+					limit = walker.issueConstant(path.get(at), insn.getRegister(limitAt));
 				// A compare that may not run bounds nothing, except on its own flag being zero: where that one does
 				// not run, the flag stays nonzero and keeps the dispatch away as well (SPRUFE8B 3.6).
 				if (limit != null && compared != null && dst != null && (("!" + dst.getName()).equals(mine) ||

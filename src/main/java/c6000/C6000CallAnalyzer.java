@@ -566,6 +566,26 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			return List.of();
 		}
 
+		/**
+		 * The instructions physically before {@code insn}, back to the last one that writes {@code register}, or to the
+		 * jump or return that always goes before that: nothing falls in past its window, so there what the jumps to the
+		 * code behind it bring counts (meetEntries). Empty at a function's entry or a gap.
+		 */
+		private List<Instruction> writeReach(Instruction insn, Register register) {
+			List<Instruction> more = new ArrayList<>();
+			Instruction at = insn;
+			while (more.size() < LINK_REACH) {
+				if (program.getFunctionManager().getFunctionAt(at.getMinAddress()) != null) break;
+				Instruction previous = listing.getInstructionBefore(at.getMinAddress());
+				if (previous == null || (!adjacent(previous, at) && !headerBetween(previous, at))) break;
+				at = previous;
+				if (baseName(previous).equals("CPKT")) continue;
+				more.add(0, previous);
+				if (transfer(previous) ? predicate(previous) == null : writes(previous, register)) return more;
+			}
+			return List.of();
+		}
+
 		/** {@code insn} gives B3 a value without reading it. */
 		private boolean definesLink(Instruction insn, Register b3) {
 			if (transfer(insn) || idle(insn)) return false;
@@ -3160,6 +3180,28 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 
 		private boolean targetOnly;
 
+		/**
+		 * The constant {@code register} holds where {@code insn} reads it at E1, on every way to it the look-back can
+		 * follow, however far back it was written; null when that is not proven.
+		 */
+		Long issueConstant(Instruction insn, Register register) {
+			Instruction savedVia = viaInsn;
+			targetOnly = true;
+			wanted = register;
+			try {
+				Arrival arrival = arrive(insn, false);
+				return arrival == null || arrival.target() == null ? null : arrival.target() & 0xffffffffL;
+			}
+			finally {
+				wanted = null;
+				targetOnly = false;
+				viaInsn = savedVia;
+			}
+		}
+
+		/** The register {@link #issueConstant} asks for: a look-back that does not write it is followed farther. */
+		private Register wanted;
+
 		/** {@code valuesOnly}: other transfers may issue in the window; only the registers at the landing are wanted. */
 		private Arrival arrive(Instruction branch, boolean valuesOnly) {
 			return arrive(branch, valuesOnly, true);
@@ -3179,6 +3221,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					path = new ArrayList<>(path);
 					path.addAll(0, more);
 				}
+			}
+			Register sought = wanted;
+			if (sought != null && !path.isEmpty() && path.stream().noneMatch(insn -> !transfer(insn) && writes(insn, sought))) {
+				path = new ArrayList<>(path);
+				path.addAll(0, writeReach(path.get(0), sought));
 			}
 			List<Instruction> execution = new ArrayList<>(path);
 			int branchIndex = execution.size();
@@ -3301,7 +3348,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				if (!over || !own) noteSplitLink(branch, linkBefore, regs);
 				if (flying > 0 && !targetOnly && !valuesOnly) return null;
 			}
-			Register source = branch.getRegister(0);
+			Register source = wanted != null ? wanted : branch.getRegister(0);
 			Long target = null;
 			if (source != null) {
 				long[] value = regs.get(source);
