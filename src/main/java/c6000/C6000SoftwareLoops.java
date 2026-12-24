@@ -147,8 +147,9 @@ public final class C6000SoftwareLoops {
 	 * SPLOOPD, while SPLOOPW's condition holds (both languages). A masked
 	 * instruction that commutes with the body before it moves to the SPLOOP packet (c_spmoved, c6000_sphoist),
 	 * so it is no loop-carried choice. Refused, keeping the single pass, for a nested or reloading loop
-	 * (predicated SPLOOP/SPLOOPD, SPKERNELR, SPMASKR: SPRUFE8B 7.9.6), a body with flow (7.14), or a SPLOOP
-	 * inside a branch's delay window. Returns a note for the bookmark, or null without the fields.
+	 * (predicated SPLOOP/SPLOOPD, SPKERNELR, SPMASKR: SPRUFE8B 7.9.6), a body with flow (7.14), or a branch
+	 * before the SPLOOP whose landing isn't known; one that lands in the first pass keeps the
+	 * masked ones in place. Returns a note for the bookmark, or null without the fields.
 	 */
 	static String modelLoop(Program program, Instruction start, Instruction kernel, boolean decoded) {
 		if (program.getRegister("c_spany") == null) return null;
@@ -182,19 +183,22 @@ public final class C6000SoftwareLoops {
 			int force = kind == 2 ? (ii == 1 ? 3 : ii <= 3 ? 1 : 0) : 0;
 			set(want, start.getMinAddress(), "c_sphead", 1, "c_spkind", kind, "c_spforce", force);
 			// Masked instructions: moved up when they commute with the body issued before them.
+			// A branch landing in the first pass skips the rest of it: masked instructions stay in place.
+			boolean lands = LANDS.equals(delayWindow(program, start));
 			Set<Address> only = buffer.programOnly();
 			List<Instruction> stay = new ArrayList<>();
 			for (Instruction ins : body) {
 				if (isMarker(ins)) continue;
 				if (!only.contains(ins.getMinAddress())) { stay.add(ins); continue; }
-				if (hoistable(ins, stay) && !usedEarly(program, ins, body)) { set(want, ins.getMinAddress(), "c_spmoved", 1); moved++; }
+				if (!lands && hoistable(ins, stay) && !usedEarly(program, ins, body)) { set(want, ins.getMinAddress(), "c_spmoved", 1); moved++; }
 				else { set(want, ins.getMinAddress(), "c_spmasked", 1); stay.add(ins); masked++; }
 			}
 			Instruction anchor = packet.get(packet.size() - 1);
 			Address end = buffer.kernelEnd();
 			if (moved > 0) set(want, anchor.getMinAddress(), "c_sphoist", 1);
-			if (kind == 1 && masked == 0) {
-				// SPLOOP with ILC 0 runs only its masked instructions, all moved: skip the body (7.9.1).
+			if (kind == 1 && masked == 0 && !lands) {
+				// SPLOOP with ILC 0 runs only its masked instructions, all moved: skip the body (7.9.1). Not
+				// where a branch lands in the loop: the anchor is then in its delay window, which can't jump.
 				Instruction after = executableAfter(program.getListing(), program.getListing().getInstructionAt(end));
 				long exit = after == null ? -1 : (after.getMinAddress().getOffset() - anchor.getMinAddress().getOffset()) / 2;
 				if (exit <= 0 || exit >= 1024) refused = "no exit within reach of the SPLOOP";
@@ -362,13 +366,8 @@ public final class C6000SoftwareLoops {
 			if (name.startsWith("SPLOOP")) return "nested SPLOOP";
 			if (transfers(ins)) return "flow in the body at " + ins.getMinAddress();
 		}
-		try {
-			if (inDelayWindow(program, start)) return "SPLOOP in a branch's delay window";
-		}
-		catch (MemoryAccessException e) {
-			return e.getMessage();
-		}
-		return null;
+		String window = delayWindow(program, start);
+		return window == null || window.equals(LANDS) ? null : window;
 	}
 
 	/** A branch, call or return as the hardware has it (not the listing's landings or loop edges). */
@@ -380,49 +379,78 @@ public final class C6000SoftwareLoops {
 		return flow.isJump() || flow.isCall() || flow.isTerminal();
 	}
 
-	/** Is a branch issued in the SPLOOP's packet or in the five cycles before it (SPRUFE8B 4.2.6)? */
-	private static boolean inDelayWindow(Program program, Instruction start) throws MemoryAccessException {
+	/** delayWindow's answer for a branch that lands in the loop. */
+	private static final String LANDS = "lands";
+
+	/** delayWindow's answer for a transfer that issues {@code distance} cycles before the SPLOOP's packet. */
+	private static String lands(Instruction start, int distance) {
+		// Body cycles run before the landing; past ii the second iteration has started, which the listed
+		// pass doesn't show (C6000DelaySlots refuses that window).
+		var ii = start.getScalar(0);
+		int ran = 5 - distance;
+		return ii != null && ran <= ii.getUnsignedValue() ? LANDS : "branch lands after the second iteration starts";
+	}
+
+	/**
+	 * Is a transfer issued in the SPLOOP's packet or in the five cycles before it (SPRUFE8B 4.2.6)? null when
+	 * none is, LANDS when one is: it lands in the first pass, which idles the loop buffer (7.14), and
+	 * C6000DelaySlots lifts its window through the pass as listed; otherwise the reason its distance isn't known.
+	 * An earlier loop's packets count one cycle each (it runs at least its listed first pass).
+	 */
+	private static String delayWindow(Program program, Instruction start) {
 		Listing listing = program.getListing();
-		for (Instruction ins = start; C6000ExecutionPackets.parallelWithNext(program, ins); ) {
-			ins = executableAfter(listing, ins);
-			if (ins == null) return true;
-			if (transfers(ins)) return true;
-		}
-		int distance = 0;
-		Instruction last = executableBefore(listing, start);
-		while (last != null && distance < 6 && start.getMinAddress().getOffset() - last.getMinAddress().getOffset() < 256) {
-			// One earlier execute packet, ending at last.
-			List<Instruction> packet = new ArrayList<>();
-			packet.add(last);
-			Instruction before = executableBefore(listing, last);
-			while (before != null && C6000ExecutionPackets.parallelWithNext(program, before)) {
-				packet.add(before);
-				before = executableBefore(listing, before);
+		try {
+			for (Instruction ins = start; C6000ExecutionPackets.parallelWithNext(program, ins); ) {
+				ins = executableAfter(listing, ins);
+				if (ins == null) return "SPLOOP packet not decoded";
+				if (transfers(ins)) return lands(start, 0);
 			}
-			int cycles = 1;
-			for (Instruction ins : packet) {
-				Integer c = C6000ExecutionPackets.cycles(program, ins);
-				if (c == null) return true;
-				cycles = Math.max(cycles, c);
+			int distance = 0;
+			boolean earlierLoop = false;
+			Instruction last = executableBefore(listing, start);
+			while (last != null && distance < 6 && start.getMinAddress().getOffset() - last.getMinAddress().getOffset() < 256) {
+				// One earlier execute packet, ending at last.
+				List<Instruction> packet = new ArrayList<>();
+				packet.add(last);
+				Instruction before = executableBefore(listing, last);
+				while (before != null && C6000ExecutionPackets.parallelWithNext(program, before)) {
+					packet.add(before);
+					before = executableBefore(listing, before);
+				}
+				int cycles = 1;
+				for (Instruction ins : packet) {
+					String name = C6000CallAnalyzer.baseName(ins);
+					if (name.startsWith("SPLOOP") || name.startsWith("SPKERNEL") || name.startsWith("SPMASK")) {
+						earlierLoop = true;
+						continue;
+					}
+					Integer c = C6000ExecutionPackets.cycles(program, ins);
+					if (c == null) return "untimed packet before the SPLOOP at " + ins.getMinAddress();
+					cycles = Math.max(cycles, c);
+				}
+				distance += cycles;
+				// Issued distance cycles before the SPLOOP's packet: lands 6 cycles after issue.
+				for (Instruction ins : packet)
+					if (transfers(ins) && distance <= 5)
+						return earlierLoop ? "branch issued before an earlier loop, at " + ins.getMinAddress() : lands(start, distance);
+				last = before;
 			}
-			distance += cycles;
-			// Issued distance cycles before the SPLOOP's packet: lands 6 cycles after issue.
-			for (Instruction ins : packet)
-				if (transfers(ins) && distance <= 5) return true;
-			last = before;
+			return null;
 		}
-		return false;
+		catch (MemoryAccessException e) {
+			return e.getMessage();
+		}
 	}
 
 	private static Instruction executableAfter(Listing listing, Instruction ins) {
 		Instruction next = listing.getInstructionAfter(ins.getMinAddress());
-		while (next != null && next.getMnemonicString().equals("CPKT")) next = listing.getInstructionAfter(next.getMinAddress());
+		while (next != null && C6000CallAnalyzer.baseName(next).equals("CPKT")) next = listing.getInstructionAfter(next.getMinAddress());
 		return next;
 	}
 
 	private static Instruction executableBefore(Listing listing, Instruction ins) {
 		Instruction prev = listing.getInstructionBefore(ins.getMinAddress());
-		while (prev != null && prev.getMnemonicString().equals("CPKT")) prev = listing.getInstructionBefore(prev.getMinAddress());
+		while (prev != null && C6000CallAnalyzer.baseName(prev).equals("CPKT")) prev = listing.getInstructionBefore(prev.getMinAddress());
 		return prev;
 	}
 

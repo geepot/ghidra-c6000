@@ -334,6 +334,10 @@ instruction that has one) carry the rest to the p-code:
 * An `SPLOOP` with `ILC` 0 runs none of its buffered instructions (7.9.1): it leaves for the code behind the
   loop (`c_spexit_disp`) or, where a masked instruction stays in the body, the others are skipped (`c_spbuf`).
 
+A branch that lands in the loop's first pass idles the loop buffer (7.14). `C6000DelaySlots` counts an `SPLOOP`
+or `SPMASK` packet as one cycle and lays the branch's window through the body as listed, as long as the
+second iteration has not started; the loop then keeps its masked instructions in place, since the landing skips them.
+
 They are lifting fields, like the staging ones: `C6000PacketStagingAnalyzer.hardware` leaves them out, so the
 schedule models and the other analyzers see the instruction as it is.
 

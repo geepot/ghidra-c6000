@@ -137,8 +137,8 @@ further there. Where an instruction
 that runs on every pass reads a register before the write of a masked one has landed, in its packet or its delay slots, it
 has the `C6000 Same-Packet Hazards` warning. A nested or reloading loop
 (a predicated `SPLOOP`, `SPKERNELR`, `SPMASKR`), a body with a branch in it, a body with an instruction of no
-fixed cycle count, and a loop in a branch's delay slots keep one pass; the `C6000 Software Loop` bookmark names
-the reason.
+fixed cycle count, and a loop with a branch before it that lands after its second iteration has started keep one
+pass; the `C6000 Software Loop` bookmark names the reason.
 
 `C6000 Code Pointers` follows an address built by `MVK`/`MVKH` and a word of data that holds
 one, to the start of code no function owns and nothing falls into. A branch's own target is

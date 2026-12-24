@@ -133,7 +133,7 @@ public final class C6000LoopBuffer {
 			List<Operation> merged = new ArrayList<>();
 			for (Instruction insn : packet) {
 				String name = insn.getMnemonicString();
-				if (!name.contains("SPMASK") && !name.equals("CPKT")) {
+				if (!name.contains("SPMASK") && !C6000CallAnalyzer.baseName(insn).equals("CPKT")) {
 					merged.add(new Operation(insn, -1, postBodyCycle, Origin.PROGRAM,
 						false, postBodyInvocation));
 				}
@@ -762,7 +762,8 @@ public final class C6000LoopBuffer {
 	private static Instruction nextExecutable(Listing listing, Instruction current) {
 		Instruction next = listing.getInstructionAfter(current.getMinAddress());
 		Instruction previous = current;
-		while (next != null && next.getMnemonicString().equals("CPKT")) {
+		// A header in a branch's delay window lists as _CPKT: test the base name.
+		while (next != null && C6000CallAnalyzer.baseName(next).equals("CPKT")) {
 			if (!adjacent(previous, next)) {
 				throw new IllegalArgumentException("undecoded bytes after " + previous.getMinAddress());
 			}

@@ -4,14 +4,20 @@
 
 ### Changed
 
+* A software-pipelined loop in a branch's delay slots, or right behind another loop, is lifted as a loop too. A
+  branch whose delay slots run into a loop also keeps what they do: its window ended at the `SPLOOP`, and an
+  instruction in the slots was missing where the branch is taken. The window goes on through the loop's first pass as
+  listed, up to where the second iteration starts; the landing idles the loop buffer (`SPRUFE8B` 7.14, Example 7-16). A
+  predicated call that returns elsewhere than behind its delay slots gets no such window. New fixtures `sploop-land`,
+  `sploop-b2b`, `sploop-call`.
+
 * `C6000 Software Loops` lifts a software-pipelined loop (`SPLOOP`, `SPLOOPD`, `SPLOOPW`) as a loop. Its body ran
   once in the C: a count the loop keeps came out as a constant, and code that depends on it was removed as
   unreachable. The `SPKERNEL` packet now goes back to the body: `ILC` times for `SPLOOP`, `ILC` plus the forced
   passes for `SPLOOPD`, while its condition register holds for `SPLOOPW` (`SPRUFE8B` 7.4.3, 7.9, 7.10). `SPMASK`ed
   instructions run on the first pass only, moved in front of the loop where that makes no difference. A nested or
-  reloading loop, one with a branch in its body and one in a branch's delay slots keep the single pass, and the
-  bookmark at the `SPLOOP` says why. New fixtures `sploop-ilc`, `sploop-count`, `sploop-wcond`,
-  `sploop-mate`. See
+  reloading loop and one with a branch in its body keep the single pass, and the bookmark at the `SPLOOP` says why.
+  New fixtures `sploop-ilc`, `sploop-count`, `sploop-wcond`, `sploop-mate`. See
   `docs/internals.md` and `docs/limitations.md`.
 
 * `contextreg` is 256 bits in all eight languages. The 128-bit register had no free field left that

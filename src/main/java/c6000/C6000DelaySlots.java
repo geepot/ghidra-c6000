@@ -310,6 +310,12 @@ public final class C6000DelaySlots {
         // fallthrough to the first slot predates the window.
         boolean delayedCall=branch.getFlowOverride()==FlowOverride.CALL &&
             branch.getMaxAddress().next().equals(branch.getFallThrough());
+        // The window's one fall-through is the callee's return, B3: a predicated call whose B3 isn't
+        // where the window ends (it returns into the other arm) would send the not-taken path there too.
+        if (branch.getFlowOverride()==FlowOverride.CALL && branch.getMnemonicString().startsWith("[")) {
+            Address link = new C6000CallAnalyzer.Walker(program).returnPoint(branch);
+            if (link != null && !link.equals(resume(program, window.end()))) return false;
+        }
         if (!nativeReady) {
             if (!canMaterialize(program, window, bytes, monitor)) return false;
             result.add(apply(program, window, bytes));
@@ -1209,6 +1215,7 @@ public final class C6000DelaySlots {
             if(preemption!=null){remaining=5-preemption.cycle();cut=preemption.windowEnd();}
             var owner=program.getFunctionManager().getFunctionContaining(issue.getAddress());
             Instruction current=issue;int count=0;
+            int loopIi=0,loopCycles=0;boolean loopBody=false;
             try {
                 boolean issuePacket=true;
                 do {
@@ -1234,6 +1241,7 @@ public final class C6000DelaySlots {
                             nopGenerator=prior;
                         }
                         int priorCycles=packetCycles(prior);if(priorCycles<0)return null;
+                        if(C6000CallAnalyzer.baseName(prior).startsWith("SPLOOP")){loopIi=sploopIi(prior);if(loopIi<1)return null;}
                         cycles=Math.max(cycles,priorCycles);
                     }
                     while(!issuePacket||C6000ExecutionPackets.parallelWithNext(program,current)) {
@@ -1248,18 +1256,31 @@ public final class C6000DelaySlots {
                             nopGenerator=next;
                         }
                         int nextCycles=packetCycles(next);if(nextCycles<0)return null;
+                        if(C6000CallAnalyzer.baseName(next).startsWith("SPLOOP")){if(loopIi>0)return null;loopIi=sploopIi(next);if(loopIi<1)return null;}
                         cycles=Math.max(cycles,nextCycles);current=next;
                         if(!C6000ExecutionPackets.parallelWithNext(program,current))break;
                     }
-                    if(!issuePacket)remaining-=cycles;else remaining-=cycles-1;
+                    int spent=issuePacket?cycles-1:cycles;
+                    // Cycles of a loop's first pass in the window: as listed only up to the second iteration's
+                    // start (SPRUFE8B 7.14: the landing idles the loop buffer).
+                    if(loopIi>0&&loopBody){loopCycles+=Math.min(spent,remaining);if(loopCycles>loopIi)return null;}
+                    if(loopIi>0)loopBody=true;
+                    remaining-=spent;
                     issuePacket=false;
                 }while(remaining>0);
                 if(cut!=null&&!cut.equals(current.getMaxAddress()))return null;
                 return new Window(issue,current.getMaxAddress(),owner);
             }catch(MemoryAccessException e){return null;}
         }
+        /**
+         * Cycles of i's execute packet, or -1 where they aren't fixed. A SPLOOP or SPMASK packet issues in one
+         * cycle and the first pass's packets follow as listed (SPRUFE8B 7.7.3); SPKERNEL ends that pass (-1).
+         */
         int packetCycles(Instruction i)throws MemoryAccessException {
+            String name=C6000CallAnalyzer.baseName(i);
+            if(name.startsWith("SPLOOP")||name.startsWith("SPMASK"))return 1;
             Integer cycles=C6000ExecutionPackets.cycles(program,i);
             return cycles==null?-1:cycles;}
+        private static int sploopIi(Instruction i){var ii=i.getScalar(0);return ii==null?0:(int)ii.getUnsignedValue();}
     }
 }
