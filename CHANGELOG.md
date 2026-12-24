@@ -4,6 +4,14 @@
 
 ### Changed
 
+* A predicated load in a protected fetch packet (header `PROT` bit) counts five cycles, like any other
+  load there, in every analysis. It was left untimed, as if its four NOP cycles might depend on the
+  predicate; but `SPRUFE8B` 3.10.2.2 adds them after each load, and the TI assembler folds the
+  `NOP 4` after a predicated load into that bit. `C6000 Packet Staging` held such a load's result
+  back past the packets that read it, and a branch with one in its delay slots had no complete
+  window, so the nested branches behind it were not lifted: a switch could be dispatched on the
+  value from before its own load. New fixtures `protected-load-branch`, `protected-load-window`.
+
 * `C6000 Device Memory Map`, in Auto, applies a device's map on the family's own evidence (the
   SYSCFG unlock, or addresses in three peripheral blocks with a system block among them) whether
   or not the code also builds the addresses of two megamodule parts. A C6747 firmware that
