@@ -143,6 +143,7 @@ CORE = [
     case("latch-way-in", "LatchWayIn", "C6000_LATCH_WAY_IN_OK", None, analysis=True),
     case("latch-gone-call", "LatchGoneCall", "C6000_LATCH_GONE_CALL_OK", None, analysis=True),
     case("latch-overtaken-jump", "LatchOvertakenJump", "C6000_LATCH_OVERTAKEN_JUMP_OK", None, analysis=True),
+    case("chained-calls", "ChainedCalls", "C6000_CHAINED_CALLS_OK", None, analysis=True),
     case("slot-without-branch", "SlotWithoutBranch", "C6000_SLOT_WITHOUT_BRANCH_OK", None, analysis=True),
     case("prototypes", "Prototypes", "C6000_PROTOTYPES_OK", None, analysis=True),
     case("wrapper-return", "WrapperReturn", "C6000_WRAPPER_RETURN_OK", None, analysis=True),
@@ -613,6 +614,8 @@ def main():
                     command += ["-preScript", "C6000LatchGoneCallTest.java", "prepare"]
                 elif fixture == "latch-overtaken-jump":
                     command += ["-preScript", "C6000LatchOvertakenJumpTest.java", "prepare"]
+                elif fixture == "chained-calls":
+                    command += ["-preScript", "C6000ChainedCallsTest.java", "prepare"]
                 elif fixture == "slot-without-branch":
                     command += ["-preScript", "C6000SlotWithoutBranchTest.java", "prepare"]
                 elif fixture == "prototypes":

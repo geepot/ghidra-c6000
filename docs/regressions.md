@@ -999,7 +999,9 @@ must keep its warning. Without the fix `callarm` and `callarml0` are warned.
 the next nest starts. It must be latched, with every call in its C; without growing the stretch over
 the next nest it is warned. `threeway` (three ways into
 one block, each with its own predicate), `callzero` and `valret` (a call's result tested where the
-call's argument was a constant) guard the other side: their C must keep both arms. The test reports
+call's argument was a constant) guard the other side: their C must keep both arms. So do `cmpone` (a
+comparison under a predicate that is zero says nothing about its result) and `bnopnot` (a `BNOP 4` that
+is not taken still fills the window, so the write behind it has not run where the first branch lands). The test reports
 every failing case, not the first.
 
 ## BNOP calls (issue #69)

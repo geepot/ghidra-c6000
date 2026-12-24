@@ -3014,6 +3014,56 @@ CASES = [
 """ + RET + """{n}_x:
         MVK     .S1     0x10,A4
 """ + RET),
+    # B0 = (a == 1) under [!A1], and A1 = 0 where the first jump is not taken: CMPEQ 1 gives 0 at
+    # every sample but 1, so a zero guard does not make B0 zero. a == 2 ? 0x33 : a == 1 ? 0x11 : 0x33
+    ("cmpone", True, """{n}:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .L1     A4,A0
+||      MVK     .S2     0,B0
+        CMPEQ   .L1     2,A0,A1
+  [!A1] CMPEQ   .L2X    1,A0,B0
+  [ A1] B       .S1     {n}_x
+{n}_in:
+  [!B0] B       .S2     {n}_y
+        NOP             4
+        MVK     .S1     0x11,A4
+""" + RET + """{n}_x:
+        MVK     .S1     0x22,A4
+""" + RET + """{n}_y:
+        MVK     .S1     0x33,A4
+""" + RET),
+    # A branch's window holds a BNOP 4 that is not taken: its NOPs still fill the window, so the write
+    # behind it has not run where the first branch lands, and A5 is still 1 there. The jump to z needs a
+    # & 0x1400 and b >= 6; the call lands in far's ADDKPC: a & 0x1400 ? (b < 6 ? h(0x33) : 0x45) : 0x21
+    ("bnopnot", True, """{n}:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .L1     A4,A3
+        MV      .L2     B4,B5
+        MVK     .S1     1,A5
+        MVK     .S1     0x1000,A7
+        MVK     .S1     0x400,A8
+        CMPGTU  .L2     6,B5,B0
+        AND     .L1     A7,A3,A0
+  [ A0] MVK     .S1     1,A0
+||[!A0] AND     .L1     A8,A3,A0
+  [!A0] MVK     .L2     0,B0
+||[!A0] BNOP    .S1     {n}_m,0
+{n}_in:
+  [ B0] BNOP    .S1     {n}_far,4
+  [!B0] MVK     .L1     0,A5
+||[ B0] B       .S1     {n}_h
+{n}_m:
+        MV      .L1     A5,A0
+  [!A0] B       .S1     {n}_z
+        NOP             5
+        MVK     .S1     0x21,A4
+""" + RET + """{n}_far:
+        ADDKPC  .S2     {n}_fr,B3,4
+||      MVK     .S1     0x33,A4
+{n}_fr:
+""" + RET + """{n}_z:
+        MVK     .S1     0x45,A4
+""" + RET),
     # Known-good (issue #110): callarm without the second jump, so the call keeps its whole window. a ? 2b + 16 : b + 7.
     ("callarm0", False, """{n}:
         STW     .D2T2   B3,*B15--[2]
@@ -4110,6 +4160,9 @@ LIFTED = {
     "callarml0": ["= param_2 + 3;", "callarml0_h(param_2)", "+ 0x10;", "return iVar1 + 100;"],
     # both arms of the test of h(7): the second call stays
     "valret": ["valret_h(7)", "valret_h(0x33)", "+ 0x40", "0x97"],
+    # the a == 1 arm stays
+    "cmpone": ["0x11", "0x33"],
+    "bnopnot": ["0x21", "bnopnot_h(0x33)", "0x45"],
     "threeway": ["^ 5", "+ 0x30", "+ 0x40"],
     "callzero": ["callzero_h(5)", "callzero_h(0x12d)", "callzero_h(3)"],
     "winrun": ["winrun_h(", "0x36", "0x37", "+ 0x200"],
