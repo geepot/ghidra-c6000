@@ -222,6 +222,7 @@ CORE = [
     case("data-page-borrow", "DataPage", "C6000_DATA_PAGE_OK", None, ["one"], analysis=True),
     case("data-page-borrow-call", "DataPage", "C6000_DATA_PAGE_OK", None, ["none"], analysis=True),
     case("data-page-blocks", "DataPage", "C6000_DATA_PAGE_OK", None, ["blocks"], analysis=True),
+    case("data-page-late", "DataPage", "C6000_DATA_PAGE_OK", None, ["late"], analysis=True),
     case("switch-cases-past-function", "SwitchCasesPastFunction", "C6000_SWITCH_CASES_PAST_FUNCTION_OK", None, analysis=True),
     case("tail-jump-stub", "TailJumpStub", "C6000_TAIL_JUMP_STUB_OK", None, analysis=True),
 ]
@@ -427,6 +428,8 @@ def main():
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
                 elif fixture == "data-page-blocks":
                     command += ["-preScript", "C6000DataPageTest.java", "prepare"]
+                elif fixture == "data-page-late":
+                    command += ["-preScript", "C6000DataPageTest.java", "prepare-late"]
                 elif fixture == "register-branch-tail":
                     command += ["-preScript", "C6000RegisterBranchTailTest.java", "prepare"]
                 elif fixture == "register-call":
