@@ -86,6 +86,9 @@ CORE = [
     case("device-map-unlock", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["unlock"], analysis=True),
     case("device-map-stores", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["unlock"], analysis=True),
     case("device-map-refs", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["refs"], analysis=True),
+    case("device-map-callback", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["callback"], analysis=True),
+    case("device-map-pointer", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["pointer"], analysis=True),
+    case("device-map-variable", "DeviceMapVariable", "C6000_DEVICE_MAP_VARIABLE_OK", None, analysis=True),
     case("device-map-option", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["option"], analysis=True),
     case("unreferenced", "Unreferenced", "C6000_UNREFERENCED_OFF_OK", None, ["off"], analysis=True),
     case("unreferenced-on", "Unreferenced", "C6000_UNREFERENCED_ON_OK", None, ["on"], analysis=True),
@@ -404,10 +407,12 @@ def main():
                     command += ["-preScript", "C6000UnreferencedTest.java", "prepare", "on" if fixture.endswith("-on") else "off"]
                 elif fixture in ("auto-init", "auto-init-coff", "interrupt-table", "device-map", "device-map-off",
                                  "device-map-family", "device-map-weak", "device-map-unlock", "device-map-stores",
-                                 "device-map-refs"):
+                                 "device-map-refs", "device-map-callback", "device-map-pointer"):
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
                     if fixture == "device-map-family":
                         command += ["-preScript", "C6000DeviceMapTest.java", "board"]
+                elif fixture == "device-map-variable":
+                    command += ["-preScript", "C6000DeviceMapVariableTest.java", "prepare"]
                 elif fixture == "device-map-c6747":
                     command += ["-preScript", "C6000SetEntry.java", "11800000"]
                 elif fixture == "device-map-option":

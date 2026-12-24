@@ -202,7 +202,13 @@ memory gets its local address only where the code reads or writes there by a ref
 otherwise its second address alone (0x0080 0000, the local L2 RAM, is also FLT_MIN); an address
 only built as a constant is not enough. A device chosen by the option gets both. The blocks are
 made late in analysis, after Create Address Tables; constant propagation then runs a second time
-over the code, which takes a few seconds on a large image. An address window counts as holding
+over the code, which takes a few seconds on a large image. Code found after that is checked
+with the blocks in place: Ghidra's Data Reference analysis makes a pointer of a word of code it
+cannot decode yet where the word reads as an address in memory. `C6000 Device Map Pointers`
+removes such a pointer in executable memory where its value is in the megamodule or a peripheral
+block at no named register; a pointer to a named register stays, and so does one into a memory
+or an EMIFA window, where any address may hold data. An instruction word that reads as a named
+register's address is still taken for a pointer. An address window counts as holding
 the image only where loaded bytes lie in it. The OMAP-L138's DSP side has the C6748's map
 (SPRS586J); its ARM's blocks are not part of it.
 

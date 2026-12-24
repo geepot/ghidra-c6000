@@ -4,6 +4,13 @@
 
 ### Changed
 
+* `C6000 Device Memory Map` gives Ghidra's operand reference analysis the references to words whose value
+  lies in a block it has just made once more. That analysis types such a word as a pointer only where the
+  address is memory when it looks, and it looks once: an initialized variable that holds a peripheral's
+  base, referred to by an auto-init record made before the map, stayed an untyped word. Only words outside
+  executable memory, referred to from data, are given again: an undecoded word in code may be a routine a
+  callback's address names. New fixture `device-map-variable`.
+
 * `C6000 Device Memory Map`, in Auto, applies a device's map on the family's own evidence (the
   SYSCFG unlock, or addresses in three peripheral blocks with a system block among them) whether
   or not the code also builds the addresses of two megamodule parts. A C6747 firmware that
@@ -200,7 +207,11 @@
   fall in them for pointer tables and lose the code; constant propagation runs again once blocks
   are made, for the references that need the memory to exist. References that pass adds to
   addresses outside memory and outside every device's map (small integers a register held, as
-  32h) are removed.
+  32h) are removed. Ghidra's Data Reference analysis takes the address of code it cannot decode
+  yet for a pointer where the word there reads as an address in memory, and an instruction word
+  can read as one in a register block (MVK 40h,A3 is 0180 2028h); `C6000 Device Map Pointers`
+  removes such a pointer in executable memory where no register is at its value, so the code
+  becomes a function as without the block. A pointer to a named register stays.
 
   The peripheral registers are named in their blocks, with the block's name in front
   (SYSCFG0_KICK0R, UART1_LSR), from the register tables of SPRUH79C (C6742/C6746/C6748) and
