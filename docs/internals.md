@@ -240,6 +240,12 @@ The two routes compose: `returnsTogether` decides while planning, where the runs
 the settle pass takes only rows with no sure landing yet, so it covers what the planner could
 not see, such as a return of the listing's own beside a latched one.
 
+Code like `if (a) f(); if (b) g();` compiles to windows that each issue the next one's branch while one
+of their own is in flight, so no stretch up to the end of the first windows closes. Where a plan is
+refused for a branch issued just past the stretch, the stretch grows to the end of that branch's window
+and is planned again (`growTo`, at most `MAX_GROW` times). A grown plan that would land in another
+function is not taken.
+
 A nest left native (its plan refused or dropped, or a user's override standing) still runs its
 window: after the liftings of a pass, each native branch with a nested transfer whose window is
 not decoded gets its missing slots decoded as plain code, from each slot itself, and added to its

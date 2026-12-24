@@ -4,6 +4,12 @@
 
 ### Changed
 
+* `C6000 Nested Branch Lifting` lifts a chain of nests. Code like `if (a) f(); if (b) g();` compiles to windows that each
+  issue the next one's branch while one of their own is in flight, so no stretch up to the end of the first windows
+  closes, and all of them were refused and warned. The stretch now grows over the window that blocked it and is planned
+  again, up to eight times. New cases `winrun`, `threeway`, `callzero` and `valret` in `nested-window`, whose test now
+  reports every failing case, not the first.
+
 * New analyzer `C6000 Switch Analysis`, in place of Ghidra's `Decompiler Switch Analysis`, which the processor
   specification now leaves off by default for these languages. Ghidra's decompiles on several threads, and each puts
   its switches into the program as soon as it is done, so what was decoded could differ from run to run, up to a

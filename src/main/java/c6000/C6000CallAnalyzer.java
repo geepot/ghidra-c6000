@@ -788,7 +788,48 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			return full;
 		}
 
+		/**
+		 * Where the last plan was refused for a branch issued just past the stretch, in the code that follows
+		 * it, with a branch of the stretch still in flight: the end of that branch's window, else -1.
+		 */
+		private long growTo;
+		/** How often a stretch grows over a chain of nested windows before the plan is refused. */
+		static final int MAX_GROW = 8;
+		/** How far past the stretch a branch may issue for the stretch to grow over it. */
+		private static final int GROW_GAP = 0x40;
+
+		/**
+		 * The plan for the stretch, grown over a chain: code like {@code if (a) f(); if (b) g();} compiles to
+		 * windows that each issue the next one's branch while one of their own is in flight, so no stretch up to
+		 * the end of the first windows closes. It grows to the end of the window that blocked it and is planned
+		 * again; {@link #liftMismatch} checks the larger plan like any other.
+		 */
 		private Lifting liftPlan(Instruction outer, boolean drop) {
+			long grow = -1;
+			for (int round = 0;; round++) {
+				growTo = -1;
+				Lifting plan = liftPlan(outer, drop, grow);
+				// Grown over a chain, a plan may follow a jump into another function and land there, where
+				// that function's own decompilation would then see the landing: such a plan is not taken.
+				if (plan != null && grow >= 0 && landsAbroad(plan, outer))
+					return refuse("the stretch grown over a chain lands in another function");
+				if (plan != null || growTo <= grow || round >= MAX_GROW) return plan;
+				grow = growTo;
+			}
+		}
+
+		/** Does a latch of {@code plan} land outside the function that holds {@code outer}? */
+		private boolean landsAbroad(Lifting plan, Instruction outer) {
+			Function home = program.getFunctionManager().getFunctionContaining(outer.getMinAddress());
+			for (Latch latch : plan.latches()) {
+				if (latch.land() == null) continue;
+				Function at = program.getFunctionManager().getFunctionContaining(latch.land().getMinAddress());
+				if (home == null || !home.equals(at)) return true;
+			}
+			return false;
+		}
+
+		private Lifting liftPlan(Instruction outer, boolean drop, long grow) {
 			liftRefusal = null;
 			splits = false;
 			behindCallp = false;
@@ -796,7 +837,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			Instruction first = settled(outer);
 			boolean afterCallp = behindCallp;
 			List<Instruction> stretch = new ArrayList<>();
-			long end = Math.max(windowEnd(first), windowEnd(outer));
+			long end = Math.max(Math.max(windowEnd(first), windowEnd(outer)), grow);
 			if (windowEnd(first) < 0 || windowEnd(outer) < 0) return refuse("a delay window there does not decode");
 			Instruction current = first;
 			boolean cut = false;
@@ -934,8 +975,12 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			// still in flight, is nested with it just the same: it is latched too (issue #123).
 			for (Instruction beyond : past.values()) {
 				Instruction listed = listing.getInstructionAt(beyond.getMinAddress());
-				if (listed == null || !latchBeyond(listed, latches, landings))
+				if (listed == null || !latchBeyond(listed, latches, landings)) {
+					long gap = beyond.getMinAddress().getOffset() - last.getOffset();
+					if (listed != null && gap > 0 && gap <= GROW_GAP && windowEnd(listed) > 0)
+						growTo = windowEnd(listed);
 					return refuse(beyond + " at " + beyond.getMinAddress() + " issues outside the stretch with a branch still in flight, and cannot be latched with it");
+				}
 			}
 			for (Latch latch : List.copyOf(latches)) {
 				for (Instruction site : sites.getOrDefault(latch.branch().getMinAddress(), Map.of()).values()) {
