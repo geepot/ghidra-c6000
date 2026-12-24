@@ -2879,8 +2879,9 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			}
 			if (current == null) return "the code after its windows does not decode";
 			// At a call's return point the callee ran last, not the code before it in address order.
-			// Or, for one way into the stretch (waysIn), what runs on that way.
-			List<Instruction> path = new ArrayList<>(way != null ? way : calledBack(first) ? List.of() : before(first));
+			// Or, for one way into the stretch (waysIn), what runs on that way. Where only jumps come to it, the code before it
+			// always leaves, so it runs on no way in and shows nothing: each jump's own way is run by waysIn.
+			List<Instruction> path = new ArrayList<>(way != null ? way : calledBack(first) || onlyJumpedInto(first) ? List.of() : before(first));
 			int base = path.size();
 			path.addAll(stretch);
 			Map<Address, Integer> index = new HashMap<>();

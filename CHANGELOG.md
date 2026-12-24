@@ -4,6 +4,10 @@
 
 ### Changed
 
+* `C6000 Nested Branch Lifting` takes nothing as known from the code in front of a nest that only jumps come to. That code
+  always leaves, so it is no way in. What it leaves in a predicate decided which branches of the nest can go, and a call
+  that lands in another branch's code had no landing there. New fixture `latch-front-code`.
+
 * `C6000 Nested Branch Lifting` no longer lands in code behind the nest that turns out to be another function. Where that
   function was not declared yet when the nest was lifted, its first instructions carried landings of the nest: its return
   was none in the listing, it flowed into the other function, and its C got a warning for each block there. A plan that ends before such code is taken instead, where it holds

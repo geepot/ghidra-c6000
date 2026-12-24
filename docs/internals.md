@@ -249,7 +249,8 @@ function is not taken.
 The plan is made from the runs that start where nothing is in flight, with what the code physically
 before the stretch left in the registers. That is one way in. `waysIn` runs the comparison again for
 every jump into the stretch, to its start or to a label in it, with what runs before that jump and in
-its delay slots, and with nothing known where a function starts or a call returns. A landing is made
+its delay slots, and with nothing known where a function starts or a call returns. Where only jumps come to
+the stretch, the code in front of it in memory gives no facts at all. A landing is made
 sure only where it is on every way; a plan that does not hold on one of them is made again with the
 runs of all, and refused where that does not hold either. A native nest counts as right on the same
 terms. Where a branch issued before such a jump may go with it, and so land first (`overtaken`), the
