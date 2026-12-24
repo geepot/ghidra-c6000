@@ -4,6 +4,11 @@
 
 ### Changed
 
+* A latched jump that always goes and lands right before another function has no fall-through, in every plan. It had one
+  where the nest stands behind a `CALLP`, or where two jumps land there on ways of their own, and the C ran on into the
+  other function. Two opposite writes of a predicate that land together, twice, are no longer taken for one value: the run
+  on which a jump does not go was missed. New fixture `latch-before-entry`.
+
 * `C6000 Nested Branch Lifting` no longer takes two kinds of branch for calls: a return through `B3` with another branch's
   link written behind it, and a jump to code that gives `B3` a value of its own before it can return, such as a
   function's own tail that was declared a function. New fixture `latch-not-a-call`.

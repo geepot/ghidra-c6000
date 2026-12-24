@@ -772,9 +772,9 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		 * {@link #liftMismatch} says whether it is on every path. Null when a transfer has no latched
 		 * form or the stretch needs more latches or landings than there are.
 		 */
-		private static final String UNFOLLOWED = "a way into its stretch cannot be followed";
 		/** Why the last liftPlan gave no plan. */
 		String liftRefusal;
+		private static final String UNFOLLOWED = "a way into its stretch cannot be followed";
 		/** The last liftPlan met a branch beyond its stretch that is not latched yet: another stretch's lifting may give it one. */
 		boolean awaits;
 
@@ -950,6 +950,19 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					issue[i] + 1 + DELAY_CYCLES <= issue[stretch.size()]) return true;
 			}
 			return false;
+		}
+
+		/** The code behind {@code land} is not its function's: another's, or not decoded, so nothing known goes there. */
+		private boolean beforeOther(Instruction land) {
+			Address after = land.getMaxAddress().next();
+			var functions = program.getFunctionManager();
+			Function own = functions.getFunctionContaining(land.getMinAddress());
+			Instruction behind = after == null ? null : listing.getInstructionAt(after);
+			if (behind != null && baseName(behind).equals("CPKT")) behind = listing.getInstructionAfter(after);
+			if (behind == null) return after != null && program.getMemory().contains(after);
+			// (The landing itself may be in no body yet, when its nest is lifted for the first time.)
+			Function there = functions.getFunctionContaining(behind.getMinAddress());
+			return there == null ? own != null : !there.equals(own);
 		}
 
 		/** Does a latch of {@code plan} land outside the function that holds {@code outer}? */
@@ -1200,6 +1213,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			}
 			Map<String, boolean[]> uses = null;
 			Map<String, boolean[]> real = null;
+			Set<String> bare = Set.of();
 			Map<String, Set<Address>> paths = null;
 			Map<String, Set<Address>> starts = null;
 			Set<Address> walked = null;
@@ -1212,6 +1226,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				Lifting candidate = new Lifting(first, last, tried);
 				landingUse = new HashMap<>();
 				landingReal = new HashMap<>();
+				landingBare = new HashSet<>();
 				landingWalk = new HashSet<>();
 				landingPath = new HashMap<>();
 				landingStart = new HashMap<>();
@@ -1238,11 +1253,13 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					supposed = false;
 					uses = landingUse;
 					real = landingReal;
+					bare = landingBare;
 					walked = landingWalk;
 					paths = landingPath;
 					starts = landingStart;
 					landingUse = null;
 					landingReal = null;
+					landingBare = null;
 					landingWalk = null;
 					landingPath = null;
 					landingStart = null;
@@ -1274,10 +1291,20 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				// on every run: code nothing names may come in without the latch, and a return's p-code tests
 				// it all the same (c6000.sinc Land).
 				boolean always = everyWay && latch.kind() != 4 && (!drop && !idle && !cutAtCallp && !afterCallp || latch.kind() == 3) && inside && use != null && use[0] && !use[1];
+				// A jump right before another function, or before code nothing known goes to, leaves on every run in any plan: code
+				// that came in without the latch would have to run on into that, which nothing does. Only runs that pass the landing
+				// count, on the ways the stretch is really come in by: whether other code comes in between the branch and the
+				// landing is asked below (entered).
+				boolean[] came = real.get(at + "/" + latch.slot());
+				always |= everyWay && latch.kind() == 1 && inside && came != null && came[0] &&
+					!bare.contains(at + "/" + latch.slot()) && beforeOther(latch.land()) &&
+					theirLandings(at, plan).stream().noneMatch(Landing::goesLast);
 				sure.add(new Latch(latch.branch(), latch.slot(), latch.land(), latch.kind(), latch.target(), always));
 				if (always && (latch.kind() == 1 || latch.kind() == 3)) exits.add(at);
 			}
-			if (!entered(walked, Set.of(first.getMinAddress()), latches, exits, decoded)) return new Lifting(first, last, dropDead(returnsTogether(sure, stretch, latches, exits, uses, paths), first, uses, everyWay ? real : Map.of()), beside);
+			Set<Address> followed = new HashSet<>();
+			for (Instruction[] entry : entries) followed.add(entry[0].getMinAddress());
+			if (!entered(walked, Set.of(first.getMinAddress()), latches, exits, decoded, Set.of())) return new Lifting(first, last, dropDead(returnsTogether(sure, stretch, latches, exits, uses, paths), first, uses, everyWay ? real : Map.of()), beside);
 			// Something outside reaches code the plan runs. A latch is still set at its landing
 			// whenever that is reached, if no such way in lies between its branch and the landing
 			// on any run: whatever comes in elsewhere has passed the branch too, or never gets there.
@@ -1300,7 +1327,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 						Set<Address> run = new HashSet<>(path);
 						run.add(latch.branch().getMinAddress());
 						run.addAll(begin);
-						if (!entered(run, begin, latches, exits, decoded)) continue;
+						if (!entered(run, begin, latches, exits, decoded, Set.of())) continue;
+						// Right before another function: a label whose every way in was run is no way past the latch either. One that did
+						// not set it left by a latch of another stretch that lands there first, or the run had passed it clear (bare).
+						if (everyWay && latch.kind() == 1 && !bare.contains(key) && beforeOther(latch.land()) &&
+							!entered(run, begin, latches, exits, decoded, followed)) continue;
 					}
 					sure.set(i, new Latch(latch.branch(), latch.slot(), latch.land(), latch.kind(), latch.target(), false));
 					changed = true;
@@ -2260,6 +2291,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		private Map<String, boolean[]> landingUse;
 		/** The same from the runs of ways the stretch is really come in by only (jumpedInto). */
 		private Map<String, boolean[]> landingReal;
+		/** Landings such a run passed itself with the latch clear, or stops before inside the stretch; not by what may come back into it (leftClear). */
+		private Set<String> landingBare;
 		/** The run is of a label as if the code before it fell into it with nothing in flight. */
 		private boolean supposed;
 
@@ -2291,7 +2324,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		 * {@code decoded} holds the plan's own instructions, for code the listing does not have yet.
 		 */
 		private boolean entered(Set<Address> walked, Set<Address> begin, List<Latch> latches, Set<Address> exits,
-				Map<Address, Instruction> decoded) {
+				Map<Address, Instruction> decoded, Set<Address> followed) {
 			Set<Address> own = new HashSet<>();
 			// While planning, a latched branch may not stand in the listing yet: the plan's own is used.
 			Map<Address, Instruction> planned = new HashMap<>();
@@ -2307,7 +2340,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				if (insn == null) insn = decoded.get(at);
 				if (insn == null || externalEntry(insn) || calledBack(insn)) return true;
 				for (Reference ref : program.getReferenceManager().getReferencesTo(at))
-					if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough() && !own.contains(ref.getFromAddress())) return true;
+					if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough() && !own.contains(ref.getFromAddress()) && !followed.contains(at)) return true;
 				// Falling in from an instruction the plan does not run; a fetch packet's header runs
 				// nothing, and what falls in is the instruction before it.
 				Instruction prior = listing.getInstructionBefore(at);
@@ -2361,7 +2394,10 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		}
 
 		/** One landing an instruction carries: the latch it reads, as what it lands, and where unless at the latched register target. */
-		record Landing(int slot, int kind, Address target, boolean sure) {}
+		record Landing(int slot, int kind, Address target, boolean sure) {
+			/** A jump that always goes: another stretch's landing there is tested before it, or never. */
+			boolean goesLast() { return kind == 1 && sure; }
+		}
 
 		/** The landings the listing's instruction at {@code at} carries. */
 		List<Landing> landingsAt(Address at) {
@@ -2488,6 +2524,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				if (land.compareTo(to) < 0) continue;
 				if (predicate(latch.branch()) == null && branch.compareTo(to) >= 0 && branch.compareTo(land) < 0) continue;
 				landed(land + "/" + latch.slot(), false);
+				// Within the stretch, or past it, it goes on to the landing itself: a pass, not one that may come back.
+				if (landingBare != null && !supposed && to.compareTo(lifting.first().getMinAddress()) >= 0) landingBare.add(land + "/" + latch.slot());
 			}
 		}
 
@@ -2598,12 +2636,14 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				List<Landing> here = own;
 				// Another stretch's landings there come first, as they are written (C6000NestedLiftAnalyzer.lift).
 				if (outside(at, lifting) && java.util.Arrays.stream(set).anyMatch(java.util.Objects::nonNull)) {
-					here = new ArrayList<>();
+					here = new ArrayList<>(own);
+					int early = 0;
 					for (Landing land : theirLandings(at, lifting)) {
-						here.add(new Landing(8 + land.slot(), land.kind(), land.target(), land.sure()));
+						Landing held = new Landing(8 + land.slot(), land.kind(), land.target(), land.sure());
+						if (held.goesLast()) here.add(held);
+						else here.add(early++, held);
 						if (met != null) met.slots().add(land.slot());
 					}
-					here.addAll(own);
 				}
 				// A return lands here if any return latched to land here is set.
 				Landing returning = null;
@@ -2621,6 +2661,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					}
 					Instruction branch = set[land.slot()];
 					landed(at + "/" + land.slot(), branch != null);
+					if (branch == null && landingBare != null && !supposed) landingBare.add(at + "/" + land.slot());
 					// Returns that land together, one of them set on every path: the instruction returns,
 					// by whichever is (liftPlan, returnsTogether).
 					if (branch == null && land.sure() && land.kind() == 3 && returning != null) {
@@ -3347,12 +3388,16 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				final Register register = held;
 				int last = lastWrite(path, cycles, register, i, Set.of());
 				if (last < 0) {
-					// Two at once: not an origin. No write landed by then: the value from before the path,
-					// whatever has issued and not yet landed (a load issued beside the read, say).
-					if (last == TIED) for (int w = 0; w < i; w++) {
-						Instruction writer = path.get(w);
-						if (writes(writer, register) && cycles[w] + resultDelay(writer) < cycles[i])
-							return new long[] { register.getAddress().getOffset(), w, 1 };
+					// Two at once: the value the first of those two stands for, and no earlier write's. No write landed by then: the
+					// value from before the path, whatever has issued and not yet landed (a load issued beside the read, say).
+					if (last == TIED) {
+						int tied = -1;
+						for (int w = 0; w < i; w++) {
+							int lands = cycles[w] + resultDelay(path.get(w));
+							if (writes(path.get(w), register) && lands < cycles[i] &&
+								(tied < 0 || lands > cycles[tied] + resultDelay(path.get(tied)))) tied = w;
+						}
+						return new long[] { register.getAddress().getOffset(), tied, 1 };
 					}
 					return new long[] { register.getAddress().getOffset(), -1, 0 };
 				}

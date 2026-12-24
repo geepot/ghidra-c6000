@@ -734,6 +734,21 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		return false;
 	}
 
+	/** The first of an instruction's two landings the fields to write do not fill yet. */
+	private static String freeLanding(Program program, Map<Register, BigInteger> land) {
+		return land.containsKey(program.getRegister("c_land1")) ? "c_land2" : "c_land1";
+	}
+
+	/** {@code held}, a landing the instruction at {@code at} carries already, into the fields to write there. */
+	private static void putLanding(Program program, Map<Register, BigInteger> land, String slot, Address at,
+			C6000CallAnalyzer.Walker.Landing held) {
+		put(program, land, slot, held.kind() == 4 ? 3 : held.kind());
+		put(program, land, slot + "_t", held.slot());
+		put(program, land, slot + "_ind", held.target() == null ? 1 : 0);
+		put(program, land, slot + "_sure", held.sure() ? 1 : 0);
+		put(program, land, slot + "_disp", held.target() == null ? 0 : (int) ((held.target().getOffset() - (at.getOffset() & ~31L)) / 2));
+	}
+
 	private static boolean lift(Program program, C6000CallAnalyzer.Walker walker, final C6000CallAnalyzer.Walker.Lifting planned,
 			Instruction outer) throws Exception {
 		return lift(program, walker, planned, outer, false);
@@ -818,7 +833,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			put(program, branch, "c_latch_t", C6000PacketStagingAnalyzer.field(entry.getValue(), "c_latch_t"));
 			put(program, branch, "c_flow_delay", 0);
 		}
-		// The other stretch's landings first, as they were.
+		// The other stretch's landings first, as they were; but a jump that always goes last, behind this one's.
 		for (var entry : foreign.entrySet()) {
 			Address at = entry.getKey();
 			var land = fields.computeIfAbsent(at, k -> new HashMap<>());
@@ -833,12 +848,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			else put(program, land, "c_staged", 1);
 			for (var held : entry.getValue()) {
 				if (landings.merge(at, 1, Integer::sum) > 2) return drop(program, outer, "the instruction at " + at + " would carry three landings");
-				String slot = landings.get(at) == 1 ? "c_land1" : "c_land2";
-				put(program, land, slot, held.kind() == 4 ? 3 : held.kind());
-				put(program, land, slot + "_t", held.slot());
-				put(program, land, slot + "_ind", held.target() == null ? 1 : 0);
-				put(program, land, slot + "_sure", held.sure() ? 1 : 0);
-				put(program, land, slot + "_disp", held.target() == null ? 0 : (int) ((held.target().getOffset() - (at.getOffset() & ~31L)) / 2));
+				if (!held.goesLast()) putLanding(program, land, freeLanding(program, land), at, held);
 			}
 		}
 		for (var latch : plan.latches()) {
@@ -853,7 +863,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			var land = fields.computeIfAbsent(at, k -> new HashMap<>());
 			int count = landings.merge(at, 1, Integer::sum);
 			if (count > 2) return drop(program, outer, "the instruction at " + at + " would carry three landings, another stretch's among them");
-			String slot = count == 1 ? "c_land1" : "c_land2";
+			String slot = freeLanding(program, land);
 			// A plain instruction carries the landing in its wrapper; a latched branch in its own ending.
 			if (!land.containsKey(program.getRegister("c_inert"))) put(program, land, "c_staged", 1);
 			put(program, land, slot, latch.kind() == 4 ? 3 : latch.kind());
@@ -865,6 +875,9 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 				return drop(program, outer, "the landing at " + at + " cannot reach " + latch.target());
 			put(program, land, slot + "_disp", (int) disp);
 		}
+		for (var entry : foreign.entrySet())
+			for (var held : entry.getValue()) if (held.goesLast())
+				putLanding(program, fields.get(entry.getKey()), freeLanding(program, fields.get(entry.getKey())), entry.getKey(), held);
 		// A user's own override of a branch stands.
 		for (var latch : plan.latches())
 			for (Reference ref : latch.branch().getReferencesFrom())
