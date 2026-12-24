@@ -52,9 +52,11 @@ import ghidra.util.task.TaskMonitor;
 public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 	/** On an LDW: drop the two low address bits (LdwLow). The bit is c_branch_terminal, which a load has no other use for. */
 	private static final String LDW_ALIGN = "c_branch_terminal";
-	private static final String[] FIELDS = { "c_staged", "c_defer", "c_defer_pair", "c_defer_reg", "c_cm1", "c_cm1_reg", "c_cm2", "c_cm2_reg", LDW_ALIGN };
+	private static final String[] FIELDS = { "c_staged", "c_defer", "c_defer_pair", "c_defer_reg", "c_cm1", "c_cm1_reg", "c_cm2", "c_cm2_reg",
+		"c_defer_ran", "c_defer_creg", "c_defer_z", "c_cm1_ran", "c_cm2_ran", LDW_ALIGN };
 	/** Every field that changes native lifting only: staging, latched branches with their landings, implied guards (C6000ImpliedGuardAnalyzer), predicate regions (C6000RegionAnalyzer) and software loops (C6000SoftwareLoops). */
 	static final String[] LIFTING = { "c_staged", "c_defer", "c_defer_pair", "c_defer_reg", "c_cm1", "c_cm1_reg", "c_cm2", "c_cm2_reg",
+		"c_defer_ran", "c_defer_creg", "c_defer_z", "c_cm1_ran", "c_cm2_ran",
 		"c_inert_wrap", "c_inert", "c_latch_t", "c_land1", "c_land1_ind", "c_land1_t", "c_land1_sure", "c_land1_disp",
 		"c_land2", "c_land2_ind", "c_land2_t", "c_land2_sure", "c_land2_disp", "c_guard", "c_guard_reg", "c_guard_nz",
 		"c_hoist", "c_hoist_n", "c_hoisted",
@@ -381,14 +383,14 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 		}
 		List<Stage> stages = new ArrayList<>(byWriter.values());
 		Set<Address> align = unaligned(program, function);
-		Map<Address, Map<String, Integer>> wanted = wanted(stages);
+		Map<Address, Map<String, Integer>> wanted = wanted(program, stages);
 		for (Address at : align) wanted.computeIfAbsent(at, k -> new HashMap<>()).put(LDW_ALIGN, 1);
 		apply(program, function, wanted, monitor);
 		// Keep only what the p-code now does; anything else goes back and stays a warned hazard.
 		List<Stage> held = new ArrayList<>();
 		for (Stage stage : stages) if (holds(program, stage)) held.add(stage);
 		if (held.size() != stages.size()) {
-			wanted = wanted(held);
+			wanted = wanted(program, held);
 			for (Address at : align) wanted.computeIfAbsent(at, k -> new HashMap<>()).put(LDW_ALIGN, 1);
 			apply(program, function, wanted, monitor);
 		}
@@ -677,7 +679,7 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 		return marked;
 	}
 
-	private static Map<Address, Map<String, Integer>> wanted(List<Stage> stages) {
+	private static Map<Address, Map<String, Integer>> wanted(Program program, List<Stage> stages) {
 		Map<Address, Map<String, Integer>> wanted = new TreeMap<>();
 		for (Stage stage : stages) {
 			var writer = wanted.computeIfAbsent(stage.writer().getAddress(), k -> new HashMap<>());
@@ -685,6 +687,12 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 			writer.put("c_defer", 1);
 			writer.put("c_defer_reg", stage.registers()[0]);
 			if (stage.registers().length == 2) writer.put("c_defer_pair", 1);
+			int[] runs = runs(program, stage);
+			if (runs != null) {
+				writer.put("c_defer_ran", 1);
+				writer.put("c_defer_creg", runs[0]);
+				writer.put("c_defer_z", runs[1]);
+			}
 			var committer = wanted.computeIfAbsent(stage.committer().getAddress(), k -> new HashMap<>());
 			// A branch commits after its own reads, inside its delay table; anything else in the wrapper.
 			if (!transfer(stage.committer())) committer.put("c_staged", 1);
@@ -692,9 +700,36 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 				String slot = committer.containsKey("c_cm1") ? "c_cm2" : "c_cm1";
 				committer.put(slot, 1);
 				committer.put(slot + "_reg", register);
+				if (runs != null) committer.put(slot + "_ran", 1);
 			}
 		}
 		return wanted;
+	}
+
+	/** The creg (SPRUFE8B Table 3-9) of each predicate register. */
+	private static final Map<String, Integer> CREG = Map.of("B0", 1, "B1", 2, "B2", 3, "A1", 4, "A2", 5, "A0", 6);
+
+	/**
+	 * Where another member after the holder, up to the committer, writes the held register too, the
+	 * {creg, z} of the holder's predicate; null where the commit may stay unconditional. On the hardware
+	 * the two do not both write (complementary predicates, SPRUFE8B 3.6; or a late result that lands
+	 * after the other write, 3.4), so the commit moves the result only where the holder ran: a holder
+	 * that does not run must not write the old value back over the other member's result.
+	 */
+	private static int[] runs(Program program, Stage stage) {
+		if (stage.registers().length != 1) return null;
+		String predicate = C6000CallAnalyzer.predicate(hardware(stage.writer()));
+		if (predicate == null) return null;
+		Integer creg = CREG.get(predicate.replace("!", ""));
+		if (creg == null) return null;
+		int index = stage.registers()[0];
+		Register held = program.getRegister((index >= 32 ? "B" : "A") + (index & 31));
+		Address end = stage.committer().getAddress();
+		for (Instruction at = stage.writer().getNext(); at != null && at.getAddress().compareTo(end) <= 0; at = at.getNext())
+			for (Object o : hardware(at).getResultObjects())
+				if (o instanceof Register r && (r.equals(held) || held.equals(r.getBaseRegister()) || r.contains(held)))
+					return new int[] { creg, predicate.startsWith("!") ? 1 : 0 };
+		return null;
 	}
 
 	/** Set the staging fields of every instruction in the function to {@code wanted}, zero elsewhere. */

@@ -64,6 +64,11 @@
     <register name="c_spwz" hidden="true"/>
     <register name="c_spsave" hidden="true"/>
     <register name="c_spsreg" hidden="true"/>
+    <register name="c_defer_ran" hidden="true"/>
+    <register name="c_defer_creg" hidden="true"/>
+    <register name="c_defer_z" hidden="true"/>
+    <register name="c_cm1_ran" hidden="true"/>
+    <register name="c_cm2_ran" hidden="true"/>
     <register name="C6000_SPAGAIN" hidden="true"/>
     <register name="C6000_SPOFF" hidden="true"/>
     <register name="C6000_SPN" hidden="true"/>

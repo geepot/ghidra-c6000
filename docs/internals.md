@@ -316,6 +316,11 @@ staging; the call analyzer, the hazard analyzer, the low-half and jump-table ana
 and the exact-schedule compiler and its hashes use it, so staging never changes what they
 see.
 
+Where another member up to the last reader writes the held register too, the two are on opposite
+predicates (SPRUFE8B 3.6). The writer then records in `C6000_RAN_<reg>` whether its predicate, as the packet
+reads it, holds (`c_defer_ran`, `c_defer_creg`, `c_defer_z`), and the commit moves the result only then
+(`c_cm1_ran`, `c_cm2_ran`).
+
 ### Implied guards
 
 A compiler sets a predicate register under another predicate and tests it later:
