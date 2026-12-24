@@ -3972,24 +3972,90 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 
 		/**
 		 * True when the register {@code branch} goes through holds the link its function was entered
-		 * with: an unpredicated instruction on the entry's straight-line code, before any transfer,
-		 * leaves B3's entry value in it, nothing else in the function writes it, and it survives the
-		 * function's calls: it is preserved (SPRAB89 3.3: A10-A15 and B10-B15) or each call goes to a
-		 * subroutine that leaves it alone, as cl6x relies on between functions of one file. Such a
-		 * branch returns.
+		 * with: an unpredicated instruction on the entry's straight-line code, up to the end of its first
+		 * transfer's delay slots, leaves B3's entry value in it, nothing else in the function writes it,
+		 * and it survives the function's calls: it is preserved (SPRAB89 3.3: A10-A15 and B10-B15) or no
+		 * call can run code that writes it ({@link #leavesAlone}), as cl6x relies on between functions of
+		 * one file and for its helpers (SPRAB89B 3.7). Such a branch returns.
 		 */
 		boolean holdsEntryLink(Instruction branch) {
-			if (!copiesEntryLink(branch)) return false;
+			// What issues in the first branch's delay slots runs whatever it does (SPRUFE8B 4.2.6): a copy there is one.
+			if (!copiesEntryLink(branch, true)) return false;
 			Register through = C6000PacketStagingAnalyzer.hardware(branch).getRegister(0);
 			if (through.getName().matches("[AB]1[0-5]")) return true;
 			Function function = program.getFunctionManager().getFunctionContaining(branch.getMinAddress());
 			for (Instruction other : listing.getInstructions(function.getBody(), true)) {
+				// A latched call is made where it lands, beside whatever else that row does.
+				boolean lands = false;
+				for (Landing land : landingsAt(other.getMinAddress())) {
+					if (land.kind() != 2) continue;
+					lands = true;
+					if (land.target() == null || !leavesAlone(land.target(), through) && !returnsThroughLink(land.target(), through)) return false;
+				}
+				if (lands && !transfer(other)) continue;
 				if (!C6000PacketStagingAnalyzer.flow(other).isCall()) continue;
 				Address[] flows = C6000PacketStagingAnalyzer.hardware(other).getDefaultFlows();
 				// A register call counts where its constant is proven, not where a reference was guessed.
 				Long value = flows.length == 0 ? issueTarget(other) : null;
 				Address callee = flows.length == 1 ? flows[0] : value == null ? null : other.getMinAddress().getNewAddress(value);
-				if (callee == null || !returnsThroughLink(callee, through)) return false;
+				if (callee == null || !leavesAlone(callee, through) && !returnsThroughLink(callee, through)) return false;
+			}
+			return true;
+		}
+
+		/**
+		 * No instruction a call of {@code callee} can run writes {@code kept}: then it holds its value when the call
+		 * comes back, whatever way that took. Every transfer's target is followed, its callees' code among them, and
+		 * the code behind it up to the end of the window of one that always goes, so branches issued in each
+		 * other's windows need no order. Code that a link names is reached by the ADDKPC that makes it, or behind
+		 * a CALLP. Not shown for a branch through a register other than B3 that holds no constant (a far-call
+		 * trampoline's does, SPRAB89B 5.3.2), nor where B3 is given an address in some other way.
+		 */
+		private boolean leavesAlone(Address callee, Register kept) {
+			Register b3 = program.getRegister("B3");
+			java.util.Deque<Address> work = new java.util.ArrayDeque<>(List.of(callee));
+			Set<Address> seen = new HashSet<>();
+			// ponytail: a bound on the walk; code larger than this is taken as not followed.
+			int budget = 64 * MAX_WINDOW;
+			while (!work.isEmpty()) {
+				Instruction insn = decode(work.pop());
+				Address until = null;
+				while (true) {
+					if (insn == null || budget-- < 0) return false;
+					if (!seen.add(insn.getMinAddress())) break;
+					if (mayWrite(insn, kept)) return false;
+					String name = baseName(insn);
+					if (name.startsWith("ADDKPC")) {
+						Address link = insn.getAddress(0);
+						if (link == null && insn.getScalar(0) != null) link = insn.getMinAddress().getNewAddress(insn.getScalar(0).getUnsignedValue());
+						if (link == null) return false;
+						work.push(link);
+					}
+					else if (name.startsWith("MVK") && mayWrite(insn, b3)) return false;
+					if (transfer(insn)) {
+						boolean counted = name.startsWith("BDEC") || name.startsWith("BPOS"), callp = name.startsWith("CALLP");
+						Register through = counted ? null : insn.getRegister(0);
+						Address[] flows = C6000PacketStagingAnalyzer.hardware(insn).getDefaultFlows();
+						if (through != null && flows.length == 0) {
+							if (!b3.equals(through)) {
+								Address to = trampoline(insn);
+								if (to == null) return false;
+								work.push(to);
+							}
+						}
+						else if (flows.length == 1) work.push(flows[0]);
+						else return false;
+						// A CALLP comes back behind its packet; its link register is its own to write.
+						if (predicate(insn) == null && !counted && !callp) {
+							List<Instruction> window = window(insn);
+							if (window == null) return false;
+							Address end = window.isEmpty() ? insn.getMinAddress() : window.get(window.size() - 1).getMinAddress();
+							if (until == null || end.compareTo(until) > 0) until = end;
+						}
+					}
+					if (until != null && insn.getMinAddress().compareTo(until) >= 0) break;
+					insn = next(insn);
+				}
 			}
 			return true;
 		}
@@ -4007,8 +4073,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 
 		/**
 		 * The register {@code branch} goes through held the link its function was entered with, and only a callee
-		 * may have changed it. Unlike {@link #holdsEntryLink} this is no proof, and the copy may also issue beside
-		 * the function's first branch or in its delay slots.
+		 * may have changed it. Unlike {@link #holdsEntryLink} this is no proof: the calls are not looked at.
 		 */
 		boolean mayHoldEntryLink(Instruction branch) {
 			return copiesEntryLink(branch, true);

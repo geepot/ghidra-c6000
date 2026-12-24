@@ -573,7 +573,7 @@ CASES = [
         B       .S2     B3
         NOP             5
 """),
-    # Not followed: the copy issues in the slots of the first branch, or beside it.
+    # A return: the copy issues in the slots of the first branch, or beside it, and runs whatever that does.
     ("cpyslot", False, """{n}:
         MV      .L1     A4,A1
   [!A1] B       .S1     {n}_r
@@ -582,7 +582,6 @@ CASES = [
         ADD     .L1     A4,3,A4
 {n}_r:
         ADD     .L1     A4,7,A4
-{n}_link:
         B       .S2     B9
         NOP             5
 """),
@@ -594,7 +593,6 @@ CASES = [
         ADD     .L1     A4,3,A4
 {n}_r:
         ADD     .L1     A4,7,A4
-{n}_link:
         B       .S2     B9
         NOP             5
 """),

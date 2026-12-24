@@ -4,6 +4,13 @@
 
 ### Changed
 
+* `C6000 Returns` takes a branch through a copy of `B3` in a register a call may change as a return
+  where nothing its callees can run writes that register. Before, every path of a callee had to be
+  followed to its return, which failed for far-call trampolines and for hand-written helpers with
+  several branches in flight, and the branch was shown as a switch that could not be recovered. A
+  copy made in the delay slots of the function's first branch counts too, and so do the callees of
+  latched calls, which were not checked. New fixture `link-copy-return`.
+
 * `C6000 Code Pointers` no longer leaves a callback alone because code that no function owns reads or
   writes its address: constant tracking that runs on past a function's end gives such code references that
   are not its own. New fixture `code-pointer-stray`.
