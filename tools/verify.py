@@ -130,6 +130,8 @@ CORE = [
     case("protected-load-window", "ProtectedLoadWindow", "C6000_PROTECTED_LOAD_WINDOW_OK", None, analysis=True),
     case("switch-head", "SwitchHead", "C6000_SWITCH_HEAD_OK", None, analysis=True),
     case("interrupt-table-word", "InterruptTableWord", "C6000_INTERRUPT_TABLE_WORD_OK", None, analysis=True),
+    case("code-pointer-header", "CodePointerHeader", "C6000_CODE_POINTER_HEADER_OK", None, analysis=True),
+    case("code-pointer-slots", "CodePointerHeader", "C6000_CODE_POINTER_HEADER_OK", None, ["slots"], analysis=True),
     case("return-landing", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, analysis=True),
     case("return-landing-body", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["body"], analysis=True),
     case("return-landing-switch", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["switch"], analysis=True),
@@ -233,7 +235,8 @@ CORE = [
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact", "elf-code-pointer", "elf-code-pointer-callp"}
 GZF = {"upgrade-v1"}
 # Raw images loaded elsewhere than 0x1000.
-LOAD_BASE = {"device-map-c6747": "0x11800000"}
+LOAD_BASE = {"device-map-c6747": "0x11800000", "code-pointer-header": "0x80001000",
+             "code-pointer-slots": "0x80001000"}
 TI = [
     case("pipeline-store-tail", "PipelineStoreTail", "C6000_PIPELINE_STORE_TAIL_OK", "json", ["cases.json", "results.json"]),
     case("caller-tail", "CallerTail", "C6000_CALLER_TAIL_OK", "json", ["cases.json", "results.json"]),
@@ -570,6 +573,10 @@ def main():
                     command += ["-preScript", "C6000SwitchHeadTest.java", "prepare"]
                 elif fixture == "interrupt-table-word":
                     command += ["-preScript", "C6000InterruptTableWordTest.java", "prepare"]
+                elif fixture == "code-pointer-header":
+                    command += ["-preScript", "C6000CodePointerHeaderTest.java", "prepare"]
+                elif fixture == "code-pointer-slots":
+                    command += ["-preScript", "C6000CodePointerHeaderTest.java", "prepare", "slots"]
                 elif fixture in ("return-window-switch", "return-window-hole"):
                     command += ["-preScript", "C6000ReturnWindowSwitchTest.java", "prepare", *(["hole"] if fixture == "return-window-hole" else [])]
                 elif fixture not in ELF:
