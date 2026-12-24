@@ -130,8 +130,9 @@ decide.
 `C6000 Code Pointers` follows an address built by `MVK`/`MVKH` and a word of data that holds
 one, to the start of code no function owns and nothing falls into. A branch's own target is
 not such an address: a latched branch leaves it as a data reference, and the block it jumps to
-is no callback. A function named nowhere in the image is not found; `C6000 Unowned Code` notes
-decoded code that belongs to no function.
+is no callback. Words that name the cases of a switch lead to the routine that dispatches through
+them, where its undecoded code stands just before a case. Any other function named nowhere in the
+image is not found; `C6000 Unowned Code` notes decoded code that belongs to no function.
 one, to the start of code no function owns and nothing falls into. A function named nowhere
 in the image is not found; `C6000 Unowned Code` notes decoded code that belongs to no function.
 

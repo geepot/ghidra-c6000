@@ -150,6 +150,8 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 		// The same test decides: the start of code no function owns and nothing falls into.
 		ghidra.program.model.mem.Memory memory = program.getMemory();
 		ghidra.program.model.address.AddressSet data = memory.getLoadedAndInitializedAddressSet().subtract(decoded);
+		ghidra.program.model.address.AddressSet heads = new ghidra.program.model.address.AddressSet();
+		java.util.Set<Address> cases = switchHeads(program, analysis, pseudo, data, found, heads, monitor);
 		for (ghidra.program.model.address.AddressRange range : data) {
 			long first = (range.getMinAddress().getOffset() + 3) & ~3L;
 			for (long at = first; at + 3 <= range.getMaxAddress().getOffset(); at += 4) {
@@ -165,6 +167,8 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 				catch (ghidra.program.model.mem.MemoryAccessException e) {
 					break;
 				}
+				// The words of a switch head decoded above are its instructions; the cases its table names are its code.
+				if (heads.contains(range.getMinAddress().getNewAddress(at)) || cases.contains(target)) continue;
 				if ((target.getOffset() & 3) != 0 || !memory.contains(target) || found.contains(target) || !entry(program, pseudo, target)) continue;
 				found.add(target);
 				make(program, analysis, target);
@@ -172,6 +176,96 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 		}
 		if (!found.isEmpty()) Msg.info(this, getName() + "> " + found.size() + " function(s) from code pointers");
 		return true;
+	}
+
+	/**
+	 * A switch in a routine that nothing calls, jumps to or names, as dead code the linker kept: its
+	 * table of case addresses is a run of words that name code, and nothing decoded the dispatch
+	 * that loads the table's address (MVK/MVKH, LDW, B to the word: SPRAB89B 5.3.3 for the
+	 * indirect branch). The words alone would make each case a function of its own, with the
+	 * switch's registers as unknown inputs. Where the undecoded bytes just before a case hold that
+	 * dispatch (C6000CallAnalyzer.Walker.switchHead), the routine is decoded from its entry and made
+	 * a function instead, and the cases are left to C6000 Jump Tables, which gives them to it. Returns
+	 * the cases; adds what was decoded to {@code heads}.
+	 */
+	private static java.util.Set<Address> switchHeads(Program program, AutoAnalysisManager analysis, PseudoDisassembler pseudo,
+			ghidra.program.model.address.AddressSetView data, java.util.Set<Address> found,
+			ghidra.program.model.address.AddressSet heads, TaskMonitor monitor) throws CancelledException {
+		var memory = program.getMemory();
+		var listing = program.getListing();
+		// Runs of words that name code entry() takes.
+		java.util.TreeMap<Address, Address> words = new java.util.TreeMap<>();
+		for (ghidra.program.model.address.AddressRange range : data) {
+			long first = (range.getMinAddress().getOffset() + 3) & ~3L;
+			for (long at = first; at + 3 <= range.getMaxAddress().getOffset(); at += 4) {
+				monitor.checkCancelled();
+				Address word = range.getMinAddress().getNewAddress(at);
+				ghidra.program.model.listing.Data defined = listing.getDefinedDataContaining(word);
+				if (defined != null && defined.getDataType() instanceof ghidra.program.model.data.Array array &&
+					array.getDataType() instanceof ghidra.program.model.data.ByteDataType) continue;
+				Address target;
+				try {
+					target = word.getNewAddress(memory.getInt(word) & 0xffffffffL);
+				}
+				catch (ghidra.program.model.mem.MemoryAccessException e) {
+					break;
+				}
+				// A case may start on a halfword, in a fetch packet of 16-bit instructions (SPRUFE8B 3.10).
+				if ((target.getOffset() & 1) != 0 || !memory.contains(target) || found.contains(target)) continue;
+				MemoryBlock block = memory.getBlock(target);
+				// Not decoded, or decoded where no function owns it (Ghidra's Create Address Tables decodes what a table names).
+				Instruction there = listing.getInstructionContaining(target);
+				if (block == null || !block.isExecute() || there != null && (!there.getMinAddress().equals(target) ||
+					program.getFunctionManager().getFunctionContaining(target) != null)) continue;
+				words.put(word, target);
+			}
+		}
+		java.util.Set<Address> cases = new java.util.HashSet<>();
+		var walker = new C6000CallAnalyzer.Walker(program);
+		java.util.Set<Address> tried = new java.util.HashSet<>();
+		for (var run = words.firstEntry(); run != null; ) {
+			// One run of consecutive words; any of them may be where a table starts.
+			java.util.List<Address> table = new java.util.ArrayList<>();
+			Address at = run.getKey();
+			while (words.containsKey(at)) {
+				table.add(at);
+				at = at.add(4);
+			}
+			run = words.ceilingEntry(at);
+			if (table.size() < 2) continue;
+			java.util.Set<Address> bases = new java.util.HashSet<>(table);
+			java.util.TreeSet<Address> targets = new java.util.TreeSet<>();
+			for (Address word : table) targets.add(words.get(word));
+			for (Address target : targets) {
+				monitor.checkCancelled();
+				if (cases.contains(target)) continue;
+				// The undecoded bytes just before the case, up to code, data or a word of a table.
+				Address start = target;
+				MemoryBlock block = memory.getBlock(target);
+				while (target.subtract(start) < 0x1000) {
+					Address prev = start.subtract(2);
+					if (!block.contains(prev) || listing.getInstructionContaining(prev) != null ||
+						listing.getDefinedDataContaining(prev) != null || words.containsKey(prev.getNewAddress(prev.getOffset() & ~3L))) break;
+					start = prev;
+				}
+				if (start.equals(target) || !tried.add(start)) continue;
+				Address[] head = walker.switchHead(start, target, bases);
+				if (head == null) continue;
+				var disassemble = new ghidra.app.cmd.disassemble.DisassembleCommand(head[0], null, true);
+				disassemble.applyTo(program, monitor);
+				if (disassemble.getDisassembledAddressSet() == null || !disassemble.getDisassembledAddressSet().contains(head[0])) continue;
+				heads.add(disassemble.getDisassembledAddressSet());
+				// The cases: the table's words from its start on, while they name code just past the dispatch.
+				for (Address word = head[1]; words.containsKey(word); word = word.add(4)) {
+					Address cased = words.get(word);
+					if (cased.compareTo(head[0]) < 0 || cased.subtract(head[0]) >= 0x1000) break;
+					cases.add(cased);
+				}
+				if (found.add(head[0])) make(program, analysis, head[0]);
+				Msg.info(C6000CodePointerAnalyzer.class, "C6000 Code Pointers> switch head " + head[0] + " for the table at " + head[1]);
+			}
+		}
+		return cases;
 	}
 
 	/** A function at {@code target}, whose code is decoded first: one made over undecoded bytes has no body. */

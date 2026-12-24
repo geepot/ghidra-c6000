@@ -384,6 +384,78 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		}
 
 		/**
+		 * The entry of a routine nobody decoded that holds a switch through a table at one of
+		 * {@code bases}: the bytes from {@code from} up to {@code to} decode one instruction after
+		 * another (bytes that are no instruction start the code afresh behind them), and in them
+		 * MVK or MVKL and MVKH put the table's address in a register, an LDW reads a word through
+		 * that register and a branch goes to the word read: the TI compiler's switch dispatch (as
+		 * C6000JumpTableAnalyzer reads it). The entry is where that code can be entered for the
+		 * dispatch to be reached, past the window of every jump or return that always goes before it
+		 * (SPRUFE8B 4.2.6) and past padding. Returns the entry and the table's address, or null.
+		 */
+		Address[] switchHead(Address from, Address to, java.util.Set<Address> bases) {
+			List<Instruction> path = new ArrayList<>();
+			Address at = from;
+			while (at.compareTo(to) < 0) {
+				Instruction insn = decode(at);
+				if (insn == null) {
+					path.clear();
+					at = at.add(4 - (at.getOffset() & 3));
+					continue;
+				}
+				if (insn.getMaxAddress().compareTo(to) >= 0) return null;
+				if (!baseName(insn).equals("CPKT")) path.add(insn);
+				at = insn.getMaxAddress().next();
+			}
+			Map<Register, Long> low = new HashMap<>();
+			Map<Register, Integer> lowAt = new HashMap<>();
+			Register base = null;
+			Address table = null;
+			int loader = -1, first = -1;
+			for (int k = 0; k < path.size(); k++) {
+				Instruction insn = path.get(k);
+				String name = baseName(insn);
+				name = name.contains(".") ? name.substring(0, name.indexOf('.')) : name;
+				Register dst = insn.getNumOperands() == 2 ? insn.getRegister(1) : null;
+				Scalar value = insn.getNumOperands() == 2 ? insn.getScalar(0) : null;
+				if (dst != null && value != null && (name.equals("MVK") || name.equals("MVKL"))) {
+					low.put(dst, value.getUnsignedValue() & 0xffffL);
+					lowAt.put(dst, k);
+					continue;
+				}
+				if (dst != null && value != null && name.equals("MVKH") && low.containsKey(dst)) {
+					Address loaded = at.getNewAddress(((value.getUnsignedValue() & 0xffffL) << 16) | low.get(dst));
+					if (bases.contains(loaded)) {
+						base = dst;
+						table = loaded;
+						loader = k;
+						first = lowAt.get(dst);
+						break;
+					}
+				}
+			}
+			if (table == null) return null;
+			// The load through the base and, after it, the branch to the word it read.
+			for (int k = loader + 1; k < path.size() && k <= loader + 16; k++) {
+				Instruction load = path.get(k);
+				// The 16-bit form lists the index as an operand of its own (SPRUFE8B C.4).
+				if (!baseName(load).startsWith("LDW") || load.getNumOperands() < 2 ||
+					!java.util.Arrays.asList(load.getOpObjects(0)).contains(base)) continue;
+				Register word = load.getRegister(load.getNumOperands() - 1);
+				for (int j = k + 1; j < path.size() && j <= k + 16; j++) {
+					Instruction branch = path.get(j);
+					if (!transfer(branch) || !java.util.Arrays.asList(branch.getOpObjects(0)).contains(word)) continue;
+					int start = reachable(path, -1, j);
+					while (start < first && idle(path.get(start))) start++;
+					if (start > first) return null;
+					return new Address[] { path.get(start).getMinAddress(), table };
+				}
+				return null;
+			}
+			return null;
+		}
+
+		/**
 		 * Code that is not decoded yet runs on into {@code at}: instructions decode from just behind
 		 * bytes that are no instruction, within the two fetch packets before {@code at}, up to exactly
 		 * {@code at}, and hold something other than padding that is not behind the window of a jump

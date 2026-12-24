@@ -4,6 +4,12 @@
 
 ### Changed
 
+* `C6000 Code Pointers` finds the routine of a switch that nothing calls, jumps to or names, as dead code
+  a linker keeps. The words of its table made each case a function of its own and left the routine
+  undecoded. Where the undecoded bytes just before a case hold the TI compiler's dispatch (`MVK`/`MVKH` of
+  the table's address, `LDW` through it, a branch to the word read), the routine is decoded from its entry
+  and made a function, and `C6000 Jump Tables` gives it its cases. New fixture `switch-head`.
+
 * The compiler specification lists the control registers whose state outlives a function as global: `CSR`,
   `IER`, `IFR`, `ISTP`, `IRP`, `NRP`, `TSR`, `ITSR`, `NTSR`, `ECR`, `EFR`, `IERR`, `TSCL` and `TSCH`
   (`SPRUFE8B` 2.8, 2.9). A write nothing read before the return, as `DINT`, `RINT` or `MVC` to `CSR`,
