@@ -1001,14 +1001,16 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 						// the stretch): a loop's latched call may land where a call before the loop lands too.
 						// Only on a plain instruction, and only landings of the same kind: a latched branch's own
 						// ending, or a return or call beside a jump, leaves the instruction's flow invalid.
-						if (listed == null || !ownLandings(at, latches, sites) &&
-							(C6000PacketStagingAnalyzer.inert(listed) || landingsAt(at).stream().anyMatch(h -> h.kind() != latch.kind()) ||
-								landingsAt(at).size() + landings.get(at) > 2) ||
+						// The plan's own, from an earlier lifting of its branches, are replaced and do not count.
+						List<Landing> others = otherLandings(at, latches, sites);
+						if (listed == null || !others.isEmpty() &&
+							(C6000PacketStagingAnalyzer.inert(listed) || others.stream().anyMatch(h -> h.kind() != latch.kind()) ||
+								others.size() + landings.get(at) > 2) ||
 							listed.isInDelaySlot() && !latchOwner(listed, latches, landings))
 							return refuse("a branch lands behind " + at + ", which cannot carry it");
 						// Inside another latched stretch only where that stretch already lands there: the
 						// instruction is set up as a landing, and the lifting keeps its landings beside these.
-						if (landingsAt(at).isEmpty() || ownLandings(at, latches, sites))
+						if (others.isEmpty())
 							for (Instruction prior : before(listed))
 								if (C6000PacketStagingAnalyzer.inert(prior)) return refuse("a branch lands behind " + at + ", inside another latched stretch");
 					}
@@ -1268,19 +1270,23 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			return null;
 		}
 
-		/** Every landing at {@code at} is there for a branch of the plan that an earlier lifting latched, and the plan lands it there too: it replaces it (issue #139). */
-		private boolean ownLandings(Address at, List<Latch> latches, Map<Address, Map<Address, Instruction>> sites) {
+		/**
+		 * The landings at {@code at} but those there for a branch of the plan that an earlier lifting latched, where the plan
+		 * lands it again: it replaces them (issue #139), whatever the branch landed as then.
+		 */
+		private List<Landing> otherLandings(Address at, List<Latch> latches, Map<Address, Map<Address, Instruction>> sites) {
+			List<Landing> others = new ArrayList<>();
 			for (Landing held : landingsAt(at)) {
 				boolean own = false;
 				for (Latch latch : latches) {
 					Instruction listed = listing.getInstructionAt(latch.branch().getMinAddress());
 					own |= listed != null && C6000PacketStagingAnalyzer.inert(listed) && field(listed, "c_latch_t") == held.slot() &&
-						latch.kind() == held.kind() && java.util.Objects.equals(latch.target(), held.target()) &&
+						java.util.Objects.equals(latch.target(), held.target()) &&
 						sites.getOrDefault(latch.branch().getMinAddress(), Map.of()).containsKey(at);
 				}
-				if (!own) return false;
+				if (!own) others.add(held);
 			}
-			return true;
+			return others;
 		}
 
 		/** A landing in another branch's native delay slot: latch that branch too, landing where its window ends (SPRUFE8B 3.5, 4.2.6), so the slot can carry it. */
@@ -1717,10 +1723,12 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		 * The offset is in units of the access (SPRUFE8B 3.9.3, Table 3-11).
 		 */
 		private long[] stackAccess(Instruction insn) {
-			for (int i = 0; i < insn.getNumOperands(); i++) {
-				String text = insn.getDefaultOperandRepresentation(i);
-				if (text == null || !text.contains("*")) continue;
-				text = text.replaceAll("\\s", "");
+			// The printed instruction, not an operand's text: a 16-bit push or pop (STW .D2 r,*B15--[2], LDW .D2 *++B15[2],r;
+			// SPRUFE8B Figure C-21) prints its address outside its operands, whose text is only the count.
+			for (String text : insn.toString().replaceAll("\\s", "").split(",")) {
+				int star = text.indexOf('*');
+				if (star < 0) continue;
+				text = text.substring(star);
 				if (!text.matches("\\*(\\+\\+|--|\\+|-)?B15(\\D.*)?")) return null;
 				var match = STACK_OPERAND.matcher(text);
 				String name = baseName(insn);

@@ -4,6 +4,14 @@
 
 ### Changed
 
+* `C6000 Nested Branch Lifting` keeps the code a predicated call returns to in two cases where it was in no function
+  and missing from the C. A call among nested branches is told from a jump by its target's code, which must save `B3`
+  and take it back: the 16-bit push and pop (`STW .D2 B3,*B15--[2]`, `LDW .D2 *++B15[2],B3`) now count as that, as the
+  32-bit ones did. And a nest first lifted with the branch as a jump is lifted again as a call once its target is a
+  function: the first lifting's own landings were kept or counted as another stretch's, or its tail-call override
+  stayed, and the function ended at the call. New fixtures `call-return-push`, `call-return-relift` and
+  `call-return-relift-shared`.
+
 * `C6000 Nested Branch Lifting` takes a landing for one that is always made only where every path makes it. Two were
   missed. After a call, a register held the callee's result, but the value written before the call was used, also for a
   latched call and at the point it returns to (`SPRAB89B` 3.1.1, 3.2). And a path that leaves the stretch with nothing
