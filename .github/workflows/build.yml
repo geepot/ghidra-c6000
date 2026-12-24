@@ -13,43 +13,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - ghidra: "12.1.4"
-            java: "21"
-          - ghidra: "12.2"
-            java: "25"
-    env:
-      GHIDRA_VERSION: ${{ matrix.ghidra }}
-      JAVA_VERSION: ${{ matrix.java }}
-      # Everything CI unpacks goes under scratch/, which build.gradle keeps out
-      # of the zip: buildExtension packs the rest of the workspace.
-      GHIDRA_INSTALL_DIR: ${{ github.workspace }}/scratch/ghidra
-      JAVA_HOME: ${{ github.workspace }}/scratch/jdk
+        ghidra:
+          - "12.1.4"
+          - "12.2"
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install JDK ${{ matrix.java }}
-        run: |
-          set -euo pipefail
-          curl -fsSL -o /tmp/jdk.tar.gz \
-            "https://api.adoptium.net/v3/binary/latest/${JAVA_VERSION}/ga/linux/x64/jdk/hotspot/normal/eclipse"
-          mkdir -p "$JAVA_HOME"
-          tar -xzf /tmp/jdk.tar.gz -C "$JAVA_HOME" --strip-components=1
-          "$JAVA_HOME/bin/java" -version
+      # Exports GHIDRA_INSTALL_DIR and reports the JDK this Ghidra needs.
+      - name: Install Ghidra ${{ matrix.ghidra }}
+        id: setup-ghidra
+        uses: antoniovazquezblanco/setup-ghidra@v2.3.2
+        with:
+          auth_token: ${{ secrets.GITHUB_TOKEN }}
+          version: ${{ matrix.ghidra }}
 
-      - name: Download Ghidra ${{ matrix.ghidra }}
-        run: |
-          set -euo pipefail
-          # Resolve the exact tag; older supported releases may not be on page 1.
-          curl -fsSL "https://api.github.com/repos/NationalSecurityAgency/ghidra/releases/tags/Ghidra_${GHIDRA_VERSION}_build" > /tmp/ghidra-release.json
-          URL=$(python3 -c 'import json, os; r=json.load(open("/tmp/ghidra-release.json")); prefix="ghidra_"+os.environ["GHIDRA_VERSION"]+"_PUBLIC_"; print(next(a["browser_download_url"] for a in r["assets"] if a["name"].startswith(prefix) and a["name"].endswith(".zip")))')
-          [ -n "$URL" ] || { echo "no Ghidra ${GHIDRA_VERSION} release asset found"; exit 1; }
-          echo "downloading $URL"
-          curl -fsSL -o /tmp/ghidra.zip "$URL"
-          unzip -q /tmp/ghidra.zip -d /tmp/ghidra-extract
-          mkdir -p "$(dirname "$GHIDRA_INSTALL_DIR")"
-          mv /tmp/ghidra-extract/ghidra_* "$GHIDRA_INSTALL_DIR"
-          ls "$GHIDRA_INSTALL_DIR/support/sleigh"
+      - name: Install Java ${{ steps.setup-ghidra.outputs.java_version }}
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: ${{ steps.setup-ghidra.outputs.java_version }}
 
       - name: Check release-tool failure detection
         run: python3 -m unittest discover -s tests -p 'test_*.py'
