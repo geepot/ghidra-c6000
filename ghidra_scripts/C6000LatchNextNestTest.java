@@ -16,10 +16,13 @@ public class C6000LatchNextNestTest extends GhidraScript {
 
 	@Override
 	protected void run() throws Exception {
-		if (java.util.Arrays.asList(getScriptArgs()).contains("prepare")) {
+		var args = java.util.Arrays.asList(getScriptArgs());
+		if (args.contains("prepare") || args.contains("prepare-late")) {
 			C6000PacketContext.prime(currentProgram, monitor);
 			// Entry and last address of each function.
+			// With "prepare-late" the last one, s, is left for the analysis to find.
 			for (long[] f : new long[][] { { 0x1000L, 0x103fL }, { 0x1040L, 0x108fL }, { 0x10a0L, 0x10d3L }, { 0x10e0L, 0x10e7L }, { 0x10e8L, 0x10efL }, { 0x1100L, 0x114bL }, { 0x114cL, 0x115bL } }) {
+				if (f[0] == 0x114cL && args.contains("prepare-late")) continue;
 				currentProgram.getSymbolTable().addExternalEntryPoint(toAddr(f[0]));
 				disassemble(toAddr(f[0]));
 				currentProgram.getFunctionManager().createFunction("f_" + Long.toHexString(f[0]), toAddr(f[0]),
