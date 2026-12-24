@@ -752,7 +752,16 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		record Latch(Instruction branch, int slot, Instruction land, int kind, Address target, boolean sure) {}
 
 		/** A lifting of a stretch by latched branches, planned or read back from the listing. */
-		record Lifting(Instruction first, Address last, List<Latch> latches) {}
+		record Lifting(Instruction first, Address last, List<Latch> latches, Beside beside) {
+			Lifting(Instruction first, Address last, List<Latch> latches) {
+				this(first, last, latches, new Beside(Set.of(), Set.of()));
+			}
+		}
+
+		/** Another stretch's latched branches a plan's runs go through with a latch of their own still set, and the latches of that stretch met there. */
+		record Beside(Set<Address> branches, Set<Integer> slots) {}
+		/** Set while planning: what the runs meet of it. */
+		private Beside met;
 
 		private static final String[] UNLIFTABLE = { "CALLP", "BDEC", "BPOS" };
 
@@ -765,6 +774,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		 */
 		/** Why the last liftPlan gave no plan. */
 		String liftRefusal;
+		/** The last liftPlan met a branch beyond its stretch that is not latched yet: another stretch's lifting may give it one. */
+		boolean awaits;
 
 		private Lifting refuse(String why) {
 			liftRefusal = why;
@@ -794,7 +805,32 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		/** The last planning took a branch to another function for a jump, though no run landed it. */
 		private boolean guessed;
 
+		/** Planning with runs that go on into a nest another lifting has latched. */
+		private boolean intoNext;
+
 		Lifting liftPlan(Instruction outer) {
+			awaits = false;
+			Lifting plan = liftPlanGuess(outer);
+			if (plan != null && liftMismatch(plan, outer) == null) return plan;
+			// Not by itself, or grown over the code behind it: then together with the nests it runs into.
+			boolean wasNarrowed = narrowed, wasCut = cutAtCallp, wasEvery = everyWay;
+			String refusal = liftRefusal;
+			intoNext = true;
+			try {
+				Lifting both = liftPlanGuess(outer);
+				if (both != null && liftMismatch(both, outer) == null) return both;
+			}
+			finally {
+				intoNext = false;
+			}
+			narrowed = wasNarrowed;
+			cutAtCallp = wasCut;
+			everyWay = wasEvery;
+			liftRefusal = refusal;
+			return plan;
+		}
+
+		private Lifting liftPlanGuess(Instruction outer) {
 			guessed = false;
 			Lifting plan = liftPlanWays(outer);
 			if (plan == null || !guessed) return plan;
@@ -888,6 +924,22 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			}
 		}
 
+		/** {@code at}, behind {@code stretch}, is the entry of another function than {@code first}'s, and a jump or return that always goes has landed by then. */
+		private boolean entersAbroad(List<Instruction> stretch, Instruction at, Instruction first) {
+			var functions = program.getFunctionManager();
+			Function other = functions.getFunctionAt(at.getMinAddress());
+			if (other == null || other.equals(functions.getFunctionContaining(first.getMinAddress()))) return false;
+			List<Instruction> timed = new ArrayList<>(stretch);
+			timed.add(at);
+			int[] issue = issueCycles(timed);
+			for (int i = 0; i < stretch.size(); i++) {
+				Instruction branch = stretch.get(i);
+				if (transfer(branch) && predicate(branch) == null && !C6000PacketStagingAnalyzer.flow(branch).isCall() &&
+					issue[i] + 1 + DELAY_CYCLES <= issue[stretch.size()]) return true;
+			}
+			return false;
+		}
+
 		/** Does a latch of {@code plan} land outside the function that holds {@code outer}? */
 		private boolean landsAbroad(Lifting plan, Instruction outer) {
 			Function home = program.getFunctionManager().getFunctionContaining(outer.getMinAddress());
@@ -919,6 +971,12 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				// hardware's run of every path below, the CALLP's among them (SPRUFE8B 3.12 CALLP, 4.2.6).
 				if (!stretch.isEmpty() && baseName(current).startsWith("CALLP")) {
 					cut = cutAtCallp = true;
+					break;
+				}
+				// Nor does it run on into another function where control has always left before: nothing in flight here
+				// lands there, and a landing in it would be part of that function's own code.
+				if (!stretch.isEmpty() && entersAbroad(stretch, current, first)) {
+					cut = true;
 					break;
 				}
 				stretch.add(current);
@@ -1059,12 +1117,19 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			Address last = stretch.get(stretch.size() - 1).getMaxAddress();
 			// A branch the hardware issues in the code a jump went to, while a branch of the stretch is
 			// still in flight, is nested with it just the same: it is latched too (issue #123).
+			// One another stretch has latched already stays that stretch's: the runs below follow both liftings together.
+			Set<Address> given = new HashSet<>();
 			for (Instruction beyond : past.values()) {
 				Instruction listed = listing.getInstructionAt(beyond.getMinAddress());
+				if (intoNext && listed != null && C6000PacketStagingAnalyzer.inert(listed) && latches.stream().noneMatch(l -> l.branch().getMinAddress().equals(listed.getMinAddress()))) {
+					given.add(listed.getMinAddress());
+					continue;
+				}
 				if (listed == null || !latchBeyond(listed, latches, landings)) {
 					long gap = beyond.getMinAddress().getOffset() - last.getOffset();
 					if (listed != null && gap > 0 && gap <= GROW_GAP && windowEnd(listed) > 0)
 						growTo = windowEnd(listed);
+					awaits = true;
 					return refuse(beyond + " at " + beyond.getMinAddress() + " issues outside the stretch with a branch still in flight, and cannot be latched with it");
 				}
 			}
@@ -1084,17 +1149,20 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 						// The plan's own, from an earlier lifting of its branches, are replaced and do not count.
 						List<Landing> others = otherLandings(at, latches, sites);
 						if (listed == null || !others.isEmpty() &&
-							(C6000PacketStagingAnalyzer.inert(listed) || others.stream().anyMatch(h -> h.kind() != latch.kind()) ||
+							(C6000PacketStagingAnalyzer.inert(listed) && (!intoNext || latch.kind() != 1 || latch.target() == null || others.stream().anyMatch(h -> h.target() == null)) || others.stream().anyMatch(h -> h.kind() != latch.kind()) ||
 								others.size() + landings.get(at) > 2) ||
 							listed.isInDelaySlot() && !latchOwner(listed, latches, landings))
 							return refuse("a branch lands behind " + at + ", which cannot carry it");
 						// Inside another latched stretch only where that stretch already lands there: the
-						// instruction is set up as a landing, and the lifting keeps its landings beside these.
-						if (others.isEmpty())
-							for (Instruction prior : before(listed))
-								// A branch of this plan, from an earlier lifting of a part of it, is not another stretch.
-								if (C6000PacketStagingAnalyzer.inert(prior) && latches.stream().noneMatch(l -> l.branch().getMinAddress().equals(prior.getMinAddress())))
-									return refuse("a branch lands behind " + at + ", inside another latched stretch");
+						// instruction is set up as a landing, and the lifting keeps its landings beside these. Or, planned with
+						// that stretch (intoNext), anywhere: the landing keeps off the latches of the branches before it, which
+						// may be set where that stretch comes by.
+						for (Instruction prior : before(listed)) {
+							// A branch of this plan, from an earlier lifting of a part of it, is not another stretch.
+							if (!C6000PacketStagingAnalyzer.inert(prior) || latches.stream().anyMatch(l -> l.branch().getMinAddress().equals(prior.getMinAddress()))) continue;
+							if (intoNext) given.add(prior.getMinAddress());
+							else if (others.isEmpty()) return refuse("a branch lands behind " + at + ", inside another latched stretch");
+						}
 					}
 					latches.add(new Latch(latch.branch(), latch.slot(), site, latch.kind(), latch.target(), false));
 				}
@@ -1132,6 +1200,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				landingWalk = new HashSet<>();
 				landingPath = new HashMap<>();
 				landingStart = new HashMap<>();
+				met = new Beside(new HashSet<>(), new HashSet<>());
+				for (Address at : given) {
+					met.branches().add(at);
+					met.slots().add(field(listing.getInstructionAt(at), "c_latch_t"));
+				}
 				Address stop = stretch.get(stretch.size() - 1).getMinAddress();
 				try {
 					supposed = onlyJumpedInto(first);
@@ -1161,12 +1234,14 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				}
 				if (why == null) {
 					latches = tried;
-					plan = candidate;
+					plan = new Lifting(first, last, tried, met);
 					idle = attempt == 2;
 					splits = idle && split;
 					break;
 				}
 			}
+			Beside beside = met;
+			met = null;
 			if (why != null) return plan;
 			List<Latch> sure = new ArrayList<>();
 			// Where control always leaves: a jump or return landing that every run passes with its latch set.
@@ -1183,11 +1258,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				// In a plan around a CALLP, or not with every landing as it is, only a return is taken to land
 				// on every run: code nothing names may come in without the latch, and a return's p-code tests
 				// it all the same (c6000.sinc Land).
-				boolean always = everyWay && latch.kind() != 4 && (!drop && !idle && !cut && !afterCallp || latch.kind() == 3) && inside && use != null && use[0] && !use[1];
+				boolean always = everyWay && latch.kind() != 4 && (!drop && !idle && !cutAtCallp && !afterCallp || latch.kind() == 3) && inside && use != null && use[0] && !use[1];
 				sure.add(new Latch(latch.branch(), latch.slot(), latch.land(), latch.kind(), latch.target(), always));
 				if (always && (latch.kind() == 1 || latch.kind() == 3)) exits.add(at);
 			}
-			if (!entered(walked, Set.of(first.getMinAddress()), latches, exits, decoded)) return new Lifting(first, last, dropDead(returnsTogether(sure, stretch, latches, exits, uses, paths), first, uses, everyWay ? real : Map.of()));
+			if (!entered(walked, Set.of(first.getMinAddress()), latches, exits, decoded)) return new Lifting(first, last, dropDead(returnsTogether(sure, stretch, latches, exits, uses, paths), first, uses, everyWay ? real : Map.of()), beside);
 			// Something outside reaches code the plan runs. A latch is still set at its landing
 			// whenever that is reached, if no such way in lies between its branch and the landing
 			// on any run: whatever comes in elsewhere has passed the branch too, or never gets there.
@@ -1216,7 +1291,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					changed = true;
 				}
 			}
-			return new Lifting(first, last, dropDead(returnsTogether(sure, stretch, latches, exits, uses, paths), first, uses, everyWay ? real : Map.of()));
+			return new Lifting(first, last, dropDead(returnsTogether(sure, stretch, latches, exits, uses, paths), first, uses, everyWay ? real : Map.of()), beside);
 		}
 
 		/**
@@ -2353,11 +2428,12 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			}
 			List<String> trace = new ArrayList<>();
 			Set<Address> seen = new HashSet<>();
-			Instruction[] set = new Instruction[8];
+			// The second eight are another stretch's, in the listing: the plan is written with latches of its own (Beside).
+			Instruction[] set = new Instruction[16];
 			@SuppressWarnings("unchecked")
-			Set<Address>[] since = new Set[8];
+			Set<Address>[] since = new Set[16];
 			@SuppressWarnings("unchecked")
-			Set<Address>[] from = new Set[8];
+			Set<Address>[] from = new Set[16];
 			Instruction insn = first;
 			while (true) {
 				if (insn == null) return Run.unproven("the latched lifting runs into code that does not decode");
@@ -2382,6 +2458,13 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					Instruction listed = lifting == LISTED ? listing.getInstructionAt(at) : null;
 					Integer slot = lifting != LISTED ? slotAt.get(at) :
 						listed != null && C6000PacketStagingAnalyzer.inert(listed) ? Integer.valueOf(field(listed, "c_latch_t")) : null;
+					if (slot == null && flying && outside(at, lifting)) {
+						Instruction theirs = listing.getInstructionAt(at);
+						if (theirs != null && C6000PacketStagingAnalyzer.inert(theirs)) {
+							slot = 8 + field(theirs, "c_latch_t");
+							if (met != null) { met.branches().add(at); met.slots().add(slot - 8); }
+						}
+					}
 					// A CALLP stays native. With no latch set it runs the rest of its packet, then its callee,
 					// and goes on behind its packet; the listing must say so too.
 					if (slot == null && !flying && baseName(insn).startsWith("CALLP") && predicate(insn) == null) {
@@ -2433,12 +2516,22 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					continue;
 				}
 				boolean called = false;
-				List<Landing> here = lifting == LISTED ? landingsAt(at) : landAt.getOrDefault(at, List.of());
+				List<Landing> own = lifting == LISTED ? landingsAt(at) : landAt.getOrDefault(at, List.of());
+				List<Landing> here = own;
+				// Another stretch's landings there come first, as they are written (C6000NestedLiftAnalyzer.lift).
+				if (outside(at, lifting) && java.util.Arrays.stream(set).anyMatch(java.util.Objects::nonNull)) {
+					here = new ArrayList<>();
+					for (Landing land : theirLandings(at, lifting)) {
+						here.add(new Landing(8 + land.slot(), land.kind(), land.target(), land.sure()));
+						if (met != null) met.slots().add(land.slot());
+					}
+					here.addAll(own);
+				}
 				// A return lands here if any return latched to land here is set.
 				Landing returning = null;
 				for (Landing land : here) if (land.kind() == 3 && set[land.slot()] != null && returning == null) returning = land;
-				if (landingUse != null && here.stream().filter(land -> land.kind() == 3).count() > 1)
-					landingUse.computeIfAbsent(at + "/return", k -> new boolean[2])[returning != null ? 0 : 1] = true;
+				if (landingUse != null && own.stream().filter(land -> land.kind() == 3).count() > 1)
+					landingUse.computeIfAbsent(at + "/return", k -> new boolean[2])[own.stream().anyMatch(land -> land.kind() == 3 && set[land.slot()] != null) ? 0 : 1] = true;
 				for (Landing land : here) {
 					if (land.kind() == 4) {
 						// The call beside it, if taken, comes back at its return point, not here.
@@ -2485,6 +2578,28 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				}
 				insn = next;
 			}
+		}
+
+		/** {@code at} lies outside the stretch {@code lifting} plans; nothing does for the listing's own. */
+		private boolean outside(Address at, Lifting lifting) {
+			return lifting != LISTED && (at.compareTo(lifting.first().getMinAddress()) < 0 || at.compareTo(lifting.last()) > 0);
+		}
+
+		/** The listing's landings at {@code at} but those an earlier lifting of {@code lifting}'s own branches left there. */
+		private List<Landing> theirLandings(Address at, Lifting lifting) {
+			List<Landing> theirs = new ArrayList<>();
+			for (Landing held : landingsAt(at)) {
+				Instruction branch = held.kind() == 4 ? null : latchedBranch(listing.getInstructionAt(at), held.slot());
+				boolean own = false;
+				for (Latch latch : lifting.latches()) {
+					if (branch != null) { own |= latch.branch().getMinAddress().equals(branch.getMinAddress()); continue; }
+					Instruction listed = listing.getInstructionAt(latch.branch().getMinAddress());
+					own |= listed != null && C6000PacketStagingAnalyzer.inert(listed) && field(listed, "c_latch_t") == held.slot() &&
+						(held.kind() == 4 || java.util.Objects.equals(latch.target(), held.target()));
+				}
+				if (!own) theirs.add(held);
+			}
+			return theirs;
 		}
 
 		/** Why the last waysIn that did not hold failed. */

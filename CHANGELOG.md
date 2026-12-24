@@ -4,6 +4,12 @@
 
 ### Changed
 
+* `C6000 Nested Branch Lifting` lifts a nest whose jump goes into another one with a branch still in flight, also where that
+  one is latched already. It was refused, and native lifting drops the branch in flight: a wait that jumps back to its
+  test with the next jump in its last delay slot ran once in the C, and calls behind such a jump were missing or shown as
+  a jump. The two liftings are checked together and use different latches; the other nest must go on holding. New fixture
+  `latch-next-nest`.
+
 * A predicate stays known past a call that is known not to go. New fixture `latch-untaken-call`.
 
 * The 16-bit `BNOP` with a fixed count of five (`SPRUFE8B` F.4) has a delay window again: its count is no operand, and nests

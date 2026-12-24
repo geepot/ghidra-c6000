@@ -263,6 +263,13 @@ the instruction's p-code with several values for them (`withZero`). Nothing is f
 The path is in address order, so what a taken branch cuts out, from its landing up to its target, is
 left out (`cutOut`).
 
+A jump can go into code that is another latched nest, with a branch still in flight. Where a nest has no
+plan of its own that holds, it is planned together with that one (`intoNext`): its landings go beside the
+other's, on latches the other does not use (`Beside`), the runs follow both, and the other nest's
+branches are compared with the hardware again afterwards. There a jump's landing may also stand on a
+branch the other nest has latched. A sure jump goes last on its instruction, behind the other landings.
+A stretch ends at another function's entry once a jump that always goes has landed before it.
+
 A nest left native (its plan refused or dropped, or a user's override standing) still runs its
 window: after the liftings of a pass, each native branch with a nested transfer whose window is
 not decoded gets its missing slots decoded as plain code, from each slot itself, and added to its
