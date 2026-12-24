@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // @category C6000
 // In a tests/fixtures/sploop-wcond.py image: a SPLOOPW loop whose condition B2 also guards its load. The
-// loop goes back while B2 != 0, so the count is no constant and the call stays. Run as preScript with
+// loop goes back while B2 != 0, so the count is no constant and the call stays; the [B2] guards always hold
+// and are dropped, so the loaded byte has no value from before the function (no in_). Run as preScript with
 // "prepare", then as postScript.
 
 import c6000.C6000PacketContext;
@@ -44,6 +45,7 @@ public class C6000SploopWcondTest extends GhidraScript {
 				// The back edge tests B2: B10 counts across passes.
 				if (!java.util.regex.Pattern.compile("(\\w+) = \\1 \\+ 1;").matcher(c).find())
 					bad.append(" sw does not count across passes;");
+				if (c.contains("in_")) bad.append(" sw reads a register from before the function;");
 			}
 			finally {
 				decompiler.dispose();

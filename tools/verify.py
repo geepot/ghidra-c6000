@@ -281,6 +281,15 @@ CORE = [
     case("result-use-may", "ResultUse", "C6000_RESULT_USE_OK", None, analysis=True),
     case("result-use-compact", "ResultUse", "C6000_RESULT_USE_OK", None, ["compact"], analysis=True),
     case("walk-clock", "WalkClock", "C6000_WALK_CLOCK_OK", None, analysis=True),
+    case("predicate-drop", "PredicateDrop", "C6000_PREDICATE_DROP_OK", None, analysis=True),
+    case("predicate-drop-latched", "PredicateDrop", "C6000_PREDICATE_DROP_OK", None, ["latched"], analysis=True),
+    case("predicate-drop-late", "PredicateDrop", "C6000_PREDICATE_DROP_OK", None, ["late"], analysis=True),
+    case("predicate-drop-amr", "PredicateDrop", "C6000_PREDICATE_DROP_OK", None, ["amr"], analysis=True),
+    case("predicate-drop-window", "PredicateDrop", "C6000_PREDICATE_DROP_OK", None, ["window"], analysis=True),
+    case("predicate-drop-compact", "PredicateDrop", "C6000_PREDICATE_DROP_OK", None, ["compact"], analysis=True),
+    case("predicate-drop-self", "PredicateDrop", "C6000_PREDICATE_DROP_OK", None, ["self"], analysis=True),
+    case("predicate-drop-mate", "PredicateDrop", "C6000_PREDICATE_DROP_OK", None, ["mate"], analysis=True),
+    case("predicate-drop-sploop", "PredicateDrop", "C6000_PREDICATE_DROP_OK", None, ["sploop"], analysis=True),
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact", "elf-code-pointer", "elf-code-pointer-callp"}
@@ -577,6 +586,24 @@ def main():
                     command += ["-preScript", "C6000ResultUseTest.java", "prepare-compact"]
                 elif fixture == "walk-clock":
                     command += ["-preScript", "C6000WalkClockTest.java", "prepare"]
+                elif fixture == "predicate-drop":
+                    command += ["-preScript", "C6000PredicateDropTest.java", "prepare"]
+                elif fixture == "predicate-drop-latched":
+                    command += ["-preScript", "C6000PredicateDropTest.java", "prepare-latched"]
+                elif fixture == "predicate-drop-late":
+                    command += ["-preScript", "C6000PredicateDropTest.java", "prepare-late"]
+                elif fixture == "predicate-drop-amr":
+                    command += ["-preScript", "C6000PredicateDropTest.java", "prepare-amr"]
+                elif fixture == "predicate-drop-window":
+                    command += ["-preScript", "C6000PredicateDropTest.java", "prepare-window"]
+                elif fixture == "predicate-drop-compact":
+                    command += ["-preScript", "C6000PredicateDropTest.java", "prepare-compact"]
+                elif fixture == "predicate-drop-self":
+                    command += ["-preScript", "C6000PredicateDropTest.java", "prepare-self"]
+                elif fixture == "predicate-drop-mate":
+                    command += ["-preScript", "C6000PredicateDropTest.java", "prepare-mate"]
+                elif fixture == "predicate-drop-sploop":
+                    command += ["-preScript", "C6000PredicateDropTest.java", "prepare-sploop"]
                 elif fixture == "switch-case-past-end":
                     # Known-bad analysis never ends: let Ghidra stop it, and fail below.
                     command += ["-preScript", "C6000SetEntry.java", "1040", "-analysisTimeoutPerFile", "120"]

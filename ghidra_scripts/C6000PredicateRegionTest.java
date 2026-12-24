@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // @category C6000
 // In a tests/fixtures/predicate-region.py image: "prepare" (before analysis) declares f1, f3 and f5; after
-// analysis, MVK 3,A5 at 0x1014 and ADDKPC at 0x101c move up behind NOP 4 at 0x1008, ahead of the [A0] MVK at
-// 0x1010, and f1's C calls h(7,5); in f3, MV B4,A5 at 0x1048 reads the B4 before it and stays; in
+// analysis without predicate drops, MVK 3,A5 at 0x1014 and ADDKPC at 0x101c move up behind NOP 4 at 0x1008,
+// ahead of the [A0] MVK at 0x1010, and f1's C calls h(7,5); in f3, MV B4,A5 at 0x1048 reads the B4 before it and stays; in
 // f5, outside delay slots, ADD A8,3,A5 at 0x1084 moves up and f5's C has one test.
 
 import java.math.BigInteger;
@@ -17,6 +17,9 @@ public class C6000PredicateRegionTest extends GhidraScript {
 	protected void run() throws Exception {
 		if (getScriptArgs().length > 0 && getScriptArgs()[0].equals("prepare")) {
 			for (long at : new long[] { F1, F3, F5 }) currentProgram.getSymbolTable().addExternalEntryPoint(toAddr(at));
+			// Regions on their own: with predicate drops, [A0] MVK 5,B4 runs either way (predicate-drop.py).
+			setAnalysisOption(currentProgram, "C6000 Predicate Drops", "false");
+			setAnalysisOption(currentProgram, "C6000 Predicate Drops After Prototypes", "false");
 			println("C6000_PREDICATE_REGION_PREPARED");
 			return;
 		}

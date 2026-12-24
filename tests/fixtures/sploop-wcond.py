@@ -3,10 +3,12 @@
 """A SPLOOPW loop whose condition register also guards its loads goes back while that register holds. sw (0x1000) sets B2 = 1, runs [B2] SPLOOPW (on while B2 != 0, SPRUFE8B 7.10.2) with [B2] LDB
 reading the next byte, and the iteration that reads a zero clears B2; B10 counts the bytes, and sw calls cb
 (0x1068) when B10 > 1. The back edge tests B2, so the call is reachable; with the body run once B10 was at most
-1 and the decompiler removed the call.
+1 and the decompiler removed the call. The [B2] guards before B2's write in a pass always hold (B2 is 1 where the loop
+starts and nonzero at every later pass start), so C6000 Predicate Drops leaves them out: the loaded byte is no merge
+with the register's value from before the function (in_A2).
 
 Expect: the last instruction of the SPKERNEL packet (0x1038) flows back to the body's first packet
-(0x1018); sw's C calls cb, counts across passes and removes no block. Usage: IMAGE [be].
+(0x1018); sw's C calls cb, counts across passes, removes no block and has no in_. Usage: IMAGE [be].
 
 Hand-written assembly (cl6x 8.5.0 -mv6740 --abi=eabi --no_compress, .text linked at 0x1000 with
 --unused_section_elimination=off), no firmware bytes. C6000SploopWcondTest.java declares the
