@@ -134,6 +134,7 @@ CORE = [
     case("code-pointer-stray", "CodePointerStray", "C6000_CODE_POINTER_STRAY_OK", None, analysis=True),
     case("code-pointer-slots", "CodePointerHeader", "C6000_CODE_POINTER_HEADER_OK", None, ["slots"], analysis=True),
     case("link-copy-return", "LinkCopyReturn", "C6000_LINK_COPY_RETURN_OK", None, analysis=True),
+    case("stub-call-link", "StubCallLink", "C6000_STUB_CALL_LINK_OK", None, analysis=True),
     case("return-landing", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, analysis=True),
     case("return-landing-body", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["body"], analysis=True),
     case("return-landing-switch", "ReturnLanding", "C6000_RETURN_LANDING_OK", None, ["switch"], analysis=True),
@@ -583,6 +584,8 @@ def main():
                     command += ["-preScript", "C6000CodePointerHeaderTest.java", "prepare", "slots"]
                 elif fixture == "link-copy-return":
                     command += ["-preScript", "C6000LinkCopyReturnTest.java", "prepare"]
+                elif fixture == "stub-call-link":
+                    command += ["-preScript", "C6000StubCallLinkTest.java", "prepare"]
                 elif fixture in ("return-window-switch", "return-window-hole"):
                     command += ["-preScript", "C6000ReturnWindowSwitchTest.java", "prepare", *(["hole"] if fixture == "return-window-hole" else [])]
                 elif fixture not in ELF:
