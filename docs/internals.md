@@ -81,12 +81,15 @@ primer sets to each compact slot's halfword. `tools/gen_compact_context.py` mirr
 bytes long. Little-endian languages keep the `insn16` token (issue #31). Java readers use
 `C6000PacketContext.halfword`.
 
-Since language version 3 in both byte orders, `contextreg` is 128 bits and each field has
-the same position in both. Bits 0-23 hold the decode and recovery fields and big-endian
-bits 32-47 hold `c_h16`; bits 24-31 and 48-62 hold the packet staging fields and bits
-63-122 the latched-branch fields (landing displacements are 20 bits). Bits 123-127 are unused: big-endian Ghidra fails to load
-a language with a context field that reaches into them. New fields are `noflow` with a
-`c_` prefix, unless they really must flow.
+`contextreg` is 256 bits in both byte orders and each field has the same position in both.
+Bits 0-23 hold the decode and recovery fields and big-endian bits 32-47 hold `c_h16`; bits
+24-31 and 48-62 hold the packet staging fields and bits 63-122 the latched-branch fields
+(landing displacements are 20 bits). Bits 123-255 are unused. Big-endian Ghidra fails to load
+a language with a context field in the register's last five bits, which were 123-127 while it
+was 128 bits, so keep 251-255 free. New fields are `noflow` with a `c_` prefix, unless they
+really must flow. Give a new field bits above those of every other: SLEIGH packs the fields into
+the register in the order of their bits, so one in between moves all behind it, and a program
+that was saved before then has their values in the wrong fields.
 
 Only the eighth word of a compact fetch packet decodes as a 4-byte `CPKT` instruction.
 The `1110` prefix in bits 31..28 is the reserved predication encoding `creg=7, z=0`
@@ -240,6 +243,40 @@ The two routes compose: `returnsTogether` decides while planning, where the runs
 the settle pass takes only rows with no sure landing yet, so it covers what the planner could
 not see, such as a return of the listing's own beside a latched one.
 
+Code like `if (a) f(); if (b) g();` compiles to windows that each issue the next one's branch while one
+of their own is in flight, so no stretch up to the end of the first windows closes. Where a plan is
+refused for a branch issued just past the stretch, the stretch grows to the end of that branch's window
+and is planned again (`growTo`, at most `MAX_GROW` times). A grown plan that would land in another
+function is not taken.
+
+The plan is made from the runs that start where nothing is in flight, with what the code physically
+before the stretch left in the registers. That is one way in. `waysIn` runs the comparison again for
+every jump into the stretch, to its start or to a label in it, with what runs before that jump and in
+its delay slots, and with nothing known where a function starts or a call returns. Where only jumps come to
+the stretch, the code in front of it in memory gives no facts at all. A landing is made
+sure only where it is on every way; a plan that does not hold on one of them is made again with the
+runs of all, and refused where that does not hold either. A native nest counts as right on the same
+terms. Where a branch issued before such a jump may go with it, and so land first (`overtaken`), the
+jump lands in the code that branch went to: that is one more way in, with nothing known. A call in
+front of the jump is none of those, since nothing of the caller's is in flight in a callee.
+
+Only outcomes that can happen are run. Whether a predicate is known comes from the branches decided so
+far and from the values (`holds`, `zeroAt`, `valueOrigin`): copies, constants, predicated writes whose
+own predicate is known, and results that are zero whatever the other inputs hold, found by evaluating
+the instruction's p-code with several values for them (`withZero`). Nothing is followed across a call.
+The path is in address order, so what a taken branch cuts out, from its landing up to its target, is
+left out (`cutOut`).
+
+A jump can go into code that is another latched nest, with a branch still in flight. Where a nest has no
+plan of its own that holds, it is planned together with that one (`intoNext`): its landings go beside the
+other's, on latches the other does not use (`Beside`), the runs follow both, and the other nest's
+branches are compared with the hardware again afterwards. There a jump's landing may also stand on a
+branch the other nest has latched. A sure jump goes last on its instruction, behind the other landings.
+A stretch ends at another function's entry once a jump that always goes has landed before it. A
+function that is not declared yet is found only later, by a call. So where a plan that holds lands
+outside its function, one that ends before code nothing known goes to is tried as well (`endEarly`),
+and taken if it holds.
+
 A nest left native (its plan refused or dropped, or a user's override standing) still runs its
 window: after the liftings of a pass, each native branch with a nested transfer whose window is
 not decoded gets its missing slots decoded as plain code, from each slot itself, and added to its
@@ -279,6 +316,110 @@ staging; the call analyzer, the hazard analyzer, the low-half and jump-table ana
 and the exact-schedule compiler and its hashes use it, so staging never changes what they
 see.
 
+Where another member up to the last reader writes the held register too, the two are on opposite
+predicates (SPRUFE8B 3.6). The writer then records in `C6000_RAN_<reg>` whether its predicate, as the packet
+reads it, holds (`c_defer_ran`, `c_defer_creg`, `c_defer_z`), and the commit moves the result only then
+(`c_cm1_ran`, `c_cm2_ran`).
+
+`C6000ResultsInFlight` answers two questions about a result that is held to its landing: which writers bring the same
+result on the other ways in at a label before it lands (`carried`: they are held for the one commit), and whether a
+branch in whose delay slots the write stands has always been overtaken by branches issued before it (`landsFirst`).
+Each answer is a proof; without one the reader keeps its warning.
+
+A register with several late results in flight (loads into it in successive cycles) needs more than one waiting value,
+and so does one word of a pair that lands before the other. `C6000LateQueue` takes the whole run of overlapping late
+writes, checks that control neither enters nor leaves before the last one lands, and gives each a slot of its own:
+`c_defer_slot`, `c_cm1_slot` and `c_cm2_slot` select `C6000_HOLD1`-`7` (an even register) or `C6000_HOLDO1`-`7` (an odd
+one) instead of the register's `C6000_NEW` (slot 0), so a pair takes one slot. Words count apart: each is committed behind
+the last access that comes before it lands and in front of the first one after, as late as that allows, or as early
+where the slots or the two commits an instruction can carry run out otherwise. In a software loop a result that lands
+behind the body is committed at its end if the next pass, an initiation interval later, and the code behind the loop
+cannot tell. A run it cannot hold whole is left as it was, with its warning.
+
+### Implied guards
+
+A compiler sets a predicate register under another predicate and tests it later:
+`[A0] MVK 0,A1 || [!A0] CMPLT 0,A11,A1` then `[A1] STW A11,...`. The store's predicate implies
+A0 == 0, but the decompiler sees two writes of A1 joined before the store and shows the
+store with A11 as it was on the path that never stores. `C6000Guards` proves such an
+implication from p-code on a straight line of instructions ending at the instruction (each
+falls through to the next, nothing else flows into any but the first, no staged or
+latched instruction): for one value of a register Q, the last write of the predicate
+register R that runs there is a constant under which the instruction does not run, and Q
+is not written from that write to the instruction. `C6000ImpliedGuardAnalyzer` (behind
+the functions, windows, staging and loops) sets `c_guard`, `c_guard_reg` (Q as a creg) and `c_guard_nz` on the instruction
+through `C6000DelaySlots.recontext`, and clears them where the proof no longer holds. The
+`Guard` table, built at the start of `Cond`, then branches to the next instruction where Q
+says the instruction does not run, ahead of the instruction's own test; the decompiler
+puts the instruction in the block where Q holds. A guard never changes where an
+instruction runs. Only an instruction with no flow of its own, outside any delay window,
+neither staged nor latched nor marked for a software loop, gets one, since the branch skips all of its p-code. The guard
+fields are lifting fields: `C6000PacketStagingAnalyzer.hardware` leaves them out, so the
+pipeline models, the call analyzer and the schedule hashes do not see them.
+
+### Branch pairs
+
+Two latched branches on one predicate register, one in the other's delay slots, make an if/else. `C6000BranchPairAnalyzer`
+has the later one record the earlier one's latch (`c_lcopy`, `c_lcopy_t`), negated for the opposite sense
+(`c_lcopy_neg`), instead of testing the register again; the `LatchCopy` table does it. That needs the register to read the
+same at both: no write of it lands from the earlier branch's packet up to the later one's, none is in flight before
+them, nothing flows in between, and the earlier latch is neither landed nor filled again. The value recorded is the same as
+before; the decompiler then has one test for both landings. Lifting fields too.
+
+### Predicate drops
+
+`C6000PredicateDropAnalyzer` sets `c_drop` on a predicated instruction that may as well run where its predicate fails, and
+the `Cond` table then leaves its test out. The proof starts behind the instruction with its predicate false and has
+`C6000PathWalk` search for a read of the old value: a call reads its arguments (its prototype's, or every argument
+register), `B3`, `B14` and `B15`; a return the callee-saved registers and the function's result. A search that cannot be
+finished drops nothing. The instruction may write general registers only and must not load, store or transfer. Two shapes
+keep their predicate whatever the paths say: an instruction that reads what it writes (`MVKH` keeps the low half), and one
+whose execute packet has another writer, or behind it a reader, of the register.
+
+Regions and guards come after the drops and see a dropped instruction as an unpredicated one. The second pass, behind
+`C6000 Prototypes`, only adds drops.
+
+### Predicate regions
+
+A region is a straight line in p-code order whose members are 32-bit instructions predicated on one register and
+the transfer of a branch on it; nothing in it writes that register. `C6000RegionAnalyzer` takes each unpredicated
+instruction between two members and moves it in front of the first, where nothing it passes writes what it reads or
+reads or writes what it writes, and no load or store passes a store. It is marked `c_hoisted` and has no p-code in
+place (in a delay slot its p-code is passed over by a jump inside the branch's, or undone for the link that
+`ADDKPC` writes; `c_hoist_n` says which); `C6000HoistPayload` gives its hardware p-code to the userop `c6000_hoist` behind an anchor, the nearest
+instruction before the region that is unpredicated and outside any delay window (`c_hoist`, `c_hoist_n`). An
+instruction that is staged, latched or marked for a software loop ends a region, and so does one with a flow or a userop.
+These are lifting fields too.
+
+### Software-pipelined loops
+
+The loop buffer runs an SPLOOP body once per initiation interval, several iterations at a time, without a
+branch in the code. `C6000SoftwareLoops.modelLoop` lifts it as a loop that runs its body once per iteration,
+in the order it is listed. `C6000LoopBuffer` decodes the body, and context fields (`c_spany` marks an
+instruction that has one) carry the rest to the p-code:
+
+* The `SPLOOP` starts the loop's state (`c_sphead`): whether this is the first pass, and how many passes
+  `SPLOOPD` makes before `ILC` counts (SPRUFE8B Table 7-4).
+* The last instruction of the `SPKERNEL` packet goes back to the body (`c_spback`, `c_spback_disp`), while
+  `ILC` counts down or while the condition of `SPLOOPW` holds.
+* An `SPMASK`ed instruction runs from program memory, on the first pass only (7.11). Where it commutes with the
+  body before it, its p-code moves to the end of the `SPLOOP` packet (`c_spmoved`; the userop `c6000_sphoist`,
+  filled in by `C6000SploopHoistPayload`), so the decompiler sees no choice inside the loop; elsewhere it stays
+  and tests for the first pass (`c_spmasked`).
+* A masked write whose value only one other masked instruction reads on the hardware, though later passes would
+  see it in listed order, runs with that reader: `c_spsave` marks both, `c6000_sprename` saves the register and
+  runs the write, and `c6000_sprestore` puts the register back (`C6000SploopRenamePayload`). A replay of the loop
+  buffer decides which write that is (`C6000SoftwareLoops.renames`).
+* An `SPLOOP` with `ILC` 0 runs none of its buffered instructions (7.9.1): it leaves for the code behind the
+  loop (`c_spexit_disp`) or, where a masked instruction stays in the body, the others are skipped (`c_spbuf`).
+
+A branch that lands in the loop's first pass idles the loop buffer (7.14). `C6000DelaySlots` counts an `SPLOOP`
+or `SPMASK` packet as one cycle and lays the branch's window through the body as listed, as long as the
+second iteration has not started; the loop then keeps its masked instructions in place, since the landing skips them.
+
+They are lifting fields, like the staging ones: `C6000PacketStagingAnalyzer.hardware` leaves them out, so the
+schedule models and the other analyzers see the instruction as it is.
+
 ### Call and return recovery
 
 The call analyzer recognizes a B or BNOP transfer as a returning call when its delay
@@ -315,8 +456,22 @@ slots have been decoded. The name-based **Known** analyzer still runs.
 
 An early pass classifies B3 returns before switch analysis. Register branches retain
 conservative fallthrough during discovery, then are redecoded as terminal branches or
-returns before Decompiler Switch Analysis. A late pass revisits code discovered while
-switches are being recovered.
+returns before switch analysis. A late pass revisits code discovered while switches are
+being recovered.
+
+### The same result every time
+
+`C6000SwitchAnalyzer` takes the place of Ghidra's **Decompiler Switch Analysis**, which the
+processor spec leaves off by default. Ghidra's applies each decompiled function's switches
+(references, labels, disassembled cases, the function's body) from the thread that decompiled
+it, while others still decompile, so the order depends on the load. Ours decompiles every
+function on the unchanged program, in parallel, and applies the results on the analysis
+thread in address order, with Ghidra's own `DecompilerSwitchAnalysisCmd`.
+
+An analyzer here must not let any of these reach the program: the order in which threads
+finish; the order of a `HashSet` or `HashMap` of `Function` objects, which hash by identity
+(so do the sets `Function.getCalledFunctions` returns); the order of `Set.of` or `Map.of`, which
+changes with every start of Java; a time limit, unless it is logged when it strikes.
 
 ### Switch dispatch
 
@@ -449,6 +604,23 @@ and a store there before such a call is no sign of an argument. Ghidra places a 
 relative to SP+4, so a typed 8-byte argument that comes first on the stack is shown at SP+4,
 where the compilers use SP+8.
 
+`C6000PrototypeAnalyzer` (`C6000 Prototypes`) sets the prototype of each function whose signature
+nobody has set, after every other analyzer and callees first. It weighs two sides:
+
+* **The callers' instructions.** For each argument register, how many call sites write it on the way to
+  the call or in its delay slots, how many show it unset by an earlier call, and how many hand on their
+  own; and how many read A4 or A5 behind the call before writing it. All instructions of an execute
+  packet read before any result lands (SPRUFE8B 3.5), so reads and writes are taken per packet. What happens to a
+  result behind the call is a question about paths: `C6000PathWalk` searches those the hardware can take, with what
+  is known of the predicate registers and the latches on each and the cycles until a result in flight lands. A search
+  that meets something it cannot follow answers nothing, and that call site does not count.
+* **The function's own decompiled code.** Which argument registers it really uses, and whether it
+  computes A5 of a result itself.
+
+Arguments are positional (SPRAB89B 3.3), so an unused one below a used one stays as a placeholder. A
+function that jumps on through a register or straight into other code hands on every argument register,
+so its prototype is left open.
+
 ## Function ID
 
 `tools/gen_fid.py` builds a Function ID database from a TI run-time library. The
@@ -533,7 +705,19 @@ references, overrides and comments. Re-run auto-analysis afterwards so delay win
 calls are recovered from the corrected order. The big-endian C67x variants were never
 released at version 1.
 
-All eight languages are version 3.0: `contextreg` grew from 64 to 128 bits for latched
+All eight languages are version 3.1: `contextreg` grew from 128 to 256 bits. That takes a step of the
+minor version only. For one Ghidra needs no old language and no translator: it keeps the stored context,
+which it fits to a wider register at the end where the fields start, and decodes every instruction
+again from it (`ProgramDB.setLanguage`, `RegisterValue.adjustBytes`). No field moved, so all keep their
+values. The step is needed: Ghidra also keeps the context of each instruction's prototype, as a plain
+number that is read into the wrong bits of a wider register, so a program opened without it shows its
+compact code as other instructions.
+
+Decoding again keeps no flow the analyzers set by hand: a jump with a return in its delay slots goes to
+its listed target again, and its C can show paths the hardware does not take. Run auto-analysis again
+after opening such a program.
+
+Version 3.0: `contextreg` grew from 64 to 128 bits for latched
 branches. `data/languages/old/` describes each version 2 language. Little-endian ones
 have a `.trans` file, and Ghidra's default translator carries each field over by name.
 Big-endian ones have a Java translator (`C6000Be*V2LanguageTranslator`) that also primes
@@ -558,9 +742,9 @@ is in Ghidra ([#10242](https://github.com/NationalSecurityAgency/ghidra/issues/1
 delay slot with the branch's own context, not the slot's, so a window that mixes 32-bit
 and compact instructions is measured at the wrong length. `CodeManager.addInstructions`
 uses that length for the range it reports as disassembled and for its conflict check.
-Any whole-program re-disassembly does this, upgrade or not, and re-running auto-analysis
-does not restore those instructions. Re-import when the listing must match a fresh
-analysis exactly.
+Any whole-program re-disassembly does this, upgrade or not. Run auto-analysis again after
+it: `C6000 Delay Slots` decodes an instruction such a window left out. A fetch packet header
+left out can stay missing. Re-import when the listing must match a fresh analysis exactly.
 
 The same miscount gives a conditional jump with a window a wrong default fall-through,
 and Ghidra's `FollowFlow` counts a window's slots with `getDelaySlotDepth` when it computes

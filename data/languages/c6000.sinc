@@ -85,7 +85,9 @@ define register offset=0x2000 size=4
 # slot's halfword (issue #31).  Both byte orders use 8 bytes, so fields at the
 # same positions mean the same thing in both; little-endian was 4 bytes before
 # language version 2 (bits 0-23 then filled 24 of its 32 bits).
-define register offset=0x3000 size=16 [ contextreg ];
+# It has been 16 bytes since latched branches came, and its last free fields are gone: big-endian
+# Ghidra refuses a field in the last five bits.  32 bytes leave room for what analysis records.
+define register offset=0x3000 size=32 [ contextreg ];
 
 # Synthetic execution address for Ghidra's p-code emulator.  C6000 exposes
 # PCE1 to instructions, while the emulator needs a distinct current PC.
@@ -107,6 +109,21 @@ define register offset=0x3400 size=4
     C6000_LATCH_PC0 C6000_LATCH_PC1 C6000_LATCH_PC2 C6000_LATCH_PC3 C6000_LATCH_PC4 C6000_LATCH_PC5 C6000_LATCH_PC6 C6000_LATCH_PC7 ];
 # Whether the call landed behind this instruction was taken, for the jump to its return point.
 define register offset=0x3440 size=4 [ C6000_LANDED ];
+# Software-pipelined loop state (c_spany): 0 on the first pass, SPLOOP started with ILC 0, forced passes left.
+define register offset=0x3448 size=4 [ C6000_SPAGAIN C6000_SPOFF C6000_SPN ];
+# The register a merged masked write overwrites, kept around its one masked reader (c_spsave, c6000_sprename).
+define register offset=0x3454 size=4 [ C6000_SPSAVE ];
+# Whether the holder of a staged write ran (c_defer_ran), per register.
+define register offset=0x4100 size=1
+  [ C6000_RAN_A0 C6000_RAN_A1 C6000_RAN_A2 C6000_RAN_A3 C6000_RAN_A4 C6000_RAN_A5 C6000_RAN_A6 C6000_RAN_A7 C6000_RAN_A8 C6000_RAN_A9 C6000_RAN_A10 C6000_RAN_A11 C6000_RAN_A12 C6000_RAN_A13 C6000_RAN_A14 C6000_RAN_A15 C6000_RAN_A16 C6000_RAN_A17 C6000_RAN_A18 C6000_RAN_A19 C6000_RAN_A20 C6000_RAN_A21 C6000_RAN_A22 C6000_RAN_A23 C6000_RAN_A24 C6000_RAN_A25 C6000_RAN_A26 C6000_RAN_A27 C6000_RAN_A28 C6000_RAN_A29 C6000_RAN_A30 C6000_RAN_A31 C6000_RAN_B0 C6000_RAN_B1 C6000_RAN_B2 C6000_RAN_B3 C6000_RAN_B4 C6000_RAN_B5 C6000_RAN_B6 C6000_RAN_B7 C6000_RAN_B8 C6000_RAN_B9 C6000_RAN_B10 C6000_RAN_B11 C6000_RAN_B12 C6000_RAN_B13 C6000_RAN_B14 C6000_RAN_B15 C6000_RAN_B16 C6000_RAN_B17 C6000_RAN_B18 C6000_RAN_B19 C6000_RAN_B20 C6000_RAN_B21 C6000_RAN_B22 C6000_RAN_B23 C6000_RAN_B24 C6000_RAN_B25 C6000_RAN_B26 C6000_RAN_B27 C6000_RAN_B28 C6000_RAN_B29 C6000_RAN_B30 C6000_RAN_B31 ];
+# Results waiting beyond the first for one register: several loads into it in flight (c_defer_slot).
+define register offset=0x4140 size=4 [ C6000_HOLD1 C6000_HOLD2 C6000_HOLD3 C6000_HOLD4 C6000_HOLD5 C6000_HOLD6 C6000_HOLD7 ];
+define register offset=0x4160 size=1
+  [ C6000_HOLDRAN1 C6000_HOLDRAN2 C6000_HOLDRAN3 C6000_HOLDRAN4 C6000_HOLDRAN5 C6000_HOLDRAN6 C6000_HOLDRAN7 ];
+# The same for odd registers, so that a pair needs one slot.
+define register offset=0x4180 size=4 [ C6000_HOLDO1 C6000_HOLDO2 C6000_HOLDO3 C6000_HOLDO4 C6000_HOLDO5 C6000_HOLDO6 C6000_HOLDO7 ];
+define register offset=0x41a0 size=1
+  [ C6000_HOLDRANO1 C6000_HOLDRANO2 C6000_HOLDRANO3 C6000_HOLDRANO4 C6000_HOLDRANO5 C6000_HOLDRANO6 C6000_HOLDRANO7 ];
 define register offset=0x4000 size=4
   [ C6000_NEW_A0 C6000_NEW_A1 C6000_NEW_A2 C6000_NEW_A3 C6000_NEW_A4 C6000_NEW_A5 C6000_NEW_A6 C6000_NEW_A7 C6000_NEW_A8 C6000_NEW_A9 C6000_NEW_A10 C6000_NEW_A11 C6000_NEW_A12 C6000_NEW_A13 C6000_NEW_A14 C6000_NEW_A15 C6000_NEW_A16 C6000_NEW_A17 C6000_NEW_A18 C6000_NEW_A19 C6000_NEW_A20 C6000_NEW_A21 C6000_NEW_A22 C6000_NEW_A23 C6000_NEW_A24 C6000_NEW_A25 C6000_NEW_A26 C6000_NEW_A27 C6000_NEW_A28 C6000_NEW_A29 C6000_NEW_A30 C6000_NEW_A31
     C6000_NEW_B0 C6000_NEW_B1 C6000_NEW_B2 C6000_NEW_B3 C6000_NEW_B4 C6000_NEW_B5 C6000_NEW_B6 C6000_NEW_B7 C6000_NEW_B8 C6000_NEW_B9 C6000_NEW_B10 C6000_NEW_B11 C6000_NEW_B12 C6000_NEW_B13 C6000_NEW_B14 C6000_NEW_B15 C6000_NEW_B16 C6000_NEW_B17 C6000_NEW_B18 C6000_NEW_B19 C6000_NEW_B20 C6000_NEW_B21 C6000_NEW_B22 C6000_NEW_B23 C6000_NEW_B24 C6000_NEW_B25 C6000_NEW_B26 C6000_NEW_B27 C6000_NEW_B28 C6000_NEW_B29 C6000_NEW_B30 C6000_NEW_B31 ];
@@ -141,7 +158,7 @@ define context contextreg
   c_cm2_reg   = (56,61) noflow
   c_defer_pair = (62,62) noflow # hold the other half of c_defer_reg's register pair too
   # Latched branches, set by the nested-branch lifting analyzer.
-  # Big-endian Ghidra rejects the language when a field reaches past bit 122 of this register, so
+  # Big-endian Ghidra rejected the language when a field reached past bit 122 of the 16-byte register, so
   # these stop there: 20-bit displacements, and c_inert in the bit left below.
   c_inert       = (63,63) noflow # this branch does not transfer where it issues
   c_inert_wrap  = (64,65) noflow # 1: latch this branch's predicate; 2: and its register target
@@ -156,6 +173,74 @@ define context contextreg
   c_land2_t     = (99,101) noflow
   c_land2_sure  = (102,102) noflow
   c_land2_disp  = (103,122) signed noflow
+  # Implied guards, set by C6000 Implied Guards: where the guard register is (non)zero, analysis
+  # proved that the instruction's own predicate fails, so it skips there first (see Guard).
+  c_guard       = (171,171) noflow
+  c_guard_reg   = (172,174) noflow # the register as a creg (SPRUFE8B Table 3-9): 1 B0 ... 6 A0
+  c_guard_nz    = (175,175) noflow # 1: skip where it is nonzero; 0: where it is zero
+  # Predicate regions, set by C6000 Predicate Regions: an unpredicated instruction between two
+  # members of a region on one predicate register moves up, behind an anchor before the region, so
+  # the members' tests are adjacent and the decompiler joins them (see c6000_hoist).
+  c_hoist       = (176,176) noflow # region anchor: the moved instructions' p-code follows its own
+  c_hoist_n     = (177,180) noflow # how many moved instructions follow it
+  c_hoisted     = (181,181) noflow # moved: no p-code here
+  # On a moved instruction c_hoist_n is 0 outside a delay slot, 1 in one, 2 in one where it writes only B3.
+  # Predicate drops, set by C6000 Predicate Drops: where the instruction does not run, the register
+  # it writes is dead (no read before it is written again), so it may as well run: its predicate
+  # test is left out of the p-code, which then has no merge of the old value (see Cond).
+  c_drop        = (203,203) noflow
+  # Latch copies, set by C6000 Branch Pairs: a latched branch on the predicate register an earlier
+  # latched branch still in flight read, unchanged since, records that latch (or its negation for
+  # the opposite sense) instead of testing the register again, so its landing's test and the
+  # earlier one's read one value and the decompiler joins them (see LatchCopy).
+  c_lcopy       = (198,198) noflow
+  c_lcopy_t     = (199,201) noflow # the earlier latch
+  c_lcopy_neg   = (202,202) noflow # opposite sense: record the negation
+  # Software-pipelined loops lifted as loops, set by C6000 Software Loops where the loop buffer decodes a
+  # body without flow (C6000SoftwareLoops.modelLoop). The body runs once per iteration, in issue order.
+  # c_spany marks every instruction with one of these fields (the wrapper below).
+  # c_sphead (the SPLOOP): starts the loop state; c_spkind 0 SPLOOPW, 1 SPLOOP, 2 SPLOOPD; c_spforce:
+  # SPLOOPD's passes before ILC counts, minus one (SPRUFE8B Table 7-4).
+  # c_spmasked: SPMASK'd, runs on the first pass only (7.11); c_spmoved: SPMASK'd and moved to the head
+  # (c6000_sphoist at c_sphoist, the SPLOOP packet's last instruction), no p-code in place; c_spbuf: a
+  # buffered instruction, a NOP when SPLOOP starts with ILC 0 (7.9.1); c_spexit_disp: halfwords from
+  # c_sphoist to the instruction after the loop, taken when ILC was 0.
+  # c_spback (last of the SPKERNEL packet): back to the body (c_spback_disp halfwords back) while ILC
+  # counts (SPLOOP/SPLOOPD, 7.9.2), or while SPLOOPW's condition holds (c_spwreg, c_spwz: its creg and z).
+  c_spany       = (128,128) noflow
+  c_sphead      = (129,129) noflow
+  c_spkind      = (130,131) noflow
+  c_spforce     = (132,133) noflow
+  c_spmasked    = (134,134) noflow
+  c_spbuf       = (135,135) noflow
+  c_spmoved     = (136,136) noflow
+  c_sphoist     = (137,137) noflow
+  c_spback      = (138,138) noflow
+  c_spback_disp = (139,148) noflow
+  c_spexit_disp = (149,158) noflow
+  c_spwreg      = (159,161) noflow
+  c_spwz        = (162,162) noflow
+  # c_spsave: a masked write of c_spsreg (A0-A31, B0-B31) the hardware's later iterations don't see
+  # (C6000SoftwareLoops.renames): 1 on the write, no p-code in place; 2 on its one masked reader, whose
+  # c6000_sprename saves the register to C6000_SPSAVE and runs the write, c6000_sprestore puts it back after.
+  c_spsave      = (163,164) noflow
+  c_spsreg      = (165,170) noflow
+  # A held write whose register another member of its packet also writes (complementary predicates,
+  # SPRUFE8B 3.6): StagePre records whether the holder's predicate holds, and the commit moves the
+  # result only then, so a holder that does not run leaves the other member's write in place.
+  c_defer_ran  = (182,182) noflow # record in C6000_RAN_<reg> whether this holder runs
+  c_defer_creg = (183,185) noflow # its predicate register as a creg (SPRUFE8B Table 3-9): 1 B0 ... 6 A0
+  c_defer_z    = (186,186) noflow # 1: it runs where the register is zero
+  c_cm1_ran    = (187,187) noflow # commit c_cm1_reg only where its holder ran
+  c_cm2_ran    = (188,188) noflow # the same for c_cm2_reg
+  # Where a held result waits: 0 in its register's own C6000_NEW, 1-7 in C6000_HOLD1-7, for a register with
+  # several results in flight (C6000LateQueue). An odd register, and a pair's odd half, waits in C6000_HOLDO1-7.
+  c_defer_slot = (189,191) noflow
+  c_cm1_slot   = (192,194) noflow
+  c_cm2_slot   = (195,197) noflow
+  c_defer_odd = (31,31) noflow # the last bits of c_defer_reg, c_cm1_reg and c_cm2_reg, never set by themselves
+  c_cm1_odd   = (54,54) noflow
+  c_cm2_odd   = (61,61) noflow
 @if ENDIAN == "big"
 @include "c6000_compact_context.sinc"
 @endif
@@ -384,19 +469,50 @@ attach variables [ cq_ret ]
 # Predication - SPRUFE8B Table 3-9
 # ---------------------------------------------------------------------------
 
+# An implied guard (C6000Guards): a test the instruction's predicate implies, ahead of the
+# instruction's own. The decompiler then places the instruction in the block where both hold,
+# which it does not see from the predicate alone. Built at the start of Cond, so before any of
+# the instruction's p-code; without c_guard it adds nothing.
+Guard: is c_guard=0 { }
+Guard: is c_guard=1 { }
+Guard: is c_guard=1 & c_guard_reg=1 & c_guard_nz=1 { if (B0 != 0) goto inst_next; }
+Guard: is c_guard=1 & c_guard_reg=1 & c_guard_nz=0 { if (B0 == 0) goto inst_next; }
+Guard: is c_guard=1 & c_guard_reg=2 & c_guard_nz=1 { if (B1 != 0) goto inst_next; }
+Guard: is c_guard=1 & c_guard_reg=2 & c_guard_nz=0 { if (B1 == 0) goto inst_next; }
+Guard: is c_guard=1 & c_guard_reg=3 & c_guard_nz=1 { if (B2 != 0) goto inst_next; }
+Guard: is c_guard=1 & c_guard_reg=3 & c_guard_nz=0 { if (B2 == 0) goto inst_next; }
+Guard: is c_guard=1 & c_guard_reg=4 & c_guard_nz=1 { if (A1 != 0) goto inst_next; }
+Guard: is c_guard=1 & c_guard_reg=4 & c_guard_nz=0 { if (A1 == 0) goto inst_next; }
+Guard: is c_guard=1 & c_guard_reg=5 & c_guard_nz=1 { if (A2 != 0) goto inst_next; }
+Guard: is c_guard=1 & c_guard_reg=5 & c_guard_nz=0 { if (A2 == 0) goto inst_next; }
+Guard: is c_guard=1 & c_guard_reg=6 & c_guard_nz=1 { if (A0 != 0) goto inst_next; }
+Guard: is c_guard=1 & c_guard_reg=6 & c_guard_nz=0 { if (A0 == 0) goto inst_next; }
+
 Cond: ""      is z=0 & creg=0 { export 1:1; }   # unconditional
-Cond: "[!B0]" is z=1 & creg=1 { local p:1 = (B0 == 0); export p; }
-Cond: "[!B1]" is z=1 & creg=2 { local p:1 = (B1 == 0); export p; }
-Cond: "[!B2]" is z=1 & creg=3 { local p:1 = (B2 == 0); export p; }
-Cond: "[!A1]" is z=1 & creg=4 { local p:1 = (A1 == 0); export p; }
-Cond: "[!A2]" is z=1 & creg=5 { local p:1 = (A2 == 0); export p; }
-Cond: "[!A0]" is z=1 & creg=6 { local p:1 = (A0 == 0); export p; }
-Cond: "[B0]"  is z=0 & creg=1 { local p:1 = (B0 != 0); export p; }
-Cond: "[B1]"  is z=0 & creg=2 { local p:1 = (B1 != 0); export p; }
-Cond: "[B2]"  is z=0 & creg=3 { local p:1 = (B2 != 0); export p; }
-Cond: "[A1]"  is z=0 & creg=4 { local p:1 = (A1 != 0); export p; }
-Cond: "[A2]"  is z=0 & creg=5 { local p:1 = (A2 != 0); export p; }
-Cond: "[A0]"  is z=0 & creg=6 { local p:1 = (A0 != 0); export p; }
+Cond: "[!B0]" is z=1 & creg=1 & c_drop=0 & Guard { local p:1 = (B0 == 0); export p; }
+Cond: "[!B1]" is z=1 & creg=2 & c_drop=0 & Guard { local p:1 = (B1 == 0); export p; }
+Cond: "[!B2]" is z=1 & creg=3 & c_drop=0 & Guard { local p:1 = (B2 == 0); export p; }
+Cond: "[!A1]" is z=1 & creg=4 & c_drop=0 & Guard { local p:1 = (A1 == 0); export p; }
+Cond: "[!A2]" is z=1 & creg=5 & c_drop=0 & Guard { local p:1 = (A2 == 0); export p; }
+Cond: "[!A0]" is z=1 & creg=6 & c_drop=0 & Guard { local p:1 = (A0 == 0); export p; }
+Cond: "[B0]"  is z=0 & creg=1 & c_drop=0 & Guard { local p:1 = (B0 != 0); export p; }
+Cond: "[B1]"  is z=0 & creg=2 & c_drop=0 & Guard { local p:1 = (B1 != 0); export p; }
+Cond: "[B2]"  is z=0 & creg=3 & c_drop=0 & Guard { local p:1 = (B2 != 0); export p; }
+Cond: "[A1]"  is z=0 & creg=4 & c_drop=0 & Guard { local p:1 = (A1 != 0); export p; }
+Cond: "[A2]"  is z=0 & creg=5 & c_drop=0 & Guard { local p:1 = (A2 != 0); export p; }
+Cond: "[A0]"  is z=0 & creg=6 & c_drop=0 & Guard { local p:1 = (A0 != 0); export p; }
+Cond: "[!B0]" is z=1 & creg=1 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[!B1]" is z=1 & creg=2 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[!B2]" is z=1 & creg=3 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[!A1]" is z=1 & creg=4 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[!A2]" is z=1 & creg=5 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[!A0]" is z=1 & creg=6 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[B0]"  is z=0 & creg=1 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[B1]"  is z=0 & creg=2 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[B2]"  is z=0 & creg=3 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[A1]"  is z=0 & creg=4 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[A2]"  is z=0 & creg=5 & c_drop=1 { export 1:1; }   # dropped: runs either way
+Cond: "[A0]"  is z=0 & creg=6 & c_drop=1 { export 1:1; }   # dropped: runs either way
 
 # Boolean pcode value of the predicate, for the semantic templates.
 
@@ -599,19 +715,38 @@ define pcodeop c6000_tsch_read;
 # The staged write of a packet member.  StagePre and StagePost bracket the
 # member that writes: the register keeps its old value and the result waits.
 # StageCommit moves a waiting result into its register after the last member
-# that reads the old one.  A branch reads its predicate and target, then builds
-# CFlowDelay, so a commit there follows its reads on every path.
+# that reads the old one; with c_cmN_ran only where its holder ran (DeferRuns).
+# A branch reads its predicate and target, then builds CFlowDelay, so a commit
+# there follows its reads on every path.
 StagePre: is c_defer=0 { }
-StagePre: is c_defer=1 & c_defer_pair=0 & DeferReg { C6000_STAGE_OLD = DeferReg; }
+DeferRuns: is c_defer_creg=1 & c_defer_z=0 { local t:1 = B0 != 0; export t; }
+DeferRuns: is c_defer_creg=1 & c_defer_z=1 { local t:1 = B0 == 0; export t; }
+DeferRuns: is c_defer_creg=2 & c_defer_z=0 { local t:1 = B1 != 0; export t; }
+DeferRuns: is c_defer_creg=2 & c_defer_z=1 { local t:1 = B1 == 0; export t; }
+DeferRuns: is c_defer_creg=3 & c_defer_z=0 { local t:1 = B2 != 0; export t; }
+DeferRuns: is c_defer_creg=3 & c_defer_z=1 { local t:1 = B2 == 0; export t; }
+DeferRuns: is c_defer_creg=4 & c_defer_z=0 { local t:1 = A1 != 0; export t; }
+DeferRuns: is c_defer_creg=4 & c_defer_z=1 { local t:1 = A1 == 0; export t; }
+DeferRuns: is c_defer_creg=5 & c_defer_z=0 { local t:1 = A2 != 0; export t; }
+DeferRuns: is c_defer_creg=5 & c_defer_z=1 { local t:1 = A2 == 0; export t; }
+DeferRuns: is c_defer_creg=6 & c_defer_z=0 { local t:1 = A0 != 0; export t; }
+DeferRuns: is c_defer_creg=6 & c_defer_z=1 { local t:1 = A0 == 0; export t; }
+StagePre: is c_defer=1 & c_defer_pair=0 & c_defer_ran=0 & DeferReg { C6000_STAGE_OLD = DeferReg; }
+StagePre: is c_defer=1 & c_defer_pair=0 & c_defer_ran=1 & DeferReg & DeferRan & DeferRuns
+{ C6000_STAGE_OLD = DeferReg; DeferRan = DeferRuns; }
 StagePre: is c_defer=1 & c_defer_pair=1 & DeferReg & DeferReg2 { C6000_STAGE_OLD = DeferReg; C6000_STAGE_OLD2 = DeferReg2; }
 StagePost: is c_defer=0 { }
 StagePost: is c_defer=1 & c_defer_pair=0 & DeferReg & DeferNew { DeferNew = DeferReg; DeferReg = C6000_STAGE_OLD; }
 StagePost: is c_defer=1 & c_defer_pair=1 & DeferReg & DeferNew & DeferReg2 & DeferNew2
 { DeferNew = DeferReg; DeferReg = C6000_STAGE_OLD; DeferNew2 = DeferReg2; DeferReg2 = C6000_STAGE_OLD2; }
 StageCommit1: is c_cm1=0 { }
-StageCommit1: is c_cm1=1 & Cm1Reg & Cm1New { Cm1Reg = Cm1New; }
+StageCommit1: is c_cm1=1 & c_cm1_ran=0 & Cm1Reg & Cm1New { Cm1Reg = Cm1New; }
+StageCommit1: is c_cm1=1 & c_cm1_ran=1 & Cm1Reg & Cm1New & Cm1Ran
+{ if (Cm1Ran == 0) goto <kept>; Cm1Reg = Cm1New; <kept> }
 StageCommit2: is c_cm2=0 { }
-StageCommit2: is c_cm2=1 & Cm2Reg & Cm2New { Cm2Reg = Cm2New; }
+StageCommit2: is c_cm2=1 & c_cm2_ran=0 & Cm2Reg & Cm2New { Cm2Reg = Cm2New; }
+StageCommit2: is c_cm2=1 & c_cm2_ran=1 & Cm2Reg & Cm2New & Cm2Ran
+{ if (Cm2Ran == 0) goto <kept>; Cm2Reg = Cm2New; <kept> }
 
 
 # Where a latched branch lands: after this instruction, if it was taken.
@@ -657,13 +792,85 @@ Land2: is c_land2=3 & c_land2_ind=0 & LandTgt2 { local r:4 = C6000_LANDED; C6000
 @include "c6000_flow_delay.sinc"
 @include "c6000_semantics.sinc"
 define pcodeop c6000_pipeline;
+# A region anchor's moved instructions (C6000HoistPayload): their hardware p-code, in order, after
+# the anchor's own. A moved instruction's own p-code is skipped (the explicit build after the jump
+# keeps SLEIGH from building it first; the jump goes to inst_next, as for c_spmoved). The anchor has no branch of its own: the decompiler numbers
+# injected p-code after all of its instruction's, so a relative branch past the instruction's end, a
+# predicate's skip or a conditional call's, no longer finds that end (flow.cc findRelTarget).
+define pcodeop c6000_hoist;
 # The unreachable explicit build prevents SLEIGH from implicitly building the
 # operand BEFORE the userop. The native return hides the physical CFG; dynamic
 # injection supplies the exact scheduled CFG and its captured return target.
 :^instruction is c_schedule_entry=1 & instruction [ c_schedule_entry=0; c_flow_delay=0; ] { c6000_pipeline(); return [C6000_PIPE_RET]; build instruction; }
-:^instruction is c_schedule_entry=0 & c_staged=1 & StagePre & StagePost & StageCommit1 & StageCommit2 & Land1 & Land2 & instruction [ c_staged=0; ]
+:^instruction is c_schedule_entry=0 & c_spany=0 & c_staged=0 & c_hoisted=1 & c_hoist_n=0 & instruction [ c_hoisted=0; ] { goto inst_next; build instruction; }
+# In a delay slot inst_next is the slot's own next address, not the p-code behind it. A label there keeps the ops the jump
+# passes as an unreachable block, which the decompiler warns of. ADDKPC, which only writes the link, runs instead, and
+# B3 gets its value back: the decompiler drops both.
+:^instruction is c_schedule_entry=0 & c_spany=0 & c_staged=0 & c_hoisted=1 & c_hoist_n=1 & instruction [ c_hoisted=0; c_hoist_n=0; ] { goto <moved>; build instruction; <moved> }
+:^instruction is c_schedule_entry=0 & c_spany=0 & c_staged=0 & c_hoisted=1 & c_hoist_n=2 & instruction [ c_hoisted=0; c_hoist_n=0; ] { local link:4 = B3; build instruction; B3 = link; }
+:^instruction is c_schedule_entry=0 & c_spany=0 & c_staged=0 & c_hoisted=0 & c_hoist=1 & instruction [ c_hoist=0; c_hoist_n=0; ] { build instruction; c6000_hoist(); }
+:^instruction is c_schedule_entry=0 & c_spany=0 & c_staged=1 & StagePre & StagePost & StageCommit1 & StageCommit2 & Land1 & Land2 & instruction [ c_staged=0; ]
 { build StagePre; build instruction; build StagePost; build StageCommit1; build StageCommit2; build Land1; build Land2; }
-with : c_schedule_entry=0 & c_staged=0 {
+# Software-pipelined loops lifted as loops (c_spany). c6000_sphoist: the moved masked instructions' p-code
+# (C6000SploopHoistPayload). c6000_sprename and c6000_sprestore: around the reader of a merged masked write
+# (C6000SploopRenamePayload).
+define pcodeop c6000_sphoist;
+define pcodeop c6000_sprename;
+define pcodeop c6000_sprestore;
+SpBackTarget: reloc is c_spback_disp [ reloc = inst_start - c_spback_disp * 2; ] { export *[ram]:4 reloc; }
+SpExitTarget: reloc is c_spexit_disp [ reloc = inst_start + c_spexit_disp * 2; ] { export *[ram]:4 reloc; }
+SpHead: is c_sphead=0 { }
+# SPLOOP runs ILC passes (none buffered for ILC = 0, SPRUFE8B 7.9.1): the instruction's own p-code counts
+# the first pass (c6000_manual.sinc), SpBack one per remaining count. SPLOOPD runs ILC + m (Table 7-4): the
+# m - 1 forced passes are C6000_SPN.
+SpHead: is c_sphead=1 & c_spkind=1 { C6000_SPAGAIN = 0; C6000_SPOFF = zext(ILC == 0); }
+SpHead: is c_sphead=1 & c_spkind!=1 & c_spforce { C6000_SPAGAIN = 0; C6000_SPOFF = 0; C6000_SPN = c_spforce; }
+SpSkip: is c_spmasked=1 { local s:1 = C6000_SPAGAIN != 0; export s; }
+SpSkip: is c_spmasked=0 & c_spbuf=1 { local s:1 = C6000_SPOFF != 0; export s; }
+SpSkip: is c_spmasked=0 & c_spbuf=0 { export 0:1; }
+SpTail: is c_sphoist=0 { }
+SpTail: is c_sphoist=1 & c_spexit_disp=0 { c6000_sphoist(); }
+SpTail: is c_sphoist=1 & c_spexit_disp!=0 & SpExitTarget { c6000_sphoist(); if (C6000_SPOFF != 0) goto SpExitTarget; }
+SpBack: is c_spback=0 { }
+SpBack: is c_spback=1 & c_spkind=1 & SpBackTarget
+{ C6000_SPAGAIN = 1; if (ILC == 0) goto <done>; ILC = ILC - 1; goto SpBackTarget; <done> }
+SpBack: is c_spback=1 & c_spkind=2 & SpBackTarget
+{ C6000_SPAGAIN = 1; if (C6000_SPN == 0) goto <counted>; C6000_SPN = C6000_SPN - 1; goto SpBackTarget;
+  <counted> if (ILC == 0) goto <done>; ILC = ILC - 1; goto SpBackTarget; <done> }
+# SPLOOPW goes on while its condition holds (SPRUFE8B 7.10.2: it ends at a stage boundary when the condition is
+# false 3 cycles before). The sample the hardware takes for the exit after an iteration is that iteration's last
+# write of the register, so the pass tests the register at its end.
+SpWCond: is c_spwreg=1 & c_spwz=0 { local p:1 = B0 != 0; export p; }
+SpWCond: is c_spwreg=2 & c_spwz=0 { local p:1 = B1 != 0; export p; }
+SpWCond: is c_spwreg=3 & c_spwz=0 { local p:1 = B2 != 0; export p; }
+SpWCond: is c_spwreg=4 & c_spwz=0 { local p:1 = A1 != 0; export p; }
+SpWCond: is c_spwreg=5 & c_spwz=0 { local p:1 = A2 != 0; export p; }
+SpWCond: is c_spwreg=6 & c_spwz=0 { local p:1 = A0 != 0; export p; }
+SpWCond: is c_spwreg=1 & c_spwz=1 { local p:1 = B0 == 0; export p; }
+SpWCond: is c_spwreg=2 & c_spwz=1 { local p:1 = B1 == 0; export p; }
+SpWCond: is c_spwreg=3 & c_spwz=1 { local p:1 = B2 == 0; export p; }
+SpWCond: is c_spwreg=4 & c_spwz=1 { local p:1 = A1 == 0; export p; }
+SpWCond: is c_spwreg=5 & c_spwz=1 { local p:1 = A2 == 0; export p; }
+SpWCond: is c_spwreg=6 & c_spwz=1 { local p:1 = A0 == 0; export p; }
+SpBack: is c_spback=1 & c_spkind=0 & SpBackTarget & SpWCond
+{ C6000_SPAGAIN = 1; if (SpWCond) goto SpBackTarget; }
+# A moved masked instruction (c_spmoved) has no p-code in place: it runs in c6000_sphoist's payload; nor has a
+# merged masked write (c_spsave=1), which runs with its reader. It is jumped over, since an operand that is not
+# built is built first. The jump goes to inst_next, not to a label at the end: Ghidra 12.1.4 no longer finds a
+# label once it has dropped the ops the jump passes, and an op behind the label would keep those as an
+# unreachable block to warn of.
+:^instruction is c_schedule_entry=0 & c_spany=1 & (c_spmoved=1 | c_spsave=1) & SpBack & instruction [ c_spany=0; ]
+{ build SpBack; goto inst_next; build instruction; }
+:^instruction is c_schedule_entry=0 & c_spany=1 & c_spmoved=0 & c_spsave=0 & SpHead & SpSkip & SpTail & SpBack & instruction [ c_spany=0; ]
+# The COPY after <done> keeps every relative skip that ends the instruction (its predicate's, this one) on
+# an op of its own: the decompiler numbers c6000_sphoist's injected p-code after the instruction's.
+{ build SpHead; local skip:1 = SpSkip; if (skip != 0) goto <done>; build instruction; <done> local end:1 = 0; build SpTail; build SpBack; }
+# The one masked reader of a merged masked write (c_spsave=2), in one first-pass block: c6000_sprename saves the
+# register to C6000_SPSAVE and runs the write, the reader runs, c6000_sprestore puts the register back. The COPY
+# before c6000_sprestore keeps the reader's own predicate skip off the CALLOTHER (its injected ops are renumbered).
+:^instruction is c_schedule_entry=0 & c_spany=1 & c_spmoved=0 & c_spsave=2 & SpHead & SpSkip & SpTail & SpBack & instruction [ c_spany=0; ]
+{ build SpHead; local skip:1 = SpSkip; if (skip != 0) goto <done>; c6000_sprename(); build instruction; local back:1 = 0; c6000_sprestore(); <done> local end:1 = 0; build SpTail; build SpBack; }
+with : c_schedule_entry=0 & c_spany=0 & c_staged=0 & c_hoisted=0 & c_hoist=0 {
 # Figure F-8 pointer branches use op=110 (IRP) or 111 (NRP).
 # The op field overlaps the five-bit register field of Figure F-7; match
 # these fully encoded forms before the general B-register constructors.
