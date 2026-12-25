@@ -743,8 +743,8 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		for (Instruction insn : program.getListing().getInstructions(new ghidra.program.model.address.AddressSet(start, plan.last()), true))
 			for (var held : walker.landingsAt(insn.getMinAddress()))
 				if (planned.latches().stream().noneMatch(l -> l.land().getMinAddress().equals(insn.getMinAddress()) &&
-						(l.kind() == held.kind() && java.util.Objects.equals(l.target(), held.target())) &&
-						(!beside || own(program, l, held)))) {
+						(own(program, l, held) || !beside && l.kind() == held.kind() && java.util.Objects.equals(l.target(), held.target()) &&
+							!others(program, planned, held)))) {
 					foreign.computeIfAbsent(insn.getMinAddress(), k -> new ArrayList<>()).add(held);
 					theirs.add(held.slot());
 				}
@@ -755,9 +755,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			Address at = latch.land().getMinAddress();
 			if (at.compareTo(start) >= 0 && at.compareTo(plan.last()) <= 0 || foreign.containsKey(at)) continue;
 			for (var held : walker.landingsAt(at)) {
-				boolean again = planned.latches().stream().anyMatch(l -> l.land().getMinAddress().equals(at) && l.slot() == held.slot() &&
-					C6000PacketStagingAnalyzer.inert(program.getListing().getInstructionAt(l.branch().getMinAddress())));
-				if (again) continue;
+				if (planned.latches().stream().anyMatch(l -> l.land().getMinAddress().equals(at) && own(program, l, held))) continue;
 				foreign.computeIfAbsent(at, k -> new ArrayList<>()).add(held);
 				theirs.add(held.slot());
 			}
@@ -1009,14 +1007,29 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			if (branch.isFallThroughOverridden()) branch.clearFallThroughOverride();
 			// Its landing says what it is; an override here would change a landing it carries for another branch.
 			branch.setFlowOverride(ghidra.program.model.listing.FlowOverride.NONE);
+			// A landing this row carries for an earlier branch keeps its reference: it is a way in.
+			Set<Address> landed = new HashSet<>();
+			for (var land : walker.landingsAt(branch.getMinAddress()))
+				if (land.target() != null) landed.add(land.target());
 			for (Reference ref : branch.getReferencesFrom()) {
 				if (!ref.getReferenceType().isFlow() || ref.getReferenceType().isFallthrough()) continue;
-				// Its register target's references go where the transfer now is.
+				if (landed.contains(ref.getToAddress())) continue;
+				// Its register target's references go where the transfer now is, as what it lands there:
+				// a jump the call landing makes is a call.
 				if (latch.target() == null) for (var site : plan.latches())
 					if (site.branch().getMinAddress().equals(branch.getMinAddress()))
-						program.getReferenceManager().addMemoryReference(site.land().getMinAddress(), ref.getToAddress(), ref.getReferenceType(), ref.getSource(), 0);
+						program.getReferenceManager().addMemoryReference(site.land().getMinAddress(), ref.getToAddress(),
+							site.kind() == 2 && ref.getReferenceType().isJump() ? ghidra.program.model.symbol.RefType.COMPUTED_CALL : ref.getReferenceType(),
+							ref.getSource(), 0);
 				program.getReferenceManager().delete(ref);
 			}
+		}
+		// So does a landing that is a call now and was a jump in an earlier lifting: an override made of that jump into
+		// a function (Ghidra's shared-return tail call) would return behind the call.
+		for (var latch : plan.latches()) {
+			Instruction land = latch.kind() == 2 ? program.getListing().getInstructionAt(latch.land().getMinAddress()) : null;
+			if (land != null && land.getFlowOverride() == ghidra.program.model.listing.FlowOverride.CALL_RETURN)
+				land.setFlowOverride(ghidra.program.model.listing.FlowOverride.NONE);
 		}
 		Instruction now = program.getListing().getInstructionAt(outer.getMinAddress());
 		keptWhy = now == null ? "its outer branch no longer decodes" : walker.nativeMismatch(now);
@@ -1144,10 +1157,37 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		return false;
 	}
 
-	/** The landing is there for the latch's own branch. */
+	/**
+	 * The landing is there for the latch's own branch, from an earlier lifting of it: the branch holds that latch in the
+	 * listing now. What it landed as then (a jump, where its target is only now known to be a function) and the latch the
+	 * new plan gives it may both differ.
+	 */
 	private static boolean own(Program program, C6000CallAnalyzer.Walker.Latch latch, C6000CallAnalyzer.Walker.Landing held) {
 		Instruction branch = program.getListing().getInstructionAt(latch.branch().getMinAddress());
 		return branch != null && C6000PacketStagingAnalyzer.inert(branch) && C6000PacketStagingAnalyzer.field(branch, "c_latch_t") == held.slot();
+	}
+
+	/**
+	 * A latched branch near the stretch that is none of the plan's holds the landing's latch and goes to its target: the
+	 * landing is that branch's, though one of the plan's lands there with the same target.
+	 */
+	private static boolean others(Program program, C6000CallAnalyzer.Walker.Lifting plan, C6000CallAnalyzer.Walker.Landing held) {
+		if (held.target() == null) return false;
+		var listing = program.getListing();
+		Instruction at = listing.getInstructionAt(plan.first().getMinAddress());
+		for (int n = 0; at != null && n < 2 * C6000CallAnalyzer.MAX_WINDOW; n++) {
+			Instruction prior = listing.getInstructionBefore(at.getMinAddress());
+			if (prior == null) break;
+			at = prior;
+		}
+		for (int n = 0; at != null && n < 6 * C6000CallAnalyzer.MAX_WINDOW; n++, at = listing.getInstructionAfter(at.getMaxAddress())) {
+			Address branch = at.getMinAddress();
+			if (!C6000PacketStagingAnalyzer.inert(at) || C6000PacketStagingAnalyzer.field(at, "c_latch_t") != held.slot() ||
+				plan.latches().stream().anyMatch(l -> l.branch().getMinAddress().equals(branch))) continue;
+			Address[] to = C6000PacketStagingAnalyzer.hardware(at).getDefaultFlows();
+			if (to.length == 1 && to[0].equals(held.target())) return true;
+		}
+		return false;
 	}
 
 	private static void put(Program program, Map<Register, BigInteger> fields, String name, int value) {

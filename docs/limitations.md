@@ -130,15 +130,27 @@ decide.
 `C6000 Code Pointers` follows an address built by `MVK`/`MVKH` and a word of data that holds
 one, to the start of code no function owns and nothing falls into. A branch's own target is
 not such an address: a latched branch leaves it as a data reference, and the block it jumps to
-is no callback. A function named nowhere in the image is not found; `C6000 Unowned Code` notes
-decoded code that belongs to no function.
+is no callback. Words that name the cases of a switch lead to the routine that dispatches through
+them, where its undecoded code stands just before a case. Any other function named nowhere in the
+image is not found; `C6000 Unowned Code` notes decoded code that belongs to no function.
 one, to the start of code no function owns and nothing falls into. A function named nowhere
 in the image is not found; `C6000 Unowned Code` notes decoded code that belongs to no function.
 
 The interrupt service table is found where code copies `PCE1`, the address of its own fetch
 packet, into `ISTP` (start-up code in the reset vector does): the sixteen fetch packets from
-there become entry points, `vector_RESET` to `vector_INT15`. A table that `ISTP` is pointed at
-by a constant, or one copied elsewhere at run time, is not followed.
+there become entry points, `vector_RESET` to `vector_INT15`. So is a table that `ISTP` is
+pointed at by an address the code builds or loads from an initialized word, where every path
+into the write gives the same address and the table's 512 bytes are loaded, executable, and
+not yet anything else. A table copied to its address at run time, over memory that holds other
+code or nothing in the image, is not followed, nor is an address that reaches `ISTP` any
+other way (through a call, or a word the code writes first).
+
+`C6000 Prototypes` gives sizes and registers, not types: `undefined4` and `undefined8`. It runs once,
+behind the other analyzers, and leaves any signature that is not Ghidra's default alone, its own
+included; a function found later has none until the analyzer is run again. It takes no struct returned
+through A3 and no argument on the stack beyond what the decompiler finds, and a function without callers
+is judged by its own code alone. With a set signature the decompiler gives a later write to a
+parameter's register a variable of its own.
 
 `C6000 Unreferenced Functions` is a guess, and off by default. Enabled, it first decodes what
 follows a return (`BNOP B3,5`, or the last delay slot of `B B3`), where that passes for a
