@@ -240,6 +240,40 @@ The two routes compose: `returnsTogether` decides while planning, where the runs
 the settle pass takes only rows with no sure landing yet, so it covers what the planner could
 not see, such as a return of the listing's own beside a latched one.
 
+Code like `if (a) f(); if (b) g();` compiles to windows that each issue the next one's branch while one
+of their own is in flight, so no stretch up to the end of the first windows closes. Where a plan is
+refused for a branch issued just past the stretch, the stretch grows to the end of that branch's window
+and is planned again (`growTo`, at most `MAX_GROW` times). A grown plan that would land in another
+function is not taken.
+
+The plan is made from the runs that start where nothing is in flight, with what the code physically
+before the stretch left in the registers. That is one way in. `waysIn` runs the comparison again for
+every jump into the stretch, to its start or to a label in it, with what runs before that jump and in
+its delay slots, and with nothing known where a function starts or a call returns. Where only jumps come to
+the stretch, the code in front of it in memory gives no facts at all. A landing is made
+sure only where it is on every way; a plan that does not hold on one of them is made again with the
+runs of all, and refused where that does not hold either. A native nest counts as right on the same
+terms. Where a branch issued before such a jump may go with it, and so land first (`overtaken`), the
+jump lands in the code that branch went to: that is one more way in, with nothing known. A call in
+front of the jump is none of those, since nothing of the caller's is in flight in a callee.
+
+Only outcomes that can happen are run. Whether a predicate is known comes from the branches decided so
+far and from the values (`holds`, `zeroAt`, `valueOrigin`): copies, constants, predicated writes whose
+own predicate is known, and results that are zero whatever the other inputs hold, found by evaluating
+the instruction's p-code with several values for them (`withZero`). Nothing is followed across a call.
+The path is in address order, so what a taken branch cuts out, from its landing up to its target, is
+left out (`cutOut`).
+
+A jump can go into code that is another latched nest, with a branch still in flight. Where a nest has no
+plan of its own that holds, it is planned together with that one (`intoNext`): its landings go beside the
+other's, on latches the other does not use (`Beside`), the runs follow both, and the other nest's
+branches are compared with the hardware again afterwards. There a jump's landing may also stand on a
+branch the other nest has latched. A sure jump goes last on its instruction, behind the other landings.
+A stretch ends at another function's entry once a jump that always goes has landed before it. A
+function that is not declared yet is found only later, by a call. So where a plan that holds lands
+outside its function, one that ends before code nothing known goes to is tried as well (`endEarly`),
+and taken if it holds.
+
 A nest left native (its plan refused or dropped, or a user's override standing) still runs its
 window: after the liftings of a pass, each native branch with a nested transfer whose window is
 not decoded gets its missing slots decoded as plain code, from each slot itself, and added to its
@@ -315,8 +349,22 @@ slots have been decoded. The name-based **Known** analyzer still runs.
 
 An early pass classifies B3 returns before switch analysis. Register branches retain
 conservative fallthrough during discovery, then are redecoded as terminal branches or
-returns before Decompiler Switch Analysis. A late pass revisits code discovered while
-switches are being recovered.
+returns before switch analysis. A late pass revisits code discovered while switches are
+being recovered.
+
+### The same result every time
+
+`C6000SwitchAnalyzer` takes the place of Ghidra's **Decompiler Switch Analysis**, which the
+processor spec leaves off by default. Ghidra's applies each decompiled function's switches
+(references, labels, disassembled cases, the function's body) from the thread that decompiled
+it, while others still decompile, so the order depends on the load. Ours decompiles every
+function on the unchanged program, in parallel, and applies the results on the analysis
+thread in address order, with Ghidra's own `DecompilerSwitchAnalysisCmd`.
+
+An analyzer here must not let any of these reach the program: the order in which threads
+finish; the order of a `HashSet` or `HashMap` of `Function` objects, which hash by identity
+(so do the sets `Function.getCalledFunctions` returns); the order of `Set.of` or `Map.of`, which
+changes with every start of Java; a time limit, unless it is logged when it strikes.
 
 ### Switch dispatch
 
@@ -448,6 +496,20 @@ arguments has an empty outgoing-argument area, so its locals start at SP+4 (SPRA
 and a store there before such a call is no sign of an argument. Ghidra places a stack slot
 relative to SP+4, so a typed 8-byte argument that comes first on the stack is shown at SP+4,
 where the compilers use SP+8.
+
+`C6000PrototypeAnalyzer` (`C6000 Prototypes`) sets the prototype of each function whose signature
+nobody has set, after every other analyzer and callees first. It weighs two sides:
+
+* **The callers' instructions.** For each argument register, how many call sites write it on the way to
+  the call or in its delay slots, how many show it unset by an earlier call, and how many hand on their
+  own; and how many read A4 or A5 behind the call before writing it. All instructions of an execute
+  packet read before any result lands (SPRUFE8B 3.5), so reads and writes are taken per packet.
+* **The function's own decompiled code.** Which argument registers it really uses, and whether it
+  computes A5 of a result itself.
+
+Arguments are positional (SPRAB89B 3.3), so an unused one below a used one stays as a placeholder. A
+function that jumps on through a register or straight into other code hands on every argument register,
+so its prototype is left open.
 
 ## Function ID
 
