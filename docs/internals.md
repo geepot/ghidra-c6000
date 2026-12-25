@@ -315,8 +315,22 @@ slots have been decoded. The name-based **Known** analyzer still runs.
 
 An early pass classifies B3 returns before switch analysis. Register branches retain
 conservative fallthrough during discovery, then are redecoded as terminal branches or
-returns before Decompiler Switch Analysis. A late pass revisits code discovered while
-switches are being recovered.
+returns before switch analysis. A late pass revisits code discovered while switches are
+being recovered.
+
+### The same result every time
+
+`C6000SwitchAnalyzer` takes the place of Ghidra's **Decompiler Switch Analysis**, which the
+processor spec leaves off by default. Ghidra's applies each decompiled function's switches
+(references, labels, disassembled cases, the function's body) from the thread that decompiled
+it, while others still decompile, so the order depends on the load. Ours decompiles every
+function on the unchanged program, in parallel, and applies the results on the analysis
+thread in address order, with Ghidra's own `DecompilerSwitchAnalysisCmd`.
+
+An analyzer here must not let any of these reach the program: the order in which threads
+finish; the order of a `HashSet` or `HashMap` of `Function` objects, which hash by identity
+(so do the sets `Function.getCalledFunctions` returns); the order of `Set.of` or `Map.of`, which
+changes with every start of Java; a time limit, unless it is logged when it strikes.
 
 ### Switch dispatch
 
@@ -448,6 +462,20 @@ arguments has an empty outgoing-argument area, so its locals start at SP+4 (SPRA
 and a store there before such a call is no sign of an argument. Ghidra places a stack slot
 relative to SP+4, so a typed 8-byte argument that comes first on the stack is shown at SP+4,
 where the compilers use SP+8.
+
+`C6000PrototypeAnalyzer` (`C6000 Prototypes`) sets the prototype of each function whose signature
+nobody has set, after every other analyzer and callees first. It weighs two sides:
+
+* **The callers' instructions.** For each argument register, how many call sites write it on the way to
+  the call or in its delay slots, how many show it unset by an earlier call, and how many hand on their
+  own; and how many read A4 or A5 behind the call before writing it. All instructions of an execute
+  packet read before any result lands (SPRUFE8B 3.5), so reads and writes are taken per packet.
+* **The function's own decompiled code.** Which argument registers it really uses, and whether it
+  computes A5 of a result itself.
+
+Arguments are positional (SPRAB89B 3.3), so an unused one below a used one stays as a placeholder. A
+function that jumps on through a register or straight into other code hands on every argument register,
+so its prototype is left open.
 
 ## Function ID
 

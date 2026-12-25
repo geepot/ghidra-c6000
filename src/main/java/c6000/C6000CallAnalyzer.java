@@ -384,6 +384,78 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		}
 
 		/**
+		 * The entry of a routine nobody decoded that holds a switch through a table at one of
+		 * {@code bases}: the bytes from {@code from} up to {@code to} decode one instruction after
+		 * another (bytes that are no instruction start the code afresh behind them), and in them
+		 * MVK or MVKL and MVKH put the table's address in a register, an LDW reads a word through
+		 * that register and a branch goes to the word read: the TI compiler's switch dispatch (as
+		 * C6000JumpTableAnalyzer reads it). The entry is where that code can be entered for the
+		 * dispatch to be reached, past the window of every jump or return that always goes before it
+		 * (SPRUFE8B 4.2.6) and past padding. Returns the entry and the table's address, or null.
+		 */
+		Address[] switchHead(Address from, Address to, java.util.Set<Address> bases) {
+			List<Instruction> path = new ArrayList<>();
+			Address at = from;
+			while (at.compareTo(to) < 0) {
+				Instruction insn = decode(at);
+				if (insn == null) {
+					path.clear();
+					at = at.add(4 - (at.getOffset() & 3));
+					continue;
+				}
+				if (insn.getMaxAddress().compareTo(to) >= 0) return null;
+				if (!baseName(insn).equals("CPKT")) path.add(insn);
+				at = insn.getMaxAddress().next();
+			}
+			Map<Register, Long> low = new HashMap<>();
+			Map<Register, Integer> lowAt = new HashMap<>();
+			Register base = null;
+			Address table = null;
+			int loader = -1, first = -1;
+			for (int k = 0; k < path.size(); k++) {
+				Instruction insn = path.get(k);
+				String name = baseName(insn);
+				name = name.contains(".") ? name.substring(0, name.indexOf('.')) : name;
+				Register dst = insn.getNumOperands() == 2 ? insn.getRegister(1) : null;
+				Scalar value = insn.getNumOperands() == 2 ? insn.getScalar(0) : null;
+				if (dst != null && value != null && (name.equals("MVK") || name.equals("MVKL"))) {
+					low.put(dst, value.getUnsignedValue() & 0xffffL);
+					lowAt.put(dst, k);
+					continue;
+				}
+				if (dst != null && value != null && name.equals("MVKH") && low.containsKey(dst)) {
+					Address loaded = at.getNewAddress(((value.getUnsignedValue() & 0xffffL) << 16) | low.get(dst));
+					if (bases.contains(loaded)) {
+						base = dst;
+						table = loaded;
+						loader = k;
+						first = lowAt.get(dst);
+						break;
+					}
+				}
+			}
+			if (table == null) return null;
+			// The load through the base and, after it, the branch to the word it read.
+			for (int k = loader + 1; k < path.size() && k <= loader + 16; k++) {
+				Instruction load = path.get(k);
+				// The 16-bit form lists the index as an operand of its own (SPRUFE8B C.4).
+				if (!baseName(load).startsWith("LDW") || load.getNumOperands() < 2 ||
+					!java.util.Arrays.asList(load.getOpObjects(0)).contains(base)) continue;
+				Register word = load.getRegister(load.getNumOperands() - 1);
+				for (int j = k + 1; j < path.size() && j <= k + 16; j++) {
+					Instruction branch = path.get(j);
+					if (!transfer(branch) || !java.util.Arrays.asList(branch.getOpObjects(0)).contains(word)) continue;
+					int start = reachable(path, -1, j);
+					while (start < first && idle(path.get(start))) start++;
+					if (start > first) return null;
+					return new Address[] { path.get(start).getMinAddress(), table };
+				}
+				return null;
+			}
+			return null;
+		}
+
+		/**
 		 * Code that is not decoded yet runs on into {@code at}: instructions decode from just behind
 		 * bytes that are no instruction, within the two fetch packets before {@code at}, up to exactly
 		 * {@code at}, and hold something other than padding that is not behind the window of a jump
@@ -562,6 +634,26 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				if (transfer(previous) && predicate(previous) == null) break;
 				more.add(0, previous);
 				if (definesLink(previous, b3)) return more;
+			}
+			return List.of();
+		}
+
+		/**
+		 * The instructions physically before {@code insn}, back to the last one that writes {@code register}, or to the
+		 * jump or return that always goes before that: nothing falls in past its window, so there what the jumps to the
+		 * code behind it bring counts (meetEntries). Empty at a function's entry or a gap.
+		 */
+		private List<Instruction> writeReach(Instruction insn, Register register) {
+			List<Instruction> more = new ArrayList<>();
+			Instruction at = insn;
+			while (more.size() < LINK_REACH) {
+				if (program.getFunctionManager().getFunctionAt(at.getMinAddress()) != null) break;
+				Instruction previous = listing.getInstructionBefore(at.getMinAddress());
+				if (previous == null || (!adjacent(previous, at) && !headerBetween(previous, at))) break;
+				at = previous;
+				if (baseName(previous).equals("CPKT")) continue;
+				more.add(0, previous);
+				if (transfer(previous) ? predicate(previous) == null : writes(previous, register)) return more;
 			}
 			return List.of();
 		}
@@ -1327,8 +1419,13 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 						// A far-call trampoline: a branch through another register that holds a constant (SPRAB89B
 						// 3.7). The code there is walked on, to its own return through B3. Not a direct jump into
 						// another function, which is a way out of a local subroutine (issue #112).
-						else if (through != null && !b3.equals(through) && kept == null && predicate(insn) == null && trampoline(insn) != null)
-							work.push(landed(taken.at(trampoline(insn)), run, window));
+						// To another function's entry, with B3 as it was found, it comes back from there: a function does, by the
+						// calling convention (SPRAB89B 3.1, 3.2), however it ends.
+						else if (through != null && !b3.equals(through) && kept == null && predicate(insn) == null && trampoline(insn) != null) {
+							Function callee = program.getFunctionManager().getFunctionAt(trampoline(insn));
+							if (callee != null && !callee.equals(mine) && taken.entry()) returns = true;
+							else work.push(landed(taken.at(trampoline(insn)), run, window));
+						}
 						else if (through != null) {
 							if (!b3.equals(through) && (kept == null || mine == null || !mine.getEntryPoint().equals(target) || !copiesEntryLink(insn))) return false;
 							returns = true;
@@ -3160,6 +3257,28 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 
 		private boolean targetOnly;
 
+		/**
+		 * The constant {@code register} holds where {@code insn} reads it at E1, on every way to it the look-back can
+		 * follow, however far back it was written; null when that is not proven.
+		 */
+		Long issueConstant(Instruction insn, Register register) {
+			Instruction savedVia = viaInsn;
+			targetOnly = true;
+			wanted = register;
+			try {
+				Arrival arrival = arrive(insn, false);
+				return arrival == null || arrival.target() == null ? null : arrival.target() & 0xffffffffL;
+			}
+			finally {
+				wanted = null;
+				targetOnly = false;
+				viaInsn = savedVia;
+			}
+		}
+
+		/** The register {@link #issueConstant} asks for: a look-back that does not write it is followed farther. */
+		private Register wanted;
+
 		/** {@code valuesOnly}: other transfers may issue in the window; only the registers at the landing are wanted. */
 		private Arrival arrive(Instruction branch, boolean valuesOnly) {
 			return arrive(branch, valuesOnly, true);
@@ -3179,6 +3298,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					path = new ArrayList<>(path);
 					path.addAll(0, more);
 				}
+			}
+			Register sought = wanted;
+			if (sought != null && !path.isEmpty() && path.stream().noneMatch(insn -> !transfer(insn) && writes(insn, sought))) {
+				path = new ArrayList<>(path);
+				path.addAll(0, writeReach(path.get(0), sought));
 			}
 			List<Instruction> execution = new ArrayList<>(path);
 			int branchIndex = execution.size();
@@ -3301,7 +3425,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				if (!over || !own) noteSplitLink(branch, linkBefore, regs);
 				if (flying > 0 && !targetOnly && !valuesOnly) return null;
 			}
-			Register source = branch.getRegister(0);
+			Register source = wanted != null ? wanted : branch.getRegister(0);
 			Long target = null;
 			if (source != null) {
 				long[] value = regs.get(source);
@@ -3853,24 +3977,90 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 
 		/**
 		 * True when the register {@code branch} goes through holds the link its function was entered
-		 * with: an unpredicated instruction on the entry's straight-line code, before any transfer,
-		 * leaves B3's entry value in it, nothing else in the function writes it, and it survives the
-		 * function's calls: it is preserved (SPRAB89 3.3: A10-A15 and B10-B15) or each call goes to a
-		 * subroutine that leaves it alone, as cl6x relies on between functions of one file. Such a
-		 * branch returns.
+		 * with: an unpredicated instruction on the entry's straight-line code, up to the end of its first
+		 * transfer's delay slots, leaves B3's entry value in it, nothing else in the function writes it,
+		 * and it survives the function's calls: it is preserved (SPRAB89 3.3: A10-A15 and B10-B15) or no
+		 * call can run code that writes it ({@link #leavesAlone}), as cl6x relies on between functions of
+		 * one file and for its helpers (SPRAB89B 3.7). Such a branch returns.
 		 */
 		boolean holdsEntryLink(Instruction branch) {
-			if (!copiesEntryLink(branch)) return false;
+			// What issues in the first branch's delay slots runs whatever it does (SPRUFE8B 4.2.6): a copy there is one.
+			if (!copiesEntryLink(branch, true)) return false;
 			Register through = C6000PacketStagingAnalyzer.hardware(branch).getRegister(0);
 			if (through.getName().matches("[AB]1[0-5]")) return true;
 			Function function = program.getFunctionManager().getFunctionContaining(branch.getMinAddress());
 			for (Instruction other : listing.getInstructions(function.getBody(), true)) {
+				// A latched call is made where it lands, beside whatever else that row does.
+				boolean lands = false;
+				for (Landing land : landingsAt(other.getMinAddress())) {
+					if (land.kind() != 2) continue;
+					lands = true;
+					if (land.target() == null || !leavesAlone(land.target(), through) && !returnsThroughLink(land.target(), through)) return false;
+				}
+				if (lands && !transfer(other)) continue;
 				if (!C6000PacketStagingAnalyzer.flow(other).isCall()) continue;
 				Address[] flows = C6000PacketStagingAnalyzer.hardware(other).getDefaultFlows();
 				// A register call counts where its constant is proven, not where a reference was guessed.
 				Long value = flows.length == 0 ? issueTarget(other) : null;
 				Address callee = flows.length == 1 ? flows[0] : value == null ? null : other.getMinAddress().getNewAddress(value);
-				if (callee == null || !returnsThroughLink(callee, through)) return false;
+				if (callee == null || !leavesAlone(callee, through) && !returnsThroughLink(callee, through)) return false;
+			}
+			return true;
+		}
+
+		/**
+		 * No instruction a call of {@code callee} can run writes {@code kept}: then it holds its value when the call
+		 * comes back, whatever way that took. Every transfer's target is followed, its callees' code among them, and
+		 * the code behind it up to the end of the window of one that always goes, so branches issued in each
+		 * other's windows need no order. Code that a link names is reached by the ADDKPC that makes it, or behind
+		 * a CALLP. Not shown for a branch through a register other than B3 that holds no constant (a far-call
+		 * trampoline's does, SPRAB89B 5.3.2), nor where B3 is given an address in some other way.
+		 */
+		private boolean leavesAlone(Address callee, Register kept) {
+			Register b3 = program.getRegister("B3");
+			java.util.Deque<Address> work = new java.util.ArrayDeque<>(List.of(callee));
+			Set<Address> seen = new HashSet<>();
+			// ponytail: a bound on the walk; code larger than this is taken as not followed.
+			int budget = 64 * MAX_WINDOW;
+			while (!work.isEmpty()) {
+				Instruction insn = decode(work.pop());
+				Address until = null;
+				while (true) {
+					if (insn == null || budget-- < 0) return false;
+					if (!seen.add(insn.getMinAddress())) break;
+					if (mayWrite(insn, kept)) return false;
+					String name = baseName(insn);
+					if (name.startsWith("ADDKPC")) {
+						Address link = insn.getAddress(0);
+						if (link == null && insn.getScalar(0) != null) link = insn.getMinAddress().getNewAddress(insn.getScalar(0).getUnsignedValue());
+						if (link == null) return false;
+						work.push(link);
+					}
+					else if (name.startsWith("MVK") && mayWrite(insn, b3)) return false;
+					if (transfer(insn)) {
+						boolean counted = name.startsWith("BDEC") || name.startsWith("BPOS"), callp = name.startsWith("CALLP");
+						Register through = counted ? null : insn.getRegister(0);
+						Address[] flows = C6000PacketStagingAnalyzer.hardware(insn).getDefaultFlows();
+						if (through != null && flows.length == 0) {
+							if (!b3.equals(through)) {
+								Address to = trampoline(insn);
+								if (to == null) return false;
+								work.push(to);
+							}
+						}
+						else if (flows.length == 1) work.push(flows[0]);
+						else return false;
+						// A CALLP comes back behind its packet; its link register is its own to write.
+						if (predicate(insn) == null && !counted && !callp) {
+							List<Instruction> window = window(insn);
+							if (window == null) return false;
+							Address end = window.isEmpty() ? insn.getMinAddress() : window.get(window.size() - 1).getMinAddress();
+							if (until == null || end.compareTo(until) > 0) until = end;
+						}
+					}
+					if (until != null && insn.getMinAddress().compareTo(until) >= 0) break;
+					insn = next(insn);
+				}
 			}
 			return true;
 		}
@@ -3888,8 +4078,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 
 		/**
 		 * The register {@code branch} goes through held the link its function was entered with, and only a callee
-		 * may have changed it. Unlike {@link #holdsEntryLink} this is no proof, and the copy may also issue beside
-		 * the function's first branch or in its delay slots.
+		 * may have changed it. Unlike {@link #holdsEntryLink} this is no proof: the calls are not looked at.
 		 */
 		boolean mayHoldEntryLink(Instruction branch) {
 			return copiesEntryLink(branch, true);

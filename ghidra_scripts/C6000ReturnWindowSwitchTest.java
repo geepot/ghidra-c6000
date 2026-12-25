@@ -39,7 +39,7 @@ public class C6000ReturnWindowSwitchTest extends GhidraScript {
 		}
 		if (args.contains("prepare")) {
 			// Only the plugin's tables.
-			setAnalysisOption(currentProgram, "Decompiler Switch Analysis", "false");
+			setAnalysisOption(currentProgram, "C6000 Switch Analysis", "false");
 			currentProgram.getSymbolTable().addExternalEntryPoint(toAddr(REG));
 			if (System.getenv("RWS_NOENTRY") == null) currentProgram.getSymbolTable().addExternalEntryPoint(toAddr(cb));
 			// Compact fetch packets: their headers set each slot's decoding first.

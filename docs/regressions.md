@@ -512,8 +512,8 @@ IDs and user references, including on initially undefined tail bytes, and requir
 idempotence.
 
 `C6000DelaySafetyTest.java` refuses nested control transfers, defined data and another
-function's entry, and an oversized execute packet, predicated PROT loads, IDLE and
-conflicting multicycle NOP generators (seven refusal cases).
+function's entry, and an oversized execute packet, IDLE and conflicting multicycle NOP
+generators (six refusal cases), and recovers a window with a predicated PROT load.
 `packet-call.py IMAGE CASES.tsv [be]` and `C6000PacketCallTest.java CASES.tsv` check six
 CALLP cases across both link registers, including mixed-width companions that read the
 old link. Run all three scripts in both endian modes. Reuse direct-flow,
