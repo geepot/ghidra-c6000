@@ -16,6 +16,9 @@ public class C6000PipelineInjectLibrary extends PcodeInjectLibrary {
     }
     @Override public InjectPayload allocateInject(String source,String name,int type){
         if(type==InjectPayload.CALLOTHERFIXUP_TYPE&&name.equals("c6000_pipeline"))return new C6000PipelinePayload(source);
+        if(type==InjectPayload.CALLOTHERFIXUP_TYPE&&name.equals("c6000_sphoist"))return new C6000SploopHoistPayload(source);
+        if(type==InjectPayload.CALLOTHERFIXUP_TYPE&&name.equals("c6000_sprename"))return new C6000SploopRenamePayload(source, false);
+        if(type==InjectPayload.CALLOTHERFIXUP_TYPE&&name.equals("c6000_sprestore"))return new C6000SploopRenamePayload(source, true);
         return super.allocateInject(source,name,type);
     }
 }

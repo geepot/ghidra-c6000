@@ -19,14 +19,35 @@
   exactly as this convention requires.
 -->
 <compiler_spec>
+  <!-- Control registers whose state outlives the function (SPRUFE8B 2.8, 2.9): interrupt enables and
+       flags, the interrupt and exception return state, and the time-stamp counter. A write nothing
+       reads before the return (DINT, RINT, MVC to CSR, IER, ICR) is otherwise dead to the decompiler
+       and drops out of the C. AMR, FADCR and FMCR stay local: the ABI fixes them at call boundaries. -->
   <global>
     <range space="ram"/>
+    <register name="CSR"/>
+    <register name="IER"/>
+    <register name="IFR"/>
+    <register name="ISTP"/>
+    <register name="IRP"/>
+    <register name="NRP"/>
+    <register name="TSR"/>
+    <register name="ITSR"/>
+    <register name="NTSR"/>
+    <register name="ECR"/>
+    <register name="EFR"/>
+    <register name="IERR"/>
+    <register name="TSCL"/>
+    <register name="TSCH"/>
   </global>
   <stackpointer register="B15" space="ram" growth="negative"/>
   <returnaddress>
     <register name="B3"/>
   </returnaddress>
   <callotherfixup targetop="c6000_pipeline"><pcode dynamic="true"/></callotherfixup>
+  <callotherfixup targetop="c6000_sphoist"><pcode dynamic="true"/></callotherfixup>
+  <callotherfixup targetop="c6000_sprename"><pcode dynamic="true"/></callotherfixup>
+  <callotherfixup targetop="c6000_sprestore"><pcode dynamic="true"/></callotherfixup>
   <!-- EABI: AMR is zero at every call boundary (SPRAB89 3.2), so at each function's entry. -->
   <context_data>
     <tracked_set space="ram">
