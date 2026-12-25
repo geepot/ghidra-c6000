@@ -28,9 +28,9 @@ public class C6000NamedLandingReachTest extends GhidraScript {
 		if (f == null || f.getSymbol().getSource() != SourceType.USER_DEFINED)
 			throw new AssertionError("named-landing-reach: no function f named by the user at " + toAddr(F));
 		println("C6000_NAMED_LANDING_REACH_BODY " + f.getBody());
-		// The shape: the branch to t has no flow of its own, and nothing references t.
-		if (getReferencesTo(toAddr(T)).length != 0)
-			throw new AssertionError("named-landing-reach: t is referenced, so the fixture no longer tests a p-code-only landing");
+		// The landing at the BNOP is a way into t: latching the BNOP keeps the landing's reference.
+		if (getReferencesTo(toAddr(T)).length == 0)
+			throw new AssertionError("named-landing-reach: nothing references t, which the landing at the BNOP goes to");
 		if (!f.getBody().contains(toAddr(U)))
 			throw new AssertionError("named-landing-reach: f's body " + f.getBody() + " leaves out u at " + toAddr(U));
 		if (!f.getBody().contains(toAddr(T)))

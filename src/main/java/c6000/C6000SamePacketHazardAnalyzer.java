@@ -162,6 +162,7 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 		int[] cycles = walker.issueCycles(path);
 		for (int w = 0; w < path.size(); w++) {
 			Instruction writer = path.get(w);
+			if (movedAway(writer)) continue;
 			int delay = transfer(writer) || floating(writer) ? 0 : C6000CallAnalyzer.exactResultDelay(C6000PacketStagingAnalyzer.hardware(writer));
 			if (delay <= 0) continue;
 			// A load's address register is updated at once; only what it loads comes late.
@@ -225,7 +226,7 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 				!ins.getAddress().equals(next(program, previous))) { packet.clear(); id++; }
 			Set<Varnode> reads = reads(program, ins);
 			for (Instruction earlier : packet) {
-				if (exclusive(program, earlier, ins)) continue;
+				if (exclusive(program, earlier, ins) || movedAway(earlier)) continue;
 				for (Varnode written : writes(earlier)) {
 					if (overlap(Set.of(written), reads) == null) continue;
 					if (written.getOffset() >= CONTROL && sticky(program, earlier, written) && sticky(program, ins, written)) continue;
@@ -236,6 +237,14 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 			previous = ins;
 		}
 		return found;
+	}
+
+	/**
+	 * A SPLOOP masked instruction whose p-code is not in its packet (C6000SoftwareLoops): moved up to the loop's
+	 * head (c_spmoved) or merged into its one masked reader (c_spsave 1). Its packet mates read what was there.
+	 */
+	static boolean movedAway(Instruction ins) {
+		return C6000PacketStagingAnalyzer.field(ins, "c_spmoved") != 0 || C6000PacketStagingAnalyzer.field(ins, "c_spsave") == 1;
 	}
 
 	/** Each packet member that reads what an earlier member of its execute packet writes, unless that write is staged. */
