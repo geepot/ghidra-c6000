@@ -62,13 +62,17 @@ import ghidra.util.task.TaskMonitor;
  * by itself, if the same holds of it and code enters it from outside only at a function that
  * loads B14 itself. A store through a computed
  * pointer to that word is not seen.
+ * <p>
+ * Code is found in stages: the start-up code may be disassembled long after the first functions
+ * (reached through a pointer in data, say). So this runs on new instructions, and decides again,
+ * for the whole program, whenever they write B14: a value it gave before is taken back first.
  */
 public final class C6000DataPageAnalyzer extends AbstractAnalyzer {
 	static final String CATEGORY = "C6000 Data Page";
 
 	public C6000DataPageAnalyzer() {
 		super(CATEGORY, "Gives B14, the data page pointer, the constant the start-up code loads into it, at every other function (SPRAB89 3.2)",
-			AnalyzerType.BYTE_ANALYZER);
+			AnalyzerType.INSTRUCTION_ANALYZER);
 		setDefaultEnablement(true);
 		// After C6000 Auto-Init Tables, which writes the initial values of variables a dispatcher may
 		// load DP from.
@@ -139,6 +143,18 @@ public final class C6000DataPageAnalyzer extends AbstractAnalyzer {
 	@Override
 	public boolean added(Program program, AddressSetView set, TaskMonitor monitor, MessageLog log)
 			throws CancelledException {
+		// Only a write of B14 can change what is known of the page.
+		Register b14 = program.getRegister("B14");
+		boolean writes = false;
+		for (Instruction insn : program.getListing().getInstructions(set, true)) {
+			monitor.checkCancelled();
+			if (C6000LowHalfReferenceAnalyzer.writes(insn, b14)) {
+				writes = true;
+				break;
+			}
+		}
+		if (!writes) return true;
+		takeBack(program);
 		AddressSet code = new AddressSet();
 		for (MemoryBlock block : program.getMemory().getBlocks())
 			if (block.isInitialized() && block.isExecute()) code.add(block.getStart(), block.getEnd());
@@ -205,6 +221,35 @@ public final class C6000DataPageAnalyzer extends AbstractAnalyzer {
 			log.appendMsg(getName(), "could not set B14: " + e.getMessage());
 		}
 		return true;
+	}
+
+	/** Removes the value an earlier decision gave, and its bookmarks: where B14 still holds it. */
+	private static void takeBack(Program program) {
+		Register b14 = program.getRegister("B14");
+		var bookmarks = program.getBookmarkManager();
+		var context = program.getProgramContext();
+		List<ghidra.program.model.listing.Bookmark> old = new ArrayList<>();
+		bookmarks.getBookmarksIterator(BookmarkType.ANALYSIS).forEachRemaining(b -> {
+			if (CATEGORY.equals(b.getCategory()) && b.getComment().startsWith("B14 (DP) = 0x")) old.add(b);
+		});
+		for (var b : old) {
+			String hex = b.getComment().substring("B14 (DP) = 0x".length()).split(" ")[0];
+			BigInteger value = new BigInteger(hex, 16);
+			List<AddressRange> given = new ArrayList<>();
+			for (AddressRange range : context.getRegisterValueAddressRanges(b14)) {
+				BigInteger v = context.getValue(b14, range.getMinAddress(), false);
+				if (value.equals(v)) given.add(range);
+			}
+			for (AddressRange range : given) {
+				try {
+					context.remove(range.getMinAddress(), range.getMaxAddress(), b14);
+				}
+				catch (Exception e) {
+					// a context that cannot change keeps its value
+				}
+			}
+			bookmarks.removeBookmark(b);
+		}
 	}
 
 	private boolean giveUp(MessageLog log, Instruction at, String why) {

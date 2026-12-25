@@ -200,7 +200,9 @@
 #
 # These userops preserve the loop-buffer command and its operands for emulators
 # and analysis. The buffer executes without changing the architectural PC;
-# an ordinary p-code branch at SPKERNEL would execute the wrong schedule.
+# an ordinary p-code branch at SPKERNEL would execute the wrong schedule. For the
+# decompiler a loop goes round where its body can run once per iteration in listed
+# order (c_spany in c6000.sinc).
 # ---------------------------------------------------------------------------
 
 LoopII: value is ii [ value = ii + 1; ] { export *[const]:4 value; }
