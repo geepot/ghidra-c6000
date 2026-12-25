@@ -182,7 +182,8 @@ def con(disp, pat, sem):
                 wrap, latch = 2, "LatchT = 1; LatchPc = RB710;"
                 held.append("LatchPc")
             elif sem.startswith("if ("):
-                wrap, latch = 1, "LatchT = zext(%s);" % sem[4:].split(") goto ")[0]
+                wrap, latch = 1, "LatchT = zext(%s); build LatchCopy;" % sem[4:].split(") goto ")[0]
+                held.append("LatchCopy")
             else:
                 wrap, latch = 1, "LatchT = 1;"
             LATCHED.append(":%s is c_inert_wrap=%d & %s { %s build StageCommit1; build StageCommit2; build Land1; build Land2; }"

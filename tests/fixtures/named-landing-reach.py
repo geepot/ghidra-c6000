@@ -5,8 +5,9 @@ must hold that code. Usage: IMAGE [be].
 
 f's B to t issues at cycle 0 and its BNOP to u in the B's fifth delay slot (SPRUFE8B 4.2.6, p. 594 and
 Table 4-11: five delay slots between a branch and its target code; B p. 151, BNOP p. 165). f's B is latched: it lands
-at the BNOP, and only that instruction's p-code goes to t. The BNOP's own reference goes to u, and t
-has none. A body fixed up after the latch, from references, ends at f's return packet.
+at the BNOP, whose landing goes to t. Latching the BNOP once took every flow reference off it, the
+landing's to t too, so only p-code reached t; the landing's reference now stays, and is checked. A
+body fixed up after the latch, from references alone, ended at f's return packet.
 C6000 Unowned Code refits bodies to what they run into (C6000NestedLiftAnalyzer.fromEntry follows
 p-code jumps); a function the user named kept only what its body reached by references, so t stayed
 in no function, with a bookmark saying that nothing jumps there.
