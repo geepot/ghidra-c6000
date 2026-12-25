@@ -28,7 +28,7 @@ interrupt and exceptional-loop limitations are detailed in [limitations](limitat
 |---|---|
 | Repository release | `v1.3.0` |
 | Ghidra compatibility matrix | 12.1.4 / JDK 21; 12.2 / JDK 25 |
-| Language version | 3.0 for all eight definitions (128-bit context register; 2.0 was big-endian issue #31 and the little-endian 64-bit context register of v1.3.0) |
+| Language version | 3.1 for all eight definitions (3.1 is the 256-bit context register, 3.0 the 128-bit register for latched branches; 2.0 was big-endian issue #31 and the little-endian 64-bit context register of v1.3.0) |
 | Archive naming | `ghidra_<Ghidra version>_PUBLIC_<build date>_C6000.zip` |
 | Extension-property version | Ghidra compatibility version, substituted from `@extversion@` during build |
 
@@ -58,9 +58,9 @@ python3 tools/verify.py --ghidra /path/to/ghidra --with-ti --jobs 2
 python3 tools/verify_gui.py --ghidra /path/to/ghidra --archive "$(cat build/release-archive-path.txt)"
 ```
 
-The runner checks 201 core fixture/language imports (five through Ghidra's ELF loader and
-one packed program) and twelve TI-assembled fixture imports per endian: 426 per Ghidra
-version, or 852
+The runner checks 266 core fixture/language imports (five through Ghidra's ELF loader and
+two packed programs) and thirteen TI-assembled fixture imports per endian: 558 per Ghidra
+version, or 1116
 across the matrix. The core
 count includes all four timing variants for the CPU, resource and delayed-call-timing fixtures. Native
 decompiler checks retain their 15/30-second limits. Run the headed checks in a

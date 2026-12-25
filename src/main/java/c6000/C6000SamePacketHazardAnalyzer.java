@@ -103,8 +103,9 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 	/** A packet member that reads register, which an earlier member of its execute packet writes. */
 	record Hazard(Instruction reader, Instruction writer, String register, int late, boolean straight, String why) {}
 
-	/** A read of {@code register} that must see the value from before {@code writer}, an earlier member of packet {@code packet}. */
-	record OldRead(Instruction reader, Instruction writer, Varnode register, int packet, int late, boolean straight, String why) {}
+	/** A read of {@code register} that must see the value from before {@code writer}, an earlier member of packet {@code packet}.
+	 *  {@code carriers}: the writers that bring the same waiting result on the other ways in between the two (C6000ResultsInFlight). */
+	record OldRead(Instruction reader, Instruction writer, Varnode register, int packet, int late, boolean straight, String why, List<Instruction> carriers) {}
 
 	/**
 	 * The same for a result that lands cycles after its instruction issues, a load's or a
@@ -139,7 +140,7 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 	 * written late is not a matter of its issue cycle alone, so nothing is claimed for one here,
 	 * as a writer or as a reader. Only an exact schedule models those.
 	 */
-	private static boolean floating(Instruction ins) {
+	static boolean floating(Instruction ins) {
 		String name = C6000CallAnalyzer.baseName(C6000PacketStagingAnalyzer.hardware(ins));
 		int dot = name.indexOf('.');
 		String op = dot < 0 ? name : name.substring(0, dot);
@@ -157,18 +158,25 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 		return true;
 	}
 
+	/** What {@code writer} writes when its result lands; not a load's address register. */
+	static Set<Varnode> lateWrites(Instruction writer) {
+		Register loaded = C6000CallAnalyzer.Walker.loadDestination(C6000PacketStagingAnalyzer.hardware(writer));
+		Set<Varnode> late = new LinkedHashSet<>();
+		if (loaded != null) add(late, loaded);
+		else late.addAll(writes(writer));
+		return late;
+	}
+
 	private static void late(Program program, C6000CallAnalyzer.Walker walker, List<Instruction> path, List<OldRead> found) {
 		if (path.size() < 2) return;
 		int[] cycles = walker.issueCycles(path);
 		for (int w = 0; w < path.size(); w++) {
 			Instruction writer = path.get(w);
+			if (movedAway(writer)) continue;
 			int delay = transfer(writer) || floating(writer) ? 0 : C6000CallAnalyzer.exactResultDelay(C6000PacketStagingAnalyzer.hardware(writer));
 			if (delay <= 0) continue;
 			// A load's address register is updated at once; only what it loads comes late.
-			Register loaded = C6000CallAnalyzer.Walker.loadDestination(C6000PacketStagingAnalyzer.hardware(writer));
-			Set<Varnode> late = new LinkedHashSet<>();
-			if (loaded != null) add(late, loaded);
-			else late.addAll(writes(writer));
+			Set<Varnode> late = lateWrites(writer);
 			// One register holds one waiting result: past a second late write to it nothing is held.
 			boolean second = false;
 			for (int j = w + 1; j < path.size() && cycles[j] <= cycles[w] + delay; j++) {
@@ -198,15 +206,22 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 				if (register == null) continue;
 				// Why the write cannot be held back to its landing, if it cannot.
 				String why = second ? "another write to it issues before then, which the held one must not undo" : null;
+				List<Instruction> carriers = new ArrayList<>();
 				for (int k = w + 1; k <= j && why == null; k++)
 					for (var ref : program.getReferenceManager().getReferencesTo(path.get(k).getMinAddress()))
-						if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough())
-							why = "control can come in between the two, at " + path.get(k).getMinAddress();
+						if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough()) {
+							// Every way in may bring a result of its own for the register, landing in the same cycle.
+							var carried = C6000ResultsInFlight.carried(program, walker, path, cycles, w, k, j, register, delay);
+							if (carried == null) why = "control can come in between the two, at " + path.get(k).getMinAddress();
+							else carriers.addAll(carried);
+							break;
+						}
 				// A transfer that lands after the writer issues and no later than the reader may take control away between them.
 				for (int t = 0; t <= j && why == null; t++)
-					if (transfer(path.get(t)) && cycles[t] + 6 > cycles[w] && cycles[t] + 6 <= cycles[j])
+					if (transfer(path.get(t)) && cycles[t] + 6 > cycles[w] && cycles[t] + 6 <= cycles[j] &&
+						!C6000ResultsInFlight.landsFirst(program, walker, path.get(t), writer))
 						why = "control can leave between the two, by " + path.get(t) + " at " + path.get(t).getMinAddress();
-				found.add(new OldRead(reader, writer, register, 0, delay, why == null, why));
+				found.add(new OldRead(reader, writer, register, 0, delay, why == null, why, List.copyOf(carriers)));
 			}
 		}
 	}
@@ -225,17 +240,25 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 				!ins.getAddress().equals(next(program, previous))) { packet.clear(); id++; }
 			Set<Varnode> reads = reads(program, ins);
 			for (Instruction earlier : packet) {
-				if (exclusive(program, earlier, ins)) continue;
+				if (exclusive(program, earlier, ins) || movedAway(earlier)) continue;
 				for (Varnode written : writes(earlier)) {
 					if (overlap(Set.of(written), reads) == null) continue;
 					if (written.getOffset() >= CONTROL && sticky(program, earlier, written) && sticky(program, ins, written)) continue;
-					found.add(new OldRead(ins, earlier, written, id, 0, true, null));
+					found.add(new OldRead(ins, earlier, written, id, 0, true, null, List.of()));
 				}
 			}
 			packet.add(ins);
 			previous = ins;
 		}
 		return found;
+	}
+
+	/**
+	 * A SPLOOP masked instruction whose p-code is not in its packet (C6000SoftwareLoops): moved up to the loop's
+	 * head (c_spmoved) or merged into its one masked reader (c_spsave 1). Its packet mates read what was there.
+	 */
+	static boolean movedAway(Instruction ins) {
+		return C6000PacketStagingAnalyzer.field(ins, "c_spmoved") != 0 || C6000PacketStagingAnalyzer.field(ins, "c_spsave") == 1;
 	}
 
 	/** Each packet member that reads what an earlier member of its execute packet writes, unless that write is staged. */
@@ -249,7 +272,8 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 			// A write is held up to its last reader that control cannot bypass; one past that is not covered.
 			Address commit = read.late() == 0 ? null : C6000PacketStagingAnalyzer.committed(program, read.writer(), read.register());
 			boolean held = read.late() == 0 ? C6000PacketStagingAnalyzer.staged(program, read.writer(), read.register()) :
-				read.straight() && commit != null && commit.compareTo(read.reader().getAddress()) >= 0;
+				read.straight() && commit != null && commit.compareTo(read.reader().getAddress()) >= 0 &&
+					read.carriers().stream().allMatch(c -> C6000PacketStagingAnalyzer.staged(program, c, read.register()));
 			if (held || !seen.add(read.reader().getAddress())) continue;
 			Register register = program.getRegister(read.register().getAddress(), read.register().getSize());
 			found.add(new Hazard(read.reader(), read.writer(), register != null ? register.getName() : read.register().toString(), read.late(), read.straight(), read.why()));
@@ -286,7 +310,7 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 	}
 
 	/** A branch's p-code holds its laid window, so take only its target and predicate. */
-	private static boolean transfer(Instruction ins) {
+	static boolean transfer(Instruction ins) {
 		var flow = C6000PacketStagingAnalyzer.flow(ins);
 		return flow.isJump() || flow.isCall() || flow.isTerminal() || ins.getPrototype().hasDelaySlots();
 	}
@@ -314,7 +338,7 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 	}
 
 	/** A branch writes nothing its peers read; CALLP's link is written after them (SPRUFE8B 4.2.4). */
-	private static Set<Varnode> writes(Instruction ins) {
+	static Set<Varnode> writes(Instruction ins) {
 		Set<Varnode> writes = new LinkedHashSet<>();
 		if (transfer(ins)) return writes;
 		for (PcodeOp op : C6000PacketStagingAnalyzer.hardwarePcode(ins))
@@ -331,7 +355,7 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 	}
 
 	/** The first of a that overlaps one of b, or null. */
-	private static Varnode overlap(Set<Varnode> a, Set<Varnode> b) {
+	static Varnode overlap(Set<Varnode> a, Set<Varnode> b) {
 		for (Varnode x : a)
 			for (Varnode y : b)
 				if (x.getOffset() < y.getOffset() + y.getSize() && y.getOffset() < x.getOffset() + x.getSize()) return x;

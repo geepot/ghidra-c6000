@@ -52,11 +52,16 @@ import ghidra.util.task.TaskMonitor;
 public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 	/** On an LDW: drop the two low address bits (LdwLow). The bit is c_branch_terminal, which a load has no other use for. */
 	private static final String LDW_ALIGN = "c_branch_terminal";
-	private static final String[] FIELDS = { "c_staged", "c_defer", "c_defer_pair", "c_defer_reg", "c_cm1", "c_cm1_reg", "c_cm2", "c_cm2_reg", LDW_ALIGN };
-	/** Every field that changes native lifting only: staging, and latched branches with their landings. */
+	private static final String[] FIELDS = { "c_staged", "c_defer", "c_defer_pair", "c_defer_reg", "c_cm1", "c_cm1_reg", "c_cm2", "c_cm2_reg",
+		"c_defer_ran", "c_defer_creg", "c_defer_z", "c_cm1_ran", "c_cm2_ran", LDW_ALIGN };
+	/** Every field that changes native lifting only: staging, latched branches with their landings, implied guards (C6000ImpliedGuardAnalyzer), predicate regions (C6000RegionAnalyzer) and software loops (C6000SoftwareLoops). */
 	static final String[] LIFTING = { "c_staged", "c_defer", "c_defer_pair", "c_defer_reg", "c_cm1", "c_cm1_reg", "c_cm2", "c_cm2_reg",
+		"c_defer_ran", "c_defer_creg", "c_defer_z", "c_cm1_ran", "c_cm2_ran",
 		"c_inert_wrap", "c_inert", "c_latch_t", "c_land1", "c_land1_ind", "c_land1_t", "c_land1_sure", "c_land1_disp",
-		"c_land2", "c_land2_ind", "c_land2_t", "c_land2_sure", "c_land2_disp" };
+		"c_land2", "c_land2_ind", "c_land2_t", "c_land2_sure", "c_land2_disp", "c_guard", "c_guard_reg", "c_guard_nz",
+		"c_hoist", "c_hoist_n", "c_hoisted",
+		"c_spany", "c_sphead", "c_spkind", "c_spforce", "c_spmasked", "c_spbuf", "c_spmoved", "c_sphoist", "c_spback", "c_spback_disp",
+		"c_spexit_disp", "c_spwreg", "c_spwz", "c_spsave", "c_spsreg" };
 
 	public C6000PacketStagingAnalyzer() {
 		super("C6000 Packet Staging",
@@ -151,9 +156,25 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 	private static Register[] hardwareFields(ghidra.program.model.lang.Language language) {
 		if (language.getRegister("c_staged") == null) return new Register[0];
 		List<Register> fields = new ArrayList<>();
-		for (String name : new String[] { "c_staged", "c_cm1", "c_cm2", "c_inert_wrap", "c_inert", "c_land1", "c_land2" })
-			fields.add(language.getRegister(name));
+		for (String name : STAGED_OR_LATCHED) fields.add(language.getRegister(name));
+		for (String name : new String[] { "c_guard", "c_hoist", "c_hoisted", "c_spany" }) fields.add(language.getRegister(name));
 		return fields.toArray(Register[]::new);
+	}
+
+	/** The fields that mark an instruction staged or part of a latched branch. */
+	private static final String[] STAGED_OR_LATCHED = { "c_staged", "c_cm1", "c_cm2", "c_inert_wrap", "c_inert", "c_land1", "c_land2" };
+
+	/** Is this instruction staged, or a latched branch or its landing? Its p-code is then more than the hardware instruction's. */
+	static boolean stagedOrLatched(Instruction ins) {
+		Program program = ins.getProgram();
+		if (program.getRegister("c_staged") == null) return false;
+		var value = ins.getRegisterValue(program.getLanguage().getContextBaseRegister());
+		if (value == null) return false;
+		for (String name : STAGED_OR_LATCHED) {
+			BigInteger set = value.getRegisterValue(program.getRegister(name)).getUnsignedValue();
+			if (set != null && set.signum() != 0) return true;
+		}
+		return false;
 	}
 
 	/**
@@ -312,8 +333,9 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 		return flow.isJump() || flow.isCall() || flow.isTerminal() || ins.getPrototype().hasDelaySlots();
 	}
 
-	/** One staged write: the member that writes, its register, and the member after which the result is committed. */
-	private record Stage(Instruction writer, int[] registers, Instruction committer) {}
+	/** One staged write: the member that writes, its register, and the member after which the result is committed.
+	 *  {@code carriers}: writers on other ways to the committer, held for the same commit (C6000ResultsInFlight.carried). */
+	private record Stage(Instruction writer, int[] registers, Instruction committer, List<Instruction> carriers) {}
 
 	/** Where the write {@code writer} holds for {@code register} is committed: the first instruction after it that carries the commit; null if none. */
 	static Address committed(Program program, Instruction writer, Varnode register) {
@@ -345,6 +367,8 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 				if (registers == null || transfer(writer) ||
 					mine.stream().anyMatch(r -> !r.register().equals(mine.get(0).register()))) continue;
 				Instruction last = mine.get(mine.size() - 1).reader();
+				// In a software loop one of the two may run on the first pass only: the commit would then go without its write.
+				if (field(writer, "c_spmasked") != field(last, "c_spmasked")) continue;
 				Stage before = byWriter.get(writer.getAddress());
 				// A write already held for its own packet is held on for the same register only.
 				if (before != null && (!java.util.Arrays.equals(before.registers(), registers) ||
@@ -354,20 +378,24 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 					commits.merge(last.getAddress(), -registers.length, Integer::sum);
 					continue;
 				}
+				List<Instruction> carriers = mine.stream().flatMap(r -> r.carriers().stream()).distinct().toList();
 				if (before != null) commits.merge(before.committer().getAddress(), -registers.length, Integer::sum);
-				byWriter.put(writer.getAddress(), new Stage(writer, registers, last));
+				byWriter.put(writer.getAddress(), new Stage(writer, registers, last, carriers));
 			}
 		}
 		List<Stage> stages = new ArrayList<>(byWriter.values());
+		// A writer held for another way's commit must have none of its own, and that commit no condition.
+		stages.removeIf(s -> !s.carriers().isEmpty() && (runs(program, s) != null ||
+			s.carriers().stream().anyMatch(c -> byWriter.containsKey(c.getAddress()))));
 		Set<Address> align = unaligned(program, function);
-		Map<Address, Map<String, Integer>> wanted = wanted(stages);
+		Map<Address, Map<String, Integer>> wanted = wanted(program, stages);
 		for (Address at : align) wanted.computeIfAbsent(at, k -> new HashMap<>()).put(LDW_ALIGN, 1);
 		apply(program, function, wanted, monitor);
 		// Keep only what the p-code now does; anything else goes back and stays a warned hazard.
 		List<Stage> held = new ArrayList<>();
 		for (Stage stage : stages) if (holds(program, stage)) held.add(stage);
 		if (held.size() != stages.size()) {
-			wanted = wanted(held);
+			wanted = wanted(program, held);
 			for (Address at : align) wanted.computeIfAbsent(at, k -> new HashMap<>()).put(LDW_ALIGN, 1);
 			apply(program, function, wanted, monitor);
 		}
@@ -656,14 +684,27 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 		return marked;
 	}
 
-	private static Map<Address, Map<String, Integer>> wanted(List<Stage> stages) {
+	private static Map<Address, Map<String, Integer>> wanted(Program program, List<Stage> stages) {
 		Map<Address, Map<String, Integer>> wanted = new TreeMap<>();
 		for (Stage stage : stages) {
+			for (Instruction carrier : stage.carriers()) {
+				var held = wanted.computeIfAbsent(carrier.getAddress(), k -> new HashMap<>());
+				held.put("c_staged", 1);
+				held.put("c_defer", 1);
+				held.put("c_defer_reg", stage.registers()[0]);
+				if (stage.registers().length == 2) held.put("c_defer_pair", 1);
+			}
 			var writer = wanted.computeIfAbsent(stage.writer().getAddress(), k -> new HashMap<>());
 			writer.put("c_staged", 1);
 			writer.put("c_defer", 1);
 			writer.put("c_defer_reg", stage.registers()[0]);
 			if (stage.registers().length == 2) writer.put("c_defer_pair", 1);
+			int[] runs = runs(program, stage);
+			if (runs != null) {
+				writer.put("c_defer_ran", 1);
+				writer.put("c_defer_creg", runs[0]);
+				writer.put("c_defer_z", runs[1]);
+			}
 			var committer = wanted.computeIfAbsent(stage.committer().getAddress(), k -> new HashMap<>());
 			// A branch commits after its own reads, inside its delay table; anything else in the wrapper.
 			if (!transfer(stage.committer())) committer.put("c_staged", 1);
@@ -671,9 +712,36 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 				String slot = committer.containsKey("c_cm1") ? "c_cm2" : "c_cm1";
 				committer.put(slot, 1);
 				committer.put(slot + "_reg", register);
+				if (runs != null) committer.put(slot + "_ran", 1);
 			}
 		}
 		return wanted;
+	}
+
+	/** The creg (SPRUFE8B Table 3-9) of each predicate register. */
+	private static final Map<String, Integer> CREG = Map.of("B0", 1, "B1", 2, "B2", 3, "A1", 4, "A2", 5, "A0", 6);
+
+	/**
+	 * Where another member after the holder, up to the committer, writes the held register too, the
+	 * {creg, z} of the holder's predicate; null where the commit may stay unconditional. On the hardware
+	 * the two do not both write (complementary predicates, SPRUFE8B 3.6; or a late result that lands
+	 * after the other write, 3.4), so the commit moves the result only where the holder ran: a holder
+	 * that does not run must not write the old value back over the other member's result.
+	 */
+	private static int[] runs(Program program, Stage stage) {
+		if (stage.registers().length != 1) return null;
+		String predicate = C6000CallAnalyzer.predicate(hardware(stage.writer()));
+		if (predicate == null) return null;
+		Integer creg = CREG.get(predicate.replace("!", ""));
+		if (creg == null) return null;
+		int index = stage.registers()[0];
+		Register held = program.getRegister((index >= 32 ? "B" : "A") + (index & 31));
+		Address end = stage.committer().getAddress();
+		for (Instruction at = stage.writer().getNext(); at != null && at.getAddress().compareTo(end) <= 0; at = at.getNext())
+			for (Object o : hardware(at).getResultObjects())
+				if (o instanceof Register r && (r.equals(held) || held.equals(r.getBaseRegister()) || r.contains(held)))
+					return new int[] { creg, predicate.startsWith("!") ? 1 : 0 };
+		return null;
 	}
 
 	/** Set the staging fields of every instruction in the function to {@code wanted}, zero elsewhere. */
@@ -706,6 +774,8 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 		Instruction writer = program.getListing().getInstructionAt(stage.writer().getAddress());
 		Instruction committer = program.getListing().getInstructionAt(stage.committer().getAddress());
 		if (writer == null || committer == null) return false;
+		for (Instruction carrier : stage.carriers())
+			if (!holds(program, new Stage(carrier, stage.registers(), stage.committer(), List.of()))) return false;
 		for (int register : stage.registers()) {
 			String name = (register >= 32 ? "B" : "A") + (register & 31);
 			Register real = program.getRegister(name), held = program.getRegister("C6000_NEW_" + name);
