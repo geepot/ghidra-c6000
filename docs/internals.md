@@ -449,6 +449,20 @@ and a store there before such a call is no sign of an argument. Ghidra places a 
 relative to SP+4, so a typed 8-byte argument that comes first on the stack is shown at SP+4,
 where the compilers use SP+8.
 
+`C6000PrototypeAnalyzer` (`C6000 Prototypes`) sets the prototype of each function whose signature
+nobody has set, after every other analyzer and callees first. It weighs two sides:
+
+* **The callers' instructions.** For each argument register, how many call sites write it on the way to
+  the call or in its delay slots, how many show it unset by an earlier call, and how many hand on their
+  own; and how many read A4 or A5 behind the call before writing it. All instructions of an execute
+  packet read before any result lands (SPRUFE8B 3.5), so reads and writes are taken per packet.
+* **The function's own decompiled code.** Which argument registers it really uses, and whether it
+  computes A5 of a result itself.
+
+Arguments are positional (SPRAB89B 3.3), so an unused one below a used one stays as a placeholder. A
+function that jumps on through a register or straight into other code hands on every argument register,
+so its prototype is left open.
+
 ## Function ID
 
 `tools/gen_fid.py` builds a Function ID database from a TI run-time library. The
