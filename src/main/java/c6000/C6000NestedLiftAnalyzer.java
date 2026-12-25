@@ -78,6 +78,9 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			if (C6000ProgramActions.hasActiveReview(program, function)) continue;
 			lifted += thread(program, walker, function, monitor);
 			Set<Address> tried = new HashSet<>();
+			// Refused for a branch in the code a jump goes to: tried again once more of the function is latched.
+			Set<Address> waiting = new HashSet<>();
+			int latched = 0, before = 0;
 			boolean again = true;
 			// A lifting decodes its stretch again, so start over after each one.
 			while (again) {
@@ -93,6 +96,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 							!walker.entersFunction(branch)) ||
 						walker.nativeMismatch(branch) == null) continue;
 					var plan = walker.liftPlan(branch);
+					if (plan == null && walker.awaits) waiting.add(branch.getAddress());
 					if (plan == null || walker.liftMismatch(plan, branch) != null) continue;
 					boolean narrowed = walker.narrowed, cut = walker.cutAtCallp;
 					try {
@@ -105,6 +109,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 									plan.first().getMinAddress() + " to " + plan.last() + ", and that nothing names, would lose its call; " +
 									"a function declared there before analysis is compared, and warned if the plan does not hold for it");
 							lifted++;
+							latched++;
 							again = true;
 							// A landing the lifting made sure ends the flow there: code behind it that the
 							// entry no longer reaches leaves the body (shrinkToReach).
@@ -118,6 +123,12 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 					catch (Exception e) {
 						log.appendMsg(getName(), "left " + branch.getAddress() + " as it was: " + e.getMessage());
 					}
+				}
+				if (!again && latched > before && !waiting.isEmpty()) {
+					tried.removeAll(waiting);
+					waiting.clear();
+					before = latched;
+					again = true;
 				}
 			}
 		}
@@ -723,6 +734,21 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		return false;
 	}
 
+	/** The first of an instruction's two landings the fields to write do not fill yet. */
+	private static String freeLanding(Program program, Map<Register, BigInteger> land) {
+		return land.containsKey(program.getRegister("c_land1")) ? "c_land2" : "c_land1";
+	}
+
+	/** {@code held}, a landing the instruction at {@code at} carries already, into the fields to write there. */
+	private static void putLanding(Program program, Map<Register, BigInteger> land, String slot, Address at,
+			C6000CallAnalyzer.Walker.Landing held) {
+		put(program, land, slot, held.kind() == 4 ? 3 : held.kind());
+		put(program, land, slot + "_t", held.slot());
+		put(program, land, slot + "_ind", held.target() == null ? 1 : 0);
+		put(program, land, slot + "_sure", held.sure() ? 1 : 0);
+		put(program, land, slot + "_disp", held.target() == null ? 0 : (int) ((held.target().getOffset() - (at.getOffset() & ~31L)) / 2));
+	}
+
 	private static boolean lift(Program program, C6000CallAnalyzer.Walker walker, final C6000CallAnalyzer.Walker.Lifting planned,
 			Instruction outer) throws Exception {
 		return lift(program, walker, planned, outer, false);
@@ -743,8 +769,8 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		for (Instruction insn : program.getListing().getInstructions(new ghidra.program.model.address.AddressSet(start, plan.last()), true))
 			for (var held : walker.landingsAt(insn.getMinAddress()))
 				if (planned.latches().stream().noneMatch(l -> l.land().getMinAddress().equals(insn.getMinAddress()) &&
-						(l.kind() == held.kind() && java.util.Objects.equals(l.target(), held.target())) &&
-						(!beside || own(program, l, held)))) {
+						(own(program, l, held) || !beside && l.kind() == held.kind() && java.util.Objects.equals(l.target(), held.target()) &&
+							!others(program, planned, held)))) {
 					foreign.computeIfAbsent(insn.getMinAddress(), k -> new ArrayList<>()).add(held);
 					theirs.add(held.slot());
 				}
@@ -755,13 +781,13 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			Address at = latch.land().getMinAddress();
 			if (at.compareTo(start) >= 0 && at.compareTo(plan.last()) <= 0 || foreign.containsKey(at)) continue;
 			for (var held : walker.landingsAt(at)) {
-				boolean again = planned.latches().stream().anyMatch(l -> l.land().getMinAddress().equals(at) && l.slot() == held.slot() &&
-					C6000PacketStagingAnalyzer.inert(program.getListing().getInstructionAt(l.branch().getMinAddress())));
-				if (again) continue;
+				if (planned.latches().stream().anyMatch(l -> l.land().getMinAddress().equals(at) && own(program, l, held))) continue;
 				foreign.computeIfAbsent(at, k -> new ArrayList<>()).add(held);
 				theirs.add(held.slot());
 			}
 		}
+		// And the latches of a stretch the plan's runs go through with one of its own still set.
+		theirs.addAll(planned.beside().slots());
 		// So does a branch another stretch latched: relifting this one without its fields would make
 		// it a native branch again and leave its landing with nothing to land.
 		Map<Address, Instruction> latchedBefore = new TreeMap<>();
@@ -770,6 +796,15 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 				latchedBefore.put(insn.getMinAddress(), insn);
 				theirs.add(C6000PacketStagingAnalyzer.field(insn, "c_latch_t"));
 			}
+		for (var latch : planned.latches()) {
+			Address at = latch.land().getMinAddress();
+			Instruction site = program.getListing().getInstructionAt(at);
+			if ((at.compareTo(start) < 0 || at.compareTo(plan.last()) > 0) && site != null && C6000PacketStagingAnalyzer.inert(site) &&
+				planned.latches().stream().noneMatch(l -> l.branch().getMinAddress().equals(at))) {
+				latchedBefore.put(at, site);
+				theirs.add(C6000PacketStagingAnalyzer.field(site, "c_latch_t"));
+			}
+		}
 		if (!theirs.isEmpty()) {
 			Set<Integer> used = new HashSet<>(theirs);
 			for (var latch : plan.latches()) used.add(latch.slot());
@@ -786,7 +821,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 				List<C6000CallAnalyzer.Walker.Latch> latches = new ArrayList<>();
 				for (var latch : plan.latches()) latches.add(new C6000CallAnalyzer.Walker.Latch(latch.branch(),
 					renumbered.getOrDefault(latch.slot(), latch.slot()), latch.land(), latch.kind(), latch.target(), latch.sure()));
-				plan = new C6000CallAnalyzer.Walker.Lifting(plan.first(), plan.last(), latches);
+				plan = new C6000CallAnalyzer.Walker.Lifting(plan.first(), plan.last(), latches, planned.beside());
 			}
 		}
 		Map<Address, Map<Register, BigInteger>> fields = new TreeMap<>();
@@ -798,7 +833,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			put(program, branch, "c_latch_t", C6000PacketStagingAnalyzer.field(entry.getValue(), "c_latch_t"));
 			put(program, branch, "c_flow_delay", 0);
 		}
-		// The other stretch's landings first, as they were.
+		// The other stretch's landings first, as they were; but a jump that always goes last, behind this one's.
 		for (var entry : foreign.entrySet()) {
 			Address at = entry.getKey();
 			var land = fields.computeIfAbsent(at, k -> new HashMap<>());
@@ -813,12 +848,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			else put(program, land, "c_staged", 1);
 			for (var held : entry.getValue()) {
 				if (landings.merge(at, 1, Integer::sum) > 2) return drop(program, outer, "the instruction at " + at + " would carry three landings");
-				String slot = landings.get(at) == 1 ? "c_land1" : "c_land2";
-				put(program, land, slot, held.kind() == 4 ? 3 : held.kind());
-				put(program, land, slot + "_t", held.slot());
-				put(program, land, slot + "_ind", held.target() == null ? 1 : 0);
-				put(program, land, slot + "_sure", held.sure() ? 1 : 0);
-				put(program, land, slot + "_disp", held.target() == null ? 0 : (int) ((held.target().getOffset() - (at.getOffset() & ~31L)) / 2));
+				if (!held.goesLast()) putLanding(program, land, freeLanding(program, land), at, held);
 			}
 		}
 		for (var latch : plan.latches()) {
@@ -833,7 +863,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			var land = fields.computeIfAbsent(at, k -> new HashMap<>());
 			int count = landings.merge(at, 1, Integer::sum);
 			if (count > 2) return drop(program, outer, "the instruction at " + at + " would carry three landings, another stretch's among them");
-			String slot = count == 1 ? "c_land1" : "c_land2";
+			String slot = freeLanding(program, land);
 			// A plain instruction carries the landing in its wrapper; a latched branch in its own ending.
 			if (!land.containsKey(program.getRegister("c_inert"))) put(program, land, "c_staged", 1);
 			put(program, land, slot, latch.kind() == 4 ? 3 : latch.kind());
@@ -845,6 +875,9 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 				return drop(program, outer, "the landing at " + at + " cannot reach " + latch.target());
 			put(program, land, slot + "_disp", (int) disp);
 		}
+		for (var entry : foreign.entrySet())
+			for (var held : entry.getValue()) if (held.goesLast())
+				putLanding(program, fields.get(entry.getKey()), freeLanding(program, fields.get(entry.getKey())), entry.getKey(), held);
 		// A user's own override of a branch stands.
 		for (var latch : plan.latches())
 			for (Reference ref : latch.branch().getReferencesFrom())
@@ -874,6 +907,11 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			for (Instruction insn : near)
 				if (!holding.contains(insn.getMinAddress()) && C6000PacketStagingAnalyzer.inert(insn) && walker.nativeMismatch(insn) == null)
 					holding.add(insn.getMinAddress());
+		}
+		// The stretch its runs go on through must go on holding too.
+		for (Address at : planned.beside().branches()) {
+			Instruction branch = program.getListing().getInstructionAt(at);
+			if (branch != null && walker.nativeMismatch(branch) == null) holding.add(at);
 		}
 		Set<Address> before = new HashSet<>();
 		for (Address at : fields.keySet()) {
@@ -1009,14 +1047,29 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			if (branch.isFallThroughOverridden()) branch.clearFallThroughOverride();
 			// Its landing says what it is; an override here would change a landing it carries for another branch.
 			branch.setFlowOverride(ghidra.program.model.listing.FlowOverride.NONE);
+			// A landing this row carries for an earlier branch keeps its reference: it is a way in.
+			Set<Address> landed = new HashSet<>();
+			for (var land : walker.landingsAt(branch.getMinAddress()))
+				if (land.target() != null) landed.add(land.target());
 			for (Reference ref : branch.getReferencesFrom()) {
 				if (!ref.getReferenceType().isFlow() || ref.getReferenceType().isFallthrough()) continue;
-				// Its register target's references go where the transfer now is.
+				if (landed.contains(ref.getToAddress())) continue;
+				// Its register target's references go where the transfer now is, as what it lands there:
+				// a jump the call landing makes is a call.
 				if (latch.target() == null) for (var site : plan.latches())
 					if (site.branch().getMinAddress().equals(branch.getMinAddress()))
-						program.getReferenceManager().addMemoryReference(site.land().getMinAddress(), ref.getToAddress(), ref.getReferenceType(), ref.getSource(), 0);
+						program.getReferenceManager().addMemoryReference(site.land().getMinAddress(), ref.getToAddress(),
+							site.kind() == 2 && ref.getReferenceType().isJump() ? ghidra.program.model.symbol.RefType.COMPUTED_CALL : ref.getReferenceType(),
+							ref.getSource(), 0);
 				program.getReferenceManager().delete(ref);
 			}
+		}
+		// So does a landing that is a call now and was a jump in an earlier lifting: an override made of that jump into
+		// a function (Ghidra's shared-return tail call) would return behind the call.
+		for (var latch : plan.latches()) {
+			Instruction land = latch.kind() == 2 ? program.getListing().getInstructionAt(latch.land().getMinAddress()) : null;
+			if (land != null && land.getFlowOverride() == ghidra.program.model.listing.FlowOverride.CALL_RETURN)
+				land.setFlowOverride(ghidra.program.model.listing.FlowOverride.NONE);
 		}
 		Instruction now = program.getListing().getInstructionAt(outer.getMinAddress());
 		keptWhy = now == null ? "its outer branch no longer decodes" : walker.nativeMismatch(now);
@@ -1144,10 +1197,37 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		return false;
 	}
 
-	/** The landing is there for the latch's own branch. */
+	/**
+	 * The landing is there for the latch's own branch, from an earlier lifting of it: the branch holds that latch in the
+	 * listing now. What it landed as then (a jump, where its target is only now known to be a function) and the latch the
+	 * new plan gives it may both differ.
+	 */
 	private static boolean own(Program program, C6000CallAnalyzer.Walker.Latch latch, C6000CallAnalyzer.Walker.Landing held) {
 		Instruction branch = program.getListing().getInstructionAt(latch.branch().getMinAddress());
 		return branch != null && C6000PacketStagingAnalyzer.inert(branch) && C6000PacketStagingAnalyzer.field(branch, "c_latch_t") == held.slot();
+	}
+
+	/**
+	 * A latched branch near the stretch that is none of the plan's holds the landing's latch and goes to its target: the
+	 * landing is that branch's, though one of the plan's lands there with the same target.
+	 */
+	private static boolean others(Program program, C6000CallAnalyzer.Walker.Lifting plan, C6000CallAnalyzer.Walker.Landing held) {
+		if (held.target() == null) return false;
+		var listing = program.getListing();
+		Instruction at = listing.getInstructionAt(plan.first().getMinAddress());
+		for (int n = 0; at != null && n < 2 * C6000CallAnalyzer.MAX_WINDOW; n++) {
+			Instruction prior = listing.getInstructionBefore(at.getMinAddress());
+			if (prior == null) break;
+			at = prior;
+		}
+		for (int n = 0; at != null && n < 6 * C6000CallAnalyzer.MAX_WINDOW; n++, at = listing.getInstructionAfter(at.getMaxAddress())) {
+			Address branch = at.getMinAddress();
+			if (!C6000PacketStagingAnalyzer.inert(at) || C6000PacketStagingAnalyzer.field(at, "c_latch_t") != held.slot() ||
+				plan.latches().stream().anyMatch(l -> l.branch().getMinAddress().equals(branch))) continue;
+			Address[] to = C6000PacketStagingAnalyzer.hardware(at).getDefaultFlows();
+			if (to.length == 1 && to[0].equals(held.target())) return true;
+		}
+		return false;
 	}
 
 	private static void put(Program program, Map<Register, BigInteger> fields, String name, int value) {
