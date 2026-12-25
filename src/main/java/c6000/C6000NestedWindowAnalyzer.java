@@ -135,7 +135,7 @@ public final class C6000NestedWindowAnalyzer extends AbstractAnalyzer {
 				Address[] to = C6000PacketStagingAnalyzer.hardware(branch).getDefaultFlows();
 				Function entered = to.length == 1 ? program.getFunctionManager().getFunctionAt(to[0]) : null;
 				if (entered == null || entered.equals(function)) continue;
-				if (walker.recognize(branch) != null || walker.splitLink == null) continue;
+				if (walker.recognize(branch) != null || walker.splitLink == null || walker.writesLink(branch)) continue;
 				bookmarks.setBookmark(branch.getMinAddress(), BookmarkType.WARNING, SPLIT, branch + " is reached with " + walker.splitLink +
 					", an address of " + function.getName() + ", in B3 on one path and with something else on another: " + entered.getName() +
 					" returns there on the first and to the caller's link on the other, but the jump is lifted one way, so " +
