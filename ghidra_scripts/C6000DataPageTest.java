@@ -3,7 +3,9 @@
 // data-page.py (args: one), data-page-two.py or data-page-other.py (args: none), after
 // auto-analysis with 0x1000 as the entry. one: B14 = 0x1180 at f (0x1020) and h (0x1040) and not
 // at boot (0x1000), and f's C reads the global at 0x118c with no unaff_B14. none: B14 has no
-// value at f, and its C keeps unaff_B14.
+// value at f, and its C keeps unaff_B14. data-page-late.py (prepare-late, then late): with only f as the
+// entry, B14 is unknown at f until the start-up code at 0x1000 is disassembled and analysis goes on;
+// then as one.
 
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.script.GhidraScript;
@@ -11,6 +13,17 @@ import ghidra.app.script.GhidraScript;
 public class C6000DataPageTest extends GhidraScript {
 	@Override
 	protected void run() throws Exception {
+		if (getScriptArgs()[0].equals("prepare-late")) {
+			currentProgram.getSymbolTable().addExternalEntryPoint(toAddr(0x1020L));
+			return;
+		}
+		if (getScriptArgs()[0].equals("late")) {
+			var before = currentProgram.getProgramContext().getValue(currentProgram.getRegister("B14"), toAddr(0x1020L), false);
+			if (before != null) throw new AssertionError("B14 at f before the start-up code is code: " + before);
+			disassemble(toAddr(0x1000L));
+			createFunction(toAddr(0x1000L), "boot");
+			analyzeChanges(currentProgram);
+		}
 		if (getScriptArgs()[0].equals("prepare")) {
 			// data-page-blocks.py: two images, each in a block of its own
 			currentProgram.getMemory().split(currentProgram.getMemory().getBlock(toAddr(0x1000L)), toAddr(0x1100L));
@@ -18,7 +31,7 @@ public class C6000DataPageTest extends GhidraScript {
 			return;
 		}
 		boolean blocks = getScriptArgs()[0].equals("blocks");
-		boolean one = getScriptArgs()[0].equals("one") || blocks;
+		boolean one = getScriptArgs()[0].equals("one") || getScriptArgs()[0].equals("late") || blocks;
 		var b14 = currentProgram.getRegister("B14");
 		var context = currentProgram.getProgramContext();
 		var atF = context.getValue(b14, toAddr(0x1020L), false);
