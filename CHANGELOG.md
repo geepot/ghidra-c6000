@@ -4,6 +4,157 @@
 
 ### Changed
 
+* `C6000 Nested Branch Lifting` and `C6000 Nested Delay Windows` take a nest for right only where it is right on every way
+  into it. A nest that ran as the hardware does behind the code in front of it was taken for right, also where a jump comes
+  in with another value of a predicate; it was neither lifted for that nor warned. And a jump that another branch may
+  overtake lands in that branch's code: what its own delay slots leave is not all that can arrive with it. Such a way in
+  now counts as one of which nothing is known. New fixture `latch-overtaken-jump`.
+
+* `C6000 Nested Branch Lifting` looks at every way into a stretch, not only at the code physically before it. Where
+  that code leaves a predicate zero, a branch on it was taken to go always, though a jump from elsewhere may bring the
+  other value. A landing is now sure only where it is on every way in, and a plan that does not hold on one of them is
+  made again with all of them. A way in through a jump also has the branches that jump leaves in flight, in its delay
+  slots, and nothing is taken to fall into a label behind a jump that always goes. A latched call's landing that no way
+  in sets is left out: a call behind a jump on the same register goes only where the jump goes too, and lands there, but
+  the C had it once more behind the packet next in address order, often as a loop. A call that returns to different
+  places by where it lands keeps each. New fixtures `latch-way-in` and `latch-gone-call`.
+
+* `C6000 Nested Branch Lifting` keeps the code a predicated call returns to in two cases where it was in no function
+  and missing from the C. A call among nested branches is told from a jump by its target's code, which must save `B3`
+  and take it back: the 16-bit push and pop (`STW .D2 B3,*B15--[2]`, `LDW .D2 *++B15[2],B3`) now count as that, as the
+  32-bit ones did. And a nest first lifted with the branch as a jump is lifted again as a call once its target is a
+  function: the first lifting's own landings were kept or counted as another stretch's, or its tail-call override
+  stayed, and the function ended at the call. New fixtures `call-return-push`, `call-return-relift` and
+  `call-return-relift-shared`.
+
+* `C6000 Nested Branch Lifting` takes a landing for one that is always made only where every path makes it. Two were
+  missed. After a call, a register held the callee's result, but the value written before the call was used, also for a
+  latched call and at the point it returns to (`SPRAB89B` 3.1.1, 3.2). And a path that leaves the stretch with nothing
+  in flight can fall onto a landing later. A jump there was shown as one that always goes, and the code behind it, calls
+  included, was in no function. New fixture `latch-sure-reach`.
+
+* `C6000 Nested Branch Lifting` lifts a chain of nests. Code like `if (a) f(); if (b) g();` compiles to windows that each
+  issue the next one's branch while one of their own is in flight, so no stretch up to the end of the first windows
+  closes, and all of them were refused and warned. The stretch now grows over the window that blocked it and is planned
+  again, up to eight times. New cases `winrun`, `threeway`, `callzero` and `valret` in `nested-window`, whose test now
+  reports every failing case, not the first.
+
+* New analyzer `C6000 Switch Analysis`, in place of Ghidra's `Decompiler Switch Analysis`, which the processor
+  specification now leaves off by default for these languages. Ghidra's decompiles on several threads, and each puts
+  its switches into the program as soon as it is done, so what was decoded could differ from run to run, up to a
+  stretch of code that was missing without a word. The new one does the same work, but puts the results in one after
+  the other, in address order, once all are there. A decompile that runs out of time is tried again alone, and
+  reported if that fails too. Ghidra logs `Analyzer 'Decompiler Switch Analysis' ... disabled by PSPEC file override`;
+  that is expected. A script that turned `Decompiler Switch Analysis` off has to turn this one off now. New fixture
+  `switch-order`.
+
+* `C6000 Prototypes` takes the functions that call each other in address order. Their order depended on object hashes,
+  so it could differ between runs. A decompile that runs out of time there or in `C6000 Entered Delay Windows` is
+  reported.
+
+* `C6000 Delay Slots` decodes a branch that was left out of the listing though its delay slot is there. Ghidra adds the
+  slots first and can stop before the branch; whether it does depends on the order code is reached in, which can differ
+  from one import to the next. The branch and all code only it leads to were then missing, without a warning. Only where
+  control goes to the branch's address. A failed attempt to decode a stretch again also puts back the delay slots past
+  its end, which clearing the last branch takes along, and what cannot be put back is logged. New fixture
+  `slot-without-branch`.
+
+* New analyzer `C6000 Prototypes`, on by default, behind every other one. It sets the prototype of each
+  function whose signature nobody has set, from evidence on both sides of its calls: which argument
+  registers the function's own code uses and its callers set, and whether callers read `A4` or `A5` after
+  the call (`SPRAB89B` 3.3, 3.4). A 64-bit argument or result then shows as one, not as `in_A5` or
+  `extraout_A5` beside half of it, and a call shows its arguments. Reads and writes are taken per execute
+  packet, whose instructions all read before any result lands, and the delay slots of jumps, returns and
+  calls count. A function that jumps on through a register gets no signature, and one that has a
+  signature keeps it. New fixtures `prototypes`, `wrapper-return`. See `docs/internals.md` and
+  `docs/limitations.md`.
+
+* A call through a stub in the caller's own code, which goes on to another function through a register, is a call
+  where the link is written for it: the function comes back by the calling convention, also where its own end is not
+  followed. It could be latched as a jump, and the code behind it was lost. New fixture `stub-call-link`.
+
+* `C6000 Returns` takes a branch through a copy of `B3` in a register a call may change as a return
+  where nothing its callees can run writes that register. Before, every path of a callee had to be
+  followed to its return, which failed for far-call trampolines and for hand-written helpers with
+  several branches in flight, and the branch was shown as a switch that could not be recovered. A
+  copy made in the delay slots of the function's first branch counts too, and so do the callees of
+  latched calls, which were not checked. New fixture `link-copy-return`.
+
+* `C6000 Code Pointers` no longer leaves a callback alone because code that no function owns reads or
+  writes its address: constant tracking that runs on past a function's end gives such code references that
+  are not its own. New fixture `code-pointer-stray`.
+
+* `C6000 Code Pointers` joins the halves of a callback's address in two cases it missed. Where a fetch
+  packet's header lies between the call that takes it and the `MVKH` beside it, the header no longer ends
+  the execute packet. And a branch no longer counts as a write of the register: the results Ghidra lists
+  for one are its delay slots', whose own rows are read. New fixtures `code-pointer-header`,
+  `code-pointer-slots`.
+
+* `C6000 Code Pointers` also finds an interrupt service table that `ISTP` is pointed at by an
+  address the code builds (`MVK`/`MVKH`) or loads from an initialized word, as start-up code
+  that keeps the table's address in a variable does. The table is at that address's 1K-byte
+  boundary (ISTB). A table can be copied to its address at run time (`SPRUFE8B` 5.1.2.2,
+  Example 5-1), so it is followed only where every path into the `MVC` gives the same address
+  and the table's 512 bytes are loaded, executable, and not yet code, data or a function. A
+  table's vectors, also those found from `PCE1`, are decoded within the table: a service fetch
+  packet is exactly 8 words (5.1.2.1), and the last one's delay slots no longer run on into
+  what follows (a bad-instruction error there kept Ghidra from typing the pointers behind it).
+  New fixture `interrupt-table-word`.
+
+* `C6000 Code Pointers` finds the routine of a switch that nothing calls, jumps to or names, as dead code
+  a linker keeps. The words of its table made each case a function of its own and left the routine
+  undecoded. Where the undecoded bytes just before a case hold the TI compiler's dispatch (`MVK`/`MVKH` of
+  the table's address, `LDW` through it, a branch to the word read), the routine is decoded from its entry
+  and made a function, and `C6000 Jump Tables` gives it its cases. New fixture `switch-head`.
+
+* The compiler specification lists the control registers whose state outlives a function as global: `CSR`,
+  `IER`, `IFR`, `ISTP`, `IRP`, `NRP`, `TSR`, `ITSR`, `NTSR`, `ECR`, `EFR`, `IERR`, `TSCL` and `TSCH`
+  (`SPRUFE8B` 2.8, 2.9). A write nothing read before the return, as `DINT`, `RINT` or `MVC` to `CSR`,
+  `IER` or `ICR` makes, was dead to the decompiler, so functions that enable or disable interrupts came
+  out empty. `AMR`, `FADCR` and `FMCR` stay as they were: the EABI fixes them at call boundaries.
+  New fixture `control-writes`.
+
+* `C6000 Data Page` runs on new instructions and decides again whenever they write B14, taking
+  back a value it gave before. It ran once, on the bytes, before code reached later (start-up
+  code found through a pointer in data) was disassembled, and then saw no load of B14 at all:
+  every function kept `unaff_B14`. New fixture `data-page-late`.
+
+* `C6000 Jump Tables` finds a guard's limit in a register that was set before the tree of compares the
+  guard is in, past what a look-back decodes, where it is the same on every way to the guard. New
+  fixture `switch-far-limit`.
+
+* `C6000 Jump Tables` finds three more shapes of switch, where instructions that do not run on the way to
+  the dispatch also write the index or the guard's flag: one predicated on a copy of an exit branch's
+  flag made beside that branch or behind it, not only before it; and one on the flag of a branch not
+  taken, where the jump the path comes in by tests that register too. Their cases had become functions
+  of their own. A compare that may not have run no longer bounds a table, unless it runs on its own
+  flag being zero. New fixture `switch-path-flags`.
+
+* `C6000 Jump Tables` reads a latched dispatch that lands on its own row, and removes flows to
+  addresses outside the program from a dispatch whose table it has. Ghidra's switch analysis may set
+  such flows from an intermediate listing; they stayed, and the function lost its cases. New fixture
+  `latched-switch-flows`.
+
+* `C6000 Jump Tables` also bounds a table by a signed range: the TI compiler tests a switch's
+  cases inside a tree of signed compares (`CMPGT idx,hi` whose flag branches away, `CMPGT lo,idx`
+  whose flag keeps the jump into the dispatch from going), not with one unsigned compare. A lower
+  and an upper compare of the index both keep the dispatch from issuing; the tightest of each
+  bounds the table, so the words behind it are not read as cases. A predicated compare counts
+  only where an earlier branch on the other sense of its flag was not taken. A compare's limit
+  is read as its execute packet reads it, before any member's result lands (`SPRUFE8B` 3.4), for
+  the unsigned guard too: a limit register written beside the compare still holds the old value.
+  The decompiler had given up ("Too many branches") and left the cases' code outside every
+  function, or split cases off as functions of their own. New fixtures `signed-range-switch`,
+  `signed-range-switch-protected`.
+
+* A predicated load in a protected fetch packet (header `PROT` bit) counts five cycles, like any other
+  load there, in every analysis. It was left untimed, as if its four NOP cycles might depend on the
+  predicate; but `SPRUFE8B` 3.10.2.2 adds them after each load, and the TI assembler folds the
+  `NOP 4` after a predicated load into that bit. `C6000 Packet Staging` held such a load's result
+  back past the packets that read it, and a branch with one in its delay slots had no complete
+  window, so the nested branches behind it were not lifted: a switch could be dispatched on the
+  value from before its own load. New fixtures `protected-load-branch`, `protected-load-window`.
+
 * `C6000 Device Memory Map`, in Auto, applies a device's map on the family's own evidence (the
   SYSCFG unlock, or addresses in three peripheral blocks with a system block among them) whether
   or not the code also builds the addresses of two megamodule parts. A C6747 firmware that

@@ -573,7 +573,7 @@ CASES = [
         B       .S2     B3
         NOP             5
 """),
-    # Not followed: the copy issues in the slots of the first branch, or beside it.
+    # A return: the copy issues in the slots of the first branch, or beside it, and runs whatever that does.
     ("cpyslot", False, """{n}:
         MV      .L1     A4,A1
   [!A1] B       .S1     {n}_r
@@ -582,7 +582,6 @@ CASES = [
         ADD     .L1     A4,3,A4
 {n}_r:
         ADD     .L1     A4,7,A4
-{n}_link:
         B       .S2     B9
         NOP             5
 """),
@@ -594,7 +593,6 @@ CASES = [
         ADD     .L1     A4,3,A4
 {n}_r:
         ADD     .L1     A4,7,A4
-{n}_link:
         B       .S2     B9
         NOP             5
 """),
@@ -2989,6 +2987,33 @@ CASES = [
 """ + RET + """{n}_y:
         ADDK    .S1     100,A4
 """ + RET),
+    # A call nested in a jump's window takes 7 from its delay slots and returns to a test of its
+    # result: MV A4,A0 at the return point holds h(7), not 7, so the second pair keeps both arms.
+    # a ? (h(7) ? 0x97 : h(0x33) + 0x40) : 0x10
+    ("valret", True, """{n}:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .L1     A4,A0
+  [!A0] B       .S1     {n}_x
+{n}_in:
+  [ A0] B       .S1     {n}_h
+        MVK     .S1     7,A4
+        NOP             3
+        ADDKPC  .S2     {n}_ret,B3,0
+{n}_ret:
+        MV      .L1     A4,A0
+  [ A0] B       .S1     {n}_y
+{n}_in2:
+  [!A0] B       .S1     {n}_h
+        MVK     .S1     0x33,A4
+        NOP             3
+        ADDKPC  .S2     {n}_r2,B3,0
+{n}_r2:
+        ADDK    .S1     0x40,A4
+""" + RET + """{n}_y:
+        ADDK    .S1     100,A4
+""" + RET + """{n}_x:
+        MVK     .S1     0x10,A4
+""" + RET),
     # Known-good (issue #110): callarm without the second jump, so the call keeps its whole window. a ? 2b + 16 : b + 7.
     ("callarm0", False, """{n}:
         STW     .D2T2   B3,*B15--[2]
@@ -3827,6 +3852,184 @@ CASES = [
         NOP
         NOP
 """),
+    # Three ways into w, each with its own A0: the last zeroes A3 just before w, the first two set it to 1.
+    # Address order from w meets the zeroing write first. A0 = a == -1 && (b || c & d);
+    # A0 ? h((h(7) ^ 5) + 0x30) + 0x40 : h(0x39) + 0x40; the XOR marks the path after the first call.
+    ("threeway", True, """{n}:
+        STW     .D2T2   B3,*B15--[2]
+||      MV      .L1     A4,A8
+        MV      .L2     B4,B0
+||      MV      .S1     A6,A4
+        MV      .L2     B6,B4
+{n}_in:
+  [ B0] MVK     .D1     1,A3
+||[ B0] MVK     .L1     -1,A4
+||[ B0] BNOP    .S1     {n}_w,2
+  [ B0] CMPEQ   .L1     A8,A4,A4
+  [ B0] AND     .L1     A3,A4,A0
+  [!B0] AND     .L1X    A4,B4,A0
+  [ A0] BNOP    .S1     {n}_w,3
+||[ A0] MVK     .D1     1,A3
+||[ A0] MVK     .L1     -1,A4
+  [ A0] CMPEQ   .L1     A8,A4,A4
+  [ A0] AND     .L1     A3,A4,A0
+        BNOP    .S1     {n}_w,3
+||      MVK     .L1     -1,A4
+||      MVK     .D1     0,A3
+        CMPEQ   .L1     A8,A4,A4
+        AND     .L1     A3,A4,A0
+{n}_w:
+  [!A0] BNOP    .S1     {n}_z,0
+||      MVK     .L1     9,A4
+||      MVK     .L2     0,B4
+        MVK     .S2     0x55,B5
+  [ A0] B       .S1     {n}_h
+  [!A0] B       .S1     {n}_h
+||[ A0] MVK     .L1     7,A4
+        NOP             2
+        ADDKPC  .S2     {n}_r,B3,1
+{n}_r:
+        B       .S1     {n}_h
+||      XOR     .L1     5,A4,A4
+        NOP             2
+{n}_z:
+        ADDK    .S1     0x30,A4
+||      ADDKPC  .S2     {n}_q,B3,2
+{n}_q:
+        ADDK    .S1     0x40,A4
+""" + RET),
+    # A delay-slot call whose slots set A4 = 0, tested at its return point: a jump there is not sure.
+    # The paths meet in a call reached from both (h(3)); only the side where h(0) != 0 calls h(0x12d) first.
+    # A10 and B10 live across the calls, so they are saved (EABI callee-saved).
+    ("callzero", True, """{n}:
+        STW     .D2T2   B3,*B15--[4]
+        STW     .D2T1   A10,*+B15[2]
+        STW     .D2T2   B10,*+B15[3]
+        MVK     .S1     0,A10
+||      MVK     .S2     0,B10
+        CMPEQ   .L1     0,A4,A0
+  [ A0] BNOP    .S1     {n}_m,0
+{n}_in:
+  [!A0] B       .S1     {n}_h
+  [ A0] B       .S1     {n}_h
+  [ A0] MVK     .S1     0x23,A3
+  [ A0] ADDK    .S1     1,A3
+        MVK     .S1     5,A4
+        ADDKPC  .S2     {n}_r1,B3,0
+{n}_r1:
+        B       .S1     {n}_h
+||      CMPEQ   .L1     0,A4,A0
+  [!A0] MVK     .L2     1,B10
+        MVK     .S1     0x23,A3
+        OR      .L1X    0,B10,A10
+||      ADDK    .S1     1,A3
+{n}_m:
+        ADD     .L2     4,B15,B6
+||      MVK     .S2     0,B8
+        MVK     .S1     0,A4
+||      ADDKPC  .S2     {n}_r,B3,0
+||      MVK     .L2     0,B4
+{n}_r:
+        CMPEQ   .L1     0,A4,A0
+||      MV      .L2X    A4,B4
+||      MVK     .S1     0x2d,A4
+||      MVK     .S2     0,B10
+  [ A0] MVK     .S1     0x5d,A6
+||[ A0] B       .S2     {n}_x
+  [!A0] B       .S1     {n}_h
+  [ A0] B       .S1     {n}_h
+  [ A0] MVK     .L1     0,A10
+        ADDK    .S1     0x100,A4
+  [ A0] MVK     .S2     0x94,B4
+        ADDKPC  .S2     {n}_r2,B3,0
+{n}_r2:
+        CMPEQ   .L1     0,A4,A0
+  [!A0] MVK     .L2     1,B10
+||      B       .S1     {n}_h
+        MVK     .S1     0x5d,A6
+        AND     .L1X    A10,B10,A3
+        EXTU    .S1     A3,16,16,A10
+||      MVK     .S2     0x94,B4
+{n}_x:
+        ADDK    .S2     1,B4
+        ADDKPC  .S2     {n}_e,B3,0
+||      MVK     .L1     3,A4
+{n}_e:
+        ADDK    .S1     0x40,A4
+        LDW     .D2T1   *+B15[2],A10
+        LDW     .D2T2   *+B15[3],B10
+        LDW     .D2T2   *++B15[4],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+"""),
+    # A call in the window of a jump to s, and a BNOP in that window whose landing comes in s's stretch.
+    # A write to B0 lies between the BNOP and s in address order, on the other path only.
+    # B0 does not survive the call (EABI): the jump to x at r leaves before it is read again.
+    # b == 4 ? (h(0x36) ? h(0x36) + 0x40 : V) : b == 5 ? U : V;  U: h(0x37) ? h(0x37) + 0x40 : V;
+    # V: h(10) ? 0x6e : h(0x2e) + 0x240 (MVK 0x2e sits in the jump's slots)
+    ("winrun", True, """{n}:
+        STW     .D2T2   B3,*B15--[4]
+        STW     .D2T2   B10,*+B15[2]
+        MV      .L2     B4,B10
+        MVK     .L2     0,B4
+||      MVK     .S1     0x36,A4
+        CMPEQ   .L2     4,B10,B0
+{n}_in:
+  [!B0] B       .S2     {n}_s
+||      MV      .L2     B0,B1
+||[!B0] MVK     .D2     0,B4
+||[!B0] MVK     .S1     0x37,A4
+  [ B0] B       .S1     {n}_h
+||[!B0] CMPEQ   .L2     5,B10,B0
+  [ B1] MVK     .L2     1,B0
+  [!B0] BNOP    .S1     {n}_t,2
+        ADDKPC  .S2     {n}_r,B3,0
+{n}_r:
+        MV      .L1     A4,A0
+  [ A0] B       .S1     {n}_x
+        MVK     .S1     0x36,A3
+        NOP             2
+  [!A0] CMPEQ   .L2     5,B10,B0
+        EXTU    .S1     A3,16,16,A5
+  [!B0] BNOP    .S2     {n}_t,2
+||      MVK     .S1     0x37,A4
+||      MVK     .L2     0,B4
+{n}_s:
+  [ B0] B       .S1     {n}_h
+  [!B0] B       .S1     {n}_h
+        NOP             1
+        ADDKPC  .S2     {n}_u,B3,2
+{n}_u:
+        MV      .L1     A4,A0
+||      MVK     .S1     0x37,A3
+  [ A0] BNOP    .S2     {n}_x,5
+||      EXTU    .S1     A3,16,16,A5
+        B       .S1     {n}_h
+        NOP             1
+{n}_t:
+        ADDKPC  .S2     {n}_v,B3,2
+        MVK     .L2     0,B4
+||      MVK     .L1     0xa,A4
+{n}_v:
+        MV      .L1     A4,A0
+  [ A0] BNOP    .S1     {n}_x,0
+  [!A0] B       .S1     {n}_h
+        MVK     .S1     0x2e,A4
+        MVK     .L2     0,B4
+        MVK     .L1     0xa,A5
+        NOP             1
+        ADDKPC  .S2     {n}_w,B3,0
+{n}_w:
+        ADDK    .S1     0x200,A4
+{n}_x:
+        ADDK    .S1     0x40,A4
+        LDW     .D2T2   *+B15[2],B10
+        LDW     .D2T2   *++B15[4],B3
+        NOP             4
+        B       .S2     B3
+        NOP             5
+"""),
 ]
 # Known-bads that native lifting now gets right by latching their branches (issue #73). What
 # their C must contain:
@@ -3903,14 +4106,22 @@ LIFTED = {
     # b ? (a ? a + 0x1f0 : 0x5d8) : (a ? a + 0x187 : 0x56f): the landing in twin's delay slot is carried
     "owntail": ["param_1 + 7;", "+ 0x568;"],
     # a ? 2b + 16 : b + 103: the call returns where B3 points, not to its listed fall-through
-    "callarm": ["param_2 + 3;", "return param_2 + 100;"],
-    "callarml0": ["param_2 + 3;", "return param_2 + 100;"],
+    "callarm": ["= param_2 + 3;", "callarm_h(param_2)", "+ 0x10;", "return iVar1 + 100;"],
+    "callarml0": ["= param_2 + 3;", "callarml0_h(param_2)", "+ 0x10;", "return iVar1 + 100;"],
+    # both arms of the test of h(7): the second call stays
+    "valret": ["valret_h(7)", "valret_h(0x33)", "+ 0x40", "0x97"],
+    "threeway": ["^ 5", "+ 0x30", "+ 0x40"],
+    "callzero": ["callzero_h(5)", "callzero_h(0x12d)", "callzero_h(3)"],
+    "winrun": ["winrun_h(", "0x36", "0x37", "+ 0x200"],
 }
 # What the C of a case that latches nothing must hold, and must not.
 PLAIN = {"nestown": ["+ 0x20", "+ 0x17"], "hdrsure": ["+ 0x25", "+ 0x1c"], "swmv": ["switch(", "+ 0x30", "+ 0x10", "+ 0x20"], "swidle": ["switch(", "+ 0x30", "+ 0x10", "+ 0x20"], "swfall": ["switch(", "+ 0x30", "+ 0x10", "+ 0x20"], "swcase": ["switch("], "ldtop": ["return"], "lnkpath": ["if (param_2 == 0)", "lnkpath_h(", "*param_3 = ", "do {"], "jtn": ["switch("], "alb": ["= param_1;", "= param_3;"], "ldlat": ["param_3 + 1"], "ld54m": ["== 5"], "lnkpathc": ["lnkpathc_h(", "*param_3 = "], "kpre0": ["kpre0_h(", "+ 0x10"], "kwp0": ["kwp0_h(", "+ 0x10"], "cpyret": ["return param_1 + 1;"], "cpycall": ["return iVar1 + 7;"], "cpyfar": ["return iVar1 + 7;"], "cpyti": ["return param_2 + 1;"],
-         "swtwo": ["switch(", "0x28"], "farlink": ["farlink_h(param_1 + 0x2d)", "+ 1;"], "twocall": ["(0,*param_1)", "(0,param_1[1])"],
-         **{name: ["(*param_3)(param_2)", "+ 9"] for name in ("mjoin", "mjoinp", "mjoinu")},
-         "mjoind": ["mjoind_h(param_2)", "+ 9"], "mjoinm": ["(*param_3)(param_2 + 1)", "+ 9"]}
+         "swtwo": ["switch(", "0x28"], "farlink": ["farlink_h(param_1 + 0x2d)", "+ 1;"], "twocall": ["(0,", "*param_1)", "param_1[1])"],
+         # a ? p(b + 7) + 9 : p(b << 3) + 9; C6000 Prototypes sets the signature, and the decompiler does not
+         # merge a parameter of a set signature with later writes to its register: the arms' value is iVar1
+         **{name: ["param_2 << 3", "param_2 + 7", "(*param_3)(iVar1)", "+ 9"] for name in ("mjoin", "mjoinp", "mjoinu")},
+         "mjoind": ["param_2 << 3", "param_2 + 7", "mjoind_h(iVar1)", "+ 9"],
+         "mjoinm": ["param_2 << 3", "param_2 + 7", "(*param_3)(iVar1 + 1)", "+ 9"]}
 ABSENT = {"twostub": ["0x32"], "comp": ["unaff_retaddr"], "zra": ["+ 0x60"], "ztail": ["+ 0x65"], "relloop": ["relloop_h(param_1 + param_3)"], "eptail": ["0x55", "param_5"], "eptailr": ["0x55", "void eptailr("], "hdrent": ["0x77"], "hdrstale": ["0x77"], "surert": ["0x3"], "rettwo": ["* 2", "<< 1"], "lnkclob": ["while", "do {"], "ldlat": ["* 2"], **{name: ["func_0x"] for name in ("lguard", "lguard0", "lafter")}, "lnewfn": ["lnewfn_h("], "cpyretp": ["return param_1 + 1;"], "a3arg": ["a3arg_h(7"], "mjoinf": ["+ 9"], "mjoinx": ["+ 9"], "mjoinj": ["+ 9"],
           **{name: ["return iVar1 + 7;"] for name in ("cpyclob", "cpyclobs", "cpybdec", "cpydeep", "cpyunk", "cpytwo")}}
 # Labels declared as functions too, as a symbol table or a seed list would, and what the C of the

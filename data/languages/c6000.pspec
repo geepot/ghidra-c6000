@@ -103,5 +103,10 @@
          (C6000SharedReturnAnalyzer) takes its place: the same analysis, which
          skips a branch with several computed targets. -->
     <property key="enableSharedReturnAnalysis" value="false"/>
+    <!-- Ghidra's Decompiler Switch Analysis puts what it finds into the program from
+         several threads at once, so what gets decoded could differ from run to run.
+         C6000 Switch Analysis (C6000SwitchAnalyzer) takes its place: the same work,
+         with the results put in one after the other, in address order. -->
+    <property key="Analyzers.Decompiler Switch Analysis" value="false"/>
   </properties>
 </processor_spec>
