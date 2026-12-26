@@ -317,6 +317,12 @@
 
 ### Fixed
 
+* The constant walk no longer makes data references to the low half of an MVK/MVKH address. It follows each unknown
+  predicate on its own, so one of its paths can run a predicated MVK and skip the MVKH that completes it; the load then
+  got a reference to the low half as well as to the address. Min absolute reference now defaults to the distance from
+  the ends of the address space to the nearest memory block, so such targets, never memory, are refused. New fixture
+  `min-absolute-reference`.
+
 * `C6000 Jump Tables` recovers a switch whose index, guard or a clobber of the index is predicated
   on a copy of the flag of a branch that leaves before the dispatch can issue. Where the dispatch
   runs, that branch was not taken, so its flag was zero (or, under [!R], nonzero) when it was

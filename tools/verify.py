@@ -133,6 +133,7 @@ CORE = [
     case("register-call", "RegisterCall", "C6000_REGISTER_CALL_OK", None, analysis=True),
     case("b3-call", "B3Call", "C6000_B3_CALL_OK", None, analysis=True),
     case("low-half-reference", "LowHalfReference", "C6000_LOW_HALF_REFERENCE_OK", None, analysis=True),
+    case("min-absolute-reference", "MinAbsoluteReference", "C6000_MIN_ABSOLUTE_REFERENCE_OK", None, analysis=True),
     case("branch-target-pointer", "BranchTargetPointer", "C6000_BRANCH_TARGET_POINTER_OK", None, analysis=True),
     case("table-fall", "TableFall", "C6000_TABLE_FALL_OK", None, analysis=True),
     case("entered-window", "EnteredWindow", "C6000_ENTERED_WINDOW_OK", None, analysis=True),
@@ -430,6 +431,8 @@ def main():
                     command += ["-preScript", "C6000B3CallTest.java", "prepare"]
                 elif fixture == "low-half-reference":
                     command += ["-preScript", "C6000LowHalfReferenceTest.java", "prepare"]
+                elif fixture == "min-absolute-reference":
+                    command += ["-preScript", "C6000MinAbsoluteReferenceTest.java", "prepare"]
                 elif fixture == "branch-target-pointer":
                     command += ["-preScript", "C6000BranchTargetPointerTest.java", "prepare"]
                 elif fixture == "table-fall":

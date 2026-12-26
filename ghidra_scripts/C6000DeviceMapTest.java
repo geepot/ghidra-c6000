@@ -143,9 +143,9 @@ public class C6000DeviceMapTest extends GhidraScript {
 			}
 			case "unlock", "refs" -> {
 				if (mode.equals("refs")) {
-					// The small integer's load: the first propagation pass reads it from 30h, before
+					// The small integer's load: the first propagation pass reads it from 2000h, before
 					// any block is made; the second pass must not take that away.
-					referenced("30h", 0x30L);
+					referenced("2000h", 0x2000L);
 					// The code reads L2 RAM at its local address: made there, the second mapped onto it.
 					mem("L2RAM", 0x00800000L, 0x10000, true);
 					mapped("L2RAM_GLOBAL", 0x11800000L, 0x10000, 0x00800000L);
