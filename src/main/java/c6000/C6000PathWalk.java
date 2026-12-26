@@ -825,7 +825,7 @@ final class C6000PathWalk {
 	private static Address landTarget(Instruction y, int n) {
 		if (C6000PacketStagingAnalyzer.field(y, "c_land" + n + "_ind") != 0) return null;
 		var field = y.getProgram().getRegister("c_land" + n + "_disp");
-		BigInteger v = field == null ? null : y.getValue(field, true);
+		BigInteger v = C6000PacketStagingAnalyzer.value(y, field, true);
 		if (v == null) return null;
 		long base = y.getAddress().getOffset() & ~0x1fL;
 		return y.getAddress().getNewAddress(base + (v.longValue() << 1));

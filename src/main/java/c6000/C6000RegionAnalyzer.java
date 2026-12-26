@@ -125,7 +125,7 @@ public final class C6000RegionAnalyzer extends AbstractAnalyzer {
 			Map<Register, BigInteger> change = new HashMap<>();
 			for (int i = 0; i < FIELDS.length; i++) {
 				Register field = program.getRegister(FIELDS[i]);
-				BigInteger now = ins.getValue(field, false);
+				BigInteger now = C6000PacketStagingAnalyzer.value(ins, field, false);
 				if ((now == null ? 0 : now.intValue()) != w[i]) change.put(field, BigInteger.valueOf(w[i]));
 			}
 			if (change.isEmpty()) continue;

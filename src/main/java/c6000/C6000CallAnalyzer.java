@@ -2540,13 +2540,13 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 
 		int field(Instruction insn, String name) {
 			Register register = program.getRegister(name);
-			var value = register == null ? null : insn.getValue(register, false);
+			var value = C6000PacketStagingAnalyzer.value(insn, register, false);
 			return value == null ? 0 : value.intValue();
 		}
 
 		private int signed(Instruction insn, String name) {
 			Register register = program.getRegister(name);
-			var value = register == null ? null : insn.getValue(register, true);
+			var value = C6000PacketStagingAnalyzer.value(insn, register, true);
 			return value == null ? 0 : value.intValue();
 		}
 
