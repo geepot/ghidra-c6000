@@ -4776,6 +4776,64 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		int[] issueCycles(List<Instruction> path) {
 			// A sequence built in issue order (land) carries its own cycles; address order says nothing there.
 			if (path == timedPath) return timedCycles;
+			return timed(path).cycles;
+		}
+
+		/**
+		 * A path's timing and what stable() asks of each of its instructions. The predicate proofs time the same
+		 * paths again for every fact and every query (stable, holdsDirect, zeroAt). Kept per path object with the
+		 * instructions it held, until the program changes: a list that holds others since is timed again.
+		 */
+		private final class Timed {
+			final Instruction[] held;
+			final int[] cycles;
+			private int[] delays;
+			private Register[] loads;
+
+			Timed(List<Instruction> path) {
+				held = path.toArray(new Instruction[0]);
+				cycles = issueCyclesNow(path);
+			}
+
+			boolean holds(List<Instruction> path) {
+				if (path.size() != held.length) return false;
+				for (int i = 0; i < held.length; i++) if (path.get(i) != held[i]) return false;
+				return true;
+			}
+
+			int delay(int i) {
+				if (delays == null) {
+					delays = new int[held.length];
+					for (int j = 0; j < held.length; j++) delays[j] = resultDelay(held[j]);
+				}
+				return delays[i];
+			}
+
+			Register load(int i) {
+				if (loads == null) {
+					loads = new Register[held.length];
+					for (int j = 0; j < held.length; j++) loads[j] = loadDestination(held[j]);
+				}
+				return loads[i];
+			}
+		}
+
+		private java.util.IdentityHashMap<List<Instruction>, Timed> timedMemo = new java.util.IdentityHashMap<>();
+		private long timedStamp = -1;
+
+		/** The path's Timed (never for the path being timed, timedPath). */
+		private Timed timed(List<Instruction> path) {
+			long stamp = program.getModificationNumber();
+			if (timedStamp != stamp || timedMemo.size() > 4_096) {
+				if (!timedMemo.isEmpty()) timedMemo = new java.util.IdentityHashMap<>();
+				timedStamp = stamp;
+			}
+			Timed known = timedMemo.get(path);
+			if (known == null || !known.holds(path)) timedMemo.put(path, known = new Timed(path));
+			return known;
+		}
+
+		private int[] issueCyclesNow(List<Instruction> path) {
 			int[] cycles = new int[path.size()];int cycle = 0, span = 1;
 			for (int i = 0; i < path.size(); i++) {
 				if (i > 0) {
@@ -5289,10 +5347,13 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			if (predicate == null) return false;
 			Register register = program.getRegister(predicate.replace("!", ""));
 			boolean nonzero = predicate.startsWith("!") != taken;
-			int[] cycles = issueCycles(path);
+			Timed timed = path == timedPath ? null : timed(path);
+			int[] cycles = timed == null ? issueCycles(path) : timed.cycles;
 			int first = cycles[Math.min(query, anchor)], last = cycles[Math.max(query, anchor)];
 			for (int i = 0; i < path.size(); i++) {
-				Instruction insn = path.get(i);int delay = resultDelay(insn);Register load = loadDestination(insn);
+				Instruction insn = path.get(i);
+				int delay = timed == null ? resultDelay(insn) : timed.delay(i);
+				Register load = timed == null ? loadDestination(insn) : timed.load(i);
 				if (delay == 0 || cycles[i] + delay < first || cycles[i] + delay >= last ||
 					(load != null ? !overlaps(load, register) : issueWrites(insn).stream().noneMatch(r -> overlaps(r, register)))) continue;
 				String guard = predicate(insn);
