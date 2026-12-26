@@ -4816,6 +4816,23 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				}
 				return loads[i];
 			}
+
+			private final Map<Register, int[]> landing = new HashMap<>(), writing = new HashMap<>();
+
+			/** The instructions whose result lands in {@code register}: a load's E5 destination, else what it writes. */
+			int[] landing(Register register) {
+				return landing.computeIfAbsent(register, r -> indices(j -> load(j) != null ? overlaps(load(j), r) :
+					issueWrites(held[j]).stream().anyMatch(w -> overlaps(w, r))));
+			}
+
+			/** The instructions that write {@code register} in issue (issueWrites). */
+			int[] writing(Register register) {
+				return writing.computeIfAbsent(register, r -> indices(j -> issueWrites(held[j]).stream().anyMatch(w -> overlaps(w, r))));
+			}
+
+			private int[] indices(java.util.function.IntPredicate take) {
+				return java.util.stream.IntStream.range(0, held.length).filter(take).toArray();
+			}
 		}
 
 		private java.util.IdentityHashMap<List<Instruction>, Timed> timedMemo = new java.util.IdentityHashMap<>();
@@ -5348,7 +5365,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			Register register = program.getRegister(predicate.replace("!", ""));
 			boolean nonzero = predicate.startsWith("!") != taken;
 			Timed timed = path == timedPath ? null : timed(path);
-			int[] cycles = timed == null ? issueCycles(path) : timed.cycles;
+			if (timed != null) return stable(timed, path, query, anchor, predicate, taken, register, nonzero);
+			int[] cycles = issueCycles(path);
 			int first = cycles[Math.min(query, anchor)], last = cycles[Math.max(query, anchor)];
 			for (int i = 0; i < path.size(); i++) {
 				Instruction insn = path.get(i);
@@ -5381,6 +5399,39 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				Long value = constantWrite(instruction, register);
 				if (value != null && ((value != 0) == nonzero) == (query >= anchor)) continue;
 				for (Register r : issueWrites(instruction)) if (overlaps(r, register)) return false;
+			}
+			return true;
+		}
+
+		/**
+		 * stable() on a kept path: the same two loops, over the instructions that write {@code register} only. Every
+		 * other instruction is skipped in both, so the outcome is the same.
+		 */
+		private boolean stable(Timed timed, List<Instruction> path, int query, int anchor, String predicate, boolean taken,
+				Register register, boolean nonzero) {
+			int[] cycles = timed.cycles;
+			int first = cycles[Math.min(query, anchor)], last = cycles[Math.max(query, anchor)];
+			for (int i : timed.landing(register)) {
+				int delay = timed.delay(i);
+				if (delay == 0 || cycles[i] + delay < first || cycles[i] + delay >= last) continue;
+				String guard = predicate(path.get(i));
+				boolean skipped = query >= anchor && guard != null &&
+					guard.replace("!", "").equals(register.getName()) && (guard.startsWith("!") ? !nonzero : nonzero) == false &&
+					(cycles[i] >= first || stable(path, i, anchor, predicate, taken));
+				if (!skipped) return false;
+			}
+			int low = Math.min(query, anchor), high = Math.max(query, anchor);
+			for (int i : timed.writing(register)) {
+				if (i < low) continue;
+				if (i >= high) break;
+				Instruction instruction = path.get(i);
+				if (cycles[i] == last) continue;
+				String p = predicate(instruction);
+				if (query >= anchor && p != null && p.replace("!", "").equals(register.getName()) &&
+					(p.startsWith("!") ? !nonzero : nonzero) == false) continue;
+				Long value = constantWrite(instruction, register);
+				if (value != null && ((value != 0) == nonzero) == (query >= anchor)) continue;
+				return false;
 			}
 			return true;
 		}
