@@ -5646,26 +5646,23 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 	 * C64x+ multiply latency; an overestimate only loses a call proof.
 	 */
 	static int resultDelay(Instruction insn) {
-		String name = baseName(insn);
-		if (loadDestinationName(name)) return 4;
-		int dot = name.indexOf('.');
-		String op = dot < 0 ? name : name.substring(0, dot);
-		if (LONG_DELAY.containsKey(op)) return LONG_DELAY.get(op);
-		if (THREE_DELAY.contains(op)) return 3;
-		if (ONE_DELAY.contains(op)) return 1;
-		return dot >= 0 && name.startsWith("M", dot + 1) ? 3 : 0;
+		return names(insn).resultDelay();
 	}
 
 	/** {@link #resultDelay} where the instruction's own table gives it; -1 where it is only the estimate for a multiplier unit. */
 	static int exactResultDelay(Instruction insn) {
-		String name = baseName(insn);
+		return names(insn).exactResultDelay();
+	}
+
+	/** The delay of an instruction named {@code name} (its base name); {@code exact}: -1 for a multiplier unit's estimate. */
+	private static int resultDelay(String name, boolean exact) {
 		if (loadDestinationName(name)) return 4;
 		int dot = name.indexOf('.');
 		String op = dot < 0 ? name : name.substring(0, dot);
 		if (LONG_DELAY.containsKey(op)) return LONG_DELAY.get(op);
 		if (THREE_DELAY.contains(op)) return 3;
 		if (ONE_DELAY.contains(op)) return 1;
-		return dot >= 0 && name.startsWith("M", dot + 1) ? -1 : 0;
+		return dot >= 0 && name.startsWith("M", dot + 1) ? (exact ? -1 : 3) : 0;
 	}
 
 	private static boolean loadDestinationName(String name) {
@@ -5688,7 +5685,31 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		catch (MemoryAccessException unavailable) { return true; }
 	}
 
-	private static final Map<InstructionPrototype, String> MNEMONICS = java.util.Collections.synchronizedMap(new WeakHashMap<>());
+	/** What the name of a prototype's instructions says: kept per prototype (see {@link #mnemonic}). */
+	private record Names(String mnemonic, String base, int resultDelay, int exactResultDelay) {
+		static Names of(String mnemonic) {
+			String base = C6000CallAnalyzer.base(mnemonic);
+			return new Names(mnemonic, base, C6000CallAnalyzer.resultDelay(base, false), C6000CallAnalyzer.resultDelay(base, true));
+		}
+	}
+
+	/**
+	 * Prototypes belong to the language and are few (one per constructor combination), so they are held
+	 * strongly: a synchronized weak map hashed and compared them on every one of the many calls.
+	 */
+	private static final java.util.concurrent.ConcurrentHashMap<InstructionPrototype, Names> MNEMONICS =
+		new java.util.concurrent.ConcurrentHashMap<>();
+
+	/** The names of {@code insn}: kept for its prototype, or made afresh where its mnemonic holds operand text. */
+	private static Names names(Instruction insn) {
+		InstructionPrototype prototype = insn.getPrototype();
+		Names known = MNEMONICS.get(prototype);
+		if (known != null) return known;
+		String text = insn.getMnemonicString();
+		Names names = Names.of(text);
+		if (text.indexOf(' ') < 0 && text.indexOf(',') < 0) MNEMONICS.put(prototype, names);
+		return names;
+	}
 
 	/**
 	 * {@code insn.getMnemonicString()}, which prints it from the parse tree on every call. A mnemonic
@@ -5699,16 +5720,16 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 	 * instruction asked would answer for all of them.
 	 */
 	static String mnemonic(Instruction insn) {
-		String known = MNEMONICS.get(insn.getPrototype());
-		if (known != null) return known;
-		String text = insn.getMnemonicString();
-		if (text.indexOf(' ') < 0 && text.indexOf(',') < 0) MNEMONICS.put(insn.getPrototype(), text);
-		return text;
+		return names(insn).mnemonic();
 	}
 
 	/** Mnemonic without a predicate prefix or the compact underscore marker. */
 	static String baseName(Instruction insn) {
-		String name = mnemonic(insn);
+		return names(insn).base();
+	}
+
+	private static String base(String mnemonic) {
+		String name = mnemonic;
 		int predicate = name.indexOf(']');
 		if (predicate >= 0) name = name.substring(predicate + 1);
 		return name.startsWith("_") ? name.substring(1) : name;

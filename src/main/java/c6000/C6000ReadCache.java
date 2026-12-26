@@ -49,7 +49,8 @@ final class C6000ReadCache<K, V> {
 		Program owner = C6000Recording.raw(program);
 		long now = owner.getModificationNumber();
 		if (of.get() != owner || stamp != now || answers.size() > capacity) {
-			answers.clear();
+			// A new map: clear() wipes the whole table, which keeps the size it grew to.
+			if (!answers.isEmpty()) answers = fresh();
 			of = new java.lang.ref.WeakReference<>(owner);
 			stamp = now;
 		}

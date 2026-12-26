@@ -190,7 +190,9 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 		Program owner = ins.getProgram();
 		long stamp = owner.getModificationNumber();
 		if (flowOf.get() != owner || flowStamp != stamp || flowCache.size() > 200_000) {
-			flowCache.clear();
+			// A new map: IdentityHashMap.clear() wipes its whole table, which keeps the size it grew to,
+			// and the stamp changes after every write.
+			if (!flowCache.isEmpty()) flowCache = new java.util.IdentityHashMap<>();
 			flowOf = new java.lang.ref.WeakReference<>(owner);
 			flowStamp = stamp;
 		}
