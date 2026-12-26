@@ -15,6 +15,7 @@ import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Program;
 import ghidra.program.model.symbol.Reference;
 import ghidra.program.util.ProgramChangeRecord;
+import ghidra.program.util.ProgramEvent;
 
 /**
  * The addresses a program changed since the last {@link #take}: code, references (both ends),
@@ -91,8 +92,25 @@ final class C6000ChangeTracker implements DomainObjectListener {
 				var f = getFunctionAt(change);
 				if (f != null) placed |= function(f);
 			}
+			// A change that names no memory address and that no proof can read leaves every proof as it was.
+			if (!placed && unread(change)) continue;
 			if (!placed) unplaced++;
 		}
+	}
+
+	/**
+	 * A change with no memory address that no proof can depend on: proofs look things up by memory address only
+	 * (instructions, functions, references, symbols and bookmarks at an address, the context, memory). A symbol
+	 * change placed nowhere is one of a symbol with no memory address (a namespace, a parameter or local in
+	 * register or stack storage, an external); a data type, a source archive or a bookmark type added defines
+	 * something and changes nothing at an address.
+	 */
+	private static boolean unread(ProgramChangeRecord change) {
+		if (!(change.getEventType() instanceof ProgramEvent event)) return false;
+		return switch (event) {
+			case DATA_TYPE_ADDED, SOURCE_ARCHIVE_ADDED, SOURCE_ARCHIVE_CHANGED, BOOKMARK_TYPE_ADDED -> true;
+			default -> event.name().startsWith("SYMBOL_");
+		};
 	}
 
 	/** The function whose entry {@code change} names; the program is held weakly, like the tracker map holds it. */
