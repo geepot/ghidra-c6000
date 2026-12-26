@@ -359,6 +359,15 @@ nothing reading or writing the register first and no branch landing in between
 so only branches issued in the five cycles before the MVK can land inside that window.
 A gap, a fetch-packet header, IDLE or a loop-buffer instruction keeps the reference.
 
+The constant walk follows each unknown predicate on its own, so one of its paths can run an
+MVK and skip the MVKH that completes it, under the same predicate. The analyzer's Min
+absolute reference defaults to the distance from the ends of the address space to the
+nearest memory block (at least Ghidra's 4), and a target below it or as near the top is
+refused. A low half alone is below 0x10000 or at 0xffff8000 and up, so where no block lies
+that close to an end it never becomes a reference. The distance is taken from the memory as
+each analysis run starts, since options are registered before the loader makes the blocks; a
+value set in the options stands.
+
 The synthetic fixtures exercise these behaviors in both endian modes:
 
 | Fixture | Checks |

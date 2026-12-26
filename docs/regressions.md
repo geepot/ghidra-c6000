@@ -740,6 +740,16 @@ call's delay slots (1028). It must keep it when the MVKH completes the same addr
 lands before the MVKH issues, and when the MVKH would issue in the sixth cycle, where a
 `B` beside the MVK lands (10a0) (SPRUFE8B pp. 380, 383, 4.2.6).
 
+## Low halves outside memory
+
+`min-absolute-reference.py IMAGE [be]` and `C6000MinAbsoluteReferenceTest.java` (with
+`prepare` as a pre-script, which declares `f` and an uninitialized block at 0x10000) check
+`asm6x` 8.5.0 words in which `[B0] MVK`/`[B0] MVKH` pairs build 0x10100 and 0x1f100 for two
+`[B0] LDW`s. The constant walk follows each predicate on its own, so one of its paths runs the
+MVK and skips the MVKH. Each load must keep its reference to the completed address and have
+none to the low half alone: 0x100, below the lowest block, and 0xfffff100, as near the top
+of the space (SPRUFE8B MVK, MVKH).
+
 ## Calls through B3 (issue #39)
 
 `b3-call.py IMAGE [be]` and `C6000B3CallTest.java` (with `prepare` as a pre-script, which
