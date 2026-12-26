@@ -635,6 +635,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 		}
 		boolean undecoded = false;
 		C6000CallAnalyzer.Walker walker = null;
+		var body = function.getBody();
 		// ponytail: a bound on the code followed.
 		for (int budget = entryOnly ? 65536 : 4096; !work.isEmpty() && budget > 0;) {
 			Instruction insn = work.pop();
@@ -680,10 +681,13 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			boolean far = jumps.size() == 1 && insn.getFlowType().isComputed();
 			if (!far) for (Address at : jumps) {
 				// Code another function also jumps to is a function both tail-call, not part of either.
+				// A reference from this function's own body is this function's (bodies do not overlap); the first
+				// from another one decides.
 				boolean shared = false;
 				for (Reference ref : program.getReferenceManager().getReferencesTo(at)) {
-					Function from = ref.getReferenceType().isFlow() ? functions.getFunctionContaining(ref.getFromAddress()) : null;
-					shared |= from != null && !from.equals(function);
+					if (!ref.getReferenceType().isFlow() || body.contains(ref.getFromAddress())) continue;
+					Function from = functions.getFunctionContaining(ref.getFromAddress());
+					if (shared = from != null && !from.equals(function)) break;
 				}
 				// A latched branch that lands here may leave others in flight, which land in the
 				// code it goes to: that code runs as part of this function whoever else jumps there.
