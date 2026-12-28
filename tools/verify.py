@@ -156,6 +156,7 @@ CORE = [
     case("latch-not-a-call", "LatchNotACall", "C6000_LATCH_NOT_A_CALL_OK", None, analysis=True),
     case("latch-before-entry", "LatchBeforeEntry", "C6000_LATCH_BEFORE_ENTRY_OK", None, analysis=True),
     case("latch-next-nest-late", "LatchNextNest", "C6000_LATCH_NEXT_NEST_OK", None, analysis=True),
+    case("latch-after-nest", "LatchAfterNest", "C6000_LATCH_AFTER_NEST_OK", None, analysis=True),
     case("latch-front-code", "LatchFrontCode", "C6000_LATCH_FRONT_CODE_OK", None, analysis=True),
     case("slot-without-branch", "SlotWithoutBranch", "C6000_SLOT_WITHOUT_BRANCH_OK", None, analysis=True),
     case("prototypes", "Prototypes", "C6000_PROTOTYPES_OK", None, analysis=True),
@@ -745,6 +746,8 @@ def main():
                     command += ["-preScript", "C6000LatchBeforeEntryTest.java", "prepare"]
                 elif fixture == "latch-next-nest-late":
                     command += ["-preScript", "C6000LatchNextNestTest.java", "prepare-late"]
+                elif fixture == "latch-after-nest":
+                    command += ["-preScript", "C6000LatchAfterNestTest.java", "prepare"]
                 elif fixture == "latch-front-code":
                     command += ["-preScript", "C6000LatchFrontCodeTest.java", "prepare"]
                 elif fixture == "slot-without-branch":
