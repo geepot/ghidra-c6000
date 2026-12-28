@@ -4,6 +4,15 @@
 
 ### Changed
 
+* A faster import, with the same results: on a large firmware image imported with entries the analysis takes about a
+  third less time, and the listing, references, functions, symbols, data, bookmarks and C are byte for byte the same.
+  The flow and read caches take a new map instead of clearing one, and a prototype's name, base name and result delay
+  are kept per prototype. A change that names no memory address (a symbol in register or stack storage, a data type,
+  a source archive or a bookmark type added) no longer makes the next delay-window pass a full one. A pass walks the
+  listing once for four of its five scans. The nested lifter looks up the containing function only for references
+  from outside the function. Context fields come from one read of an instruction's context. The walker keeps each
+  path's timing for the predicate proofs, and `stable` visits only the instructions that write the register.
+
 * New analyzer `C6000 Predicate Drops`, on by default. Where a predicated instruction does not run, its register keeps
   the old value, and the decompiler merges the two, though often nothing reads the old one: it is written again first. The
   analyzer searches every path on which the instruction does not run, and where none reads the old value, the
