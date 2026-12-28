@@ -31,6 +31,7 @@ import ghidra.app.services.AnalysisPriority;
 import ghidra.app.services.AnalyzerType;
 import ghidra.app.util.importer.MessageLog;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.address.AddressSetView;
 import ghidra.program.model.lang.Register;
 import ghidra.program.model.listing.Function;
@@ -92,9 +93,7 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 					// Nested with another transfer, or a predicated call that returns to earlier code,
 					// which needs its return and its fall-through both (issue #66).
 					// Or a call that returns somewhere other than the end of its window (issue #155).
-					if ((walker.nestedTransfer(branch) == null && walker.predicatedBackwardCall(branch) == null &&
-							!walker.entersFunction(branch)) ||
-						walker.nativeMismatch(branch) == null) continue;
+					if (!candidate(walker, branch)) continue;
 					var plan = walker.liftPlan(branch);
 					if (plan == null && walker.awaits) waiting.add(branch.getAddress());
 					if (plan == null || walker.liftMismatch(plan, branch) != null) continue;
@@ -202,7 +201,116 @@ public final class C6000NestedLiftAnalyzer extends AbstractAnalyzer {
 			CreateFunctionCmd.fixupFunctionBody(program, function, monitor);
 		}
 		if (!cut.isEmpty()) C6000JumpTableAnalyzer.repairDetachedOverrides(program, monitor, log);
+		Confirmation.queue(program);
 		return true;
+	}
+
+	@Override
+	public void analysisEnded(Program program) {
+		Confirmation.forget(program);
+		super.analysisEnded(program);
+	}
+
+	/**
+	 * A branch the lifter plans: nested with another transfer, or a predicated call that returns to earlier code, which
+	 * needs its return and its fall-through both (issue #66), or a call that returns somewhere other than the end of its
+	 * window (issue #155); and where native lifting runs something other than the hardware.
+	 */
+	private static boolean candidate(C6000CallAnalyzer.Walker walker, Instruction branch) {
+		return (walker.nestedTransfer(branch) != null || walker.predicatedBackwardCall(branch) != null || walker.entersFunction(branch)) &&
+			walker.nativeMismatch(branch) != null;
+	}
+
+	/**
+	 * The check that analysis ends with nothing the lifter would latch now, queued behind every analyzer (as
+	 * {@link C6000DelayWindowConfirmation}). The lifter plans a function's branches when its code is in the set it is
+	 * given; a refusal can rest on code elsewhere (the callee of a call in the nest, say), and a branch native lifting
+	 * ran right can stop being so once another branch of the function is latched. Neither brings the function back.
+	 * What is still missed when nothing else is left to do keeps its nested-window warning, so only the functions with
+	 * one are planned again: where a branch plans now and the plan runs what the hardware does, the function goes back
+	 * to the lifter, and then to the warnings, which plan afresh; the lifter queues this check again. A branch goes back
+	 * once: if the lifter still does not latch it, its own reasons stand.
+	 * <p>
+	 * Not named *Analyzer, so Ghidra does not register it as an analyzer of its own.
+	 */
+	private static final class Confirmation extends AbstractAnalyzer {
+		/** After the delay-window confirmation, which can still change windows. */
+		private static final AnalysisPriority LAST = new AnalysisPriority("C6000 nested-lift confirmation", Integer.MAX_VALUE / 2 + 1);
+		/** The branches each program's functions went back to the lifter for: a branch it latched no better is not sent again. */
+		private static final Map<Program, Set<Address>> SENT = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+		private static final Set<Program> QUEUED = java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>()));
+
+		private Confirmation() {
+			super("C6000 Nested Lift Confirmation", "Plans once more the branches still warned about when analysis is done",
+				AnalyzerType.FUNCTION_ANALYZER);
+			setPriority(LAST);
+		}
+
+		static void queue(Program program) {
+			if (!QUEUED.add(program)) return;
+			var analysis = ghidra.app.plugin.core.analysis.AutoAnalysisManager.getAnalysisManager(program);
+			if (analysis == null) {
+				QUEUED.remove(program);
+				return;
+			}
+			analysis.scheduleOneTimeAnalysis(new Confirmation(), new AddressSet());
+		}
+
+		static void forget(Program program) {
+			QUEUED.remove(program);
+			SENT.remove(program);
+		}
+
+		@Override
+		public boolean added(Program program, AddressSetView ignored, TaskMonitor monitor, MessageLog log) throws CancelledException {
+			QUEUED.remove(program);
+			// The warned branches, by function: a warning sits on the branch issued in another's window, and the
+			// one whose window that is may be the one that plans.
+			Map<Function, Set<Instruction>> warned = new TreeMap<>(java.util.Comparator.comparing(Function::getEntryPoint));
+			var walker = new C6000CallAnalyzer.Walker(program);
+			var marks = program.getBookmarkManager().getBookmarksIterator(ghidra.program.model.listing.BookmarkType.WARNING);
+			while (marks.hasNext()) {
+				var mark = marks.next();
+				if (!C6000NestedWindowAnalyzer.CATEGORY.equals(mark.getCategory())) continue;
+				Function function = program.getFunctionManager().getFunctionContaining(mark.getAddress());
+				Instruction branch = program.getListing().getInstructionAt(mark.getAddress());
+				if (function == null || branch == null) continue;
+				var branches = warned.computeIfAbsent(function, k -> new LinkedHashSet<>());
+				branches.add(branch);
+				// A window is at most 5 execute packets of 8: the transfers before it whose window holds it.
+				Instruction before = program.getListing().getInstructionBefore(branch.getMinAddress());
+				for (int n = 0; n < 40 && before != null && function.getBody().contains(before.getMinAddress()); n++,
+						before = program.getListing().getInstructionBefore(before.getMinAddress()))
+					if (C6000CallAnalyzer.baseName(before).startsWith("B") && walker.nestedTransfer(before) instanceof Instruction inner &&
+							inner.getMinAddress().equals(branch.getMinAddress())) branches.add(before);
+			}
+			Set<Address> sent = SENT.computeIfAbsent(program, k -> java.util.Collections.synchronizedSet(new HashSet<>()));
+			AddressSet retry = new AddressSet();
+			for (var entry : warned.entrySet()) {
+				monitor.checkCancelled();
+				Function function = entry.getKey();
+				if (C6000ProgramActions.hasActiveReview(program, function)) continue;
+				for (Instruction branch : entry.getValue()) {
+					if (!candidate(walker, branch)) continue;
+					var plan = walker.liftPlan(branch);
+					// A plan the lifter checked and dropped (issue #140) stays dropped.
+					if (plan != null && walker.liftMismatch(plan, branch) == null && dropped(program, branch.getAddress()) == null &&
+							sent.add(branch.getAddress())) {
+						retry.add(function.getBody());
+						break;
+					}
+				}
+			}
+			if (retry.isEmpty()) return true;
+			var analysis = ghidra.app.plugin.core.analysis.AutoAnalysisManager.getAnalysisManager(program);
+			if (analysis == null) return true;
+			// The lifter runs first (its priority is the lower), then the warnings for the same functions.
+			analysis.scheduleOneTimeAnalysis(new C6000NestedLiftAnalyzer(), retry);
+			analysis.scheduleOneTimeAnalysis(new C6000NestedWindowAnalyzer(), retry);
+			Msg.info(C6000NestedLiftAnalyzer.class, "C6000 Nested Lift Confirmation> " + retry.getNumAddressRanges() +
+				" range(s) of functions still warned about plan now: lifting them again");
+			return true;
+		}
 	}
 
 	/** Where the returns land of plans that end before a CALLP: another plan may begin behind it, and land its own there. */

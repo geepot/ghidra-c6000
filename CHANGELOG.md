@@ -4,6 +4,13 @@
 
 ### Changed
 
+* `C6000 Nested Branch Lifting` checks at the end of analysis that nothing still warned about would be latched now. The
+  lifter plans a function's branches only while its code is being analyzed, and passes a branch that native lifting runs
+  right. A refusal can rest on code that changes later, and such a branch can stop being right once another nest of the
+  function is latched; neither brought the function back, so the nest kept its `C6000 Nested Delay Windows` warning.
+  A one-time step behind every analyzer plans the warned branches again and sends a function whose plan now holds back
+  to the lifter, once per branch. New fixture `latch-after-nest`. See `docs/internals.md`.
+
 * New analyzer `C6000 Predicate Drops`, on by default. Where a predicated instruction does not run, its register keeps
   the old value, and the decompiler merges the two, though often nothing reads the old one: it is written again first. The
   analyzer searches every path on which the instruction does not run, and where none reads the old value, the

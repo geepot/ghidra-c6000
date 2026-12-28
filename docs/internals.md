@@ -294,6 +294,18 @@ analysis that models the hardware asks `C6000PacketStagingAnalyzer.hardware`, `f
 `inert` instead of the listing. The constant-reference analyzer accepts a register
 landing's target only when it is what the latched branch provably read.
 
+The lifter plans a function's branches when its code is in the set it is given, and passes a
+branch that native lifting runs right. Two things can make a later plan hold where the first
+did not: a refusal that rests on code elsewhere (a callee of the nest, say) that analysis
+changes later, and a branch native lifting ran right that is no longer right once another
+nest of its function is latched (it is then "not latched with the others"). Neither brings
+the function back. A one-time step queued behind every analyzer, after the delay-window
+confirmation, plans once more the branches that still carry a `C6000 Nested Delay Window`
+warning and the branches whose window holds one. Where one now plans and its plan runs what
+the hardware does, the function goes back to the lifter and then to the warnings; the lifter
+queues the step again. Each branch goes back once, and a plan the lifter dropped (issue
+#140) stays dropped.
+
 Context fields must never be attached to register lists or share bits: Ghidra then treats
 them as following flow whatever `noflow` says. `tools/gen_stage.py` generates tables
 that pick the register from the field instead, and `C6000SamePacketHazardTest` checks that
