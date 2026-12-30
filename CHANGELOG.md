@@ -114,6 +114,10 @@
   first instruction behind the window along, without decoding it. The path on which the branch does not go ran into
   the gap, and one instruction was missing in the C. New fixture `compact-window-follow`.
 
+* `C6000 Nested Branch Lifting` follows more ways into a nest. An earlier branch still in flight whose going shows that the
+  jump does not go cannot land before it, and a call just before the nest that did not go no longer hides what the nest's
+  first packet writes. Nests behind such a jump were refused. New fixture `latch-known-way`.
+
 * `C6000 Nested Branch Lifting` takes nothing as known from the code in front of a nest that only jumps come to. That code
   always leaves, so it is no way in. What it leaves in a predicate decided which branches of the nest can go, and a call
   that lands in another branch's code had no landing there. New fixture `latch-front-code`.

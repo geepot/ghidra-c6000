@@ -2855,6 +2855,12 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 					Boolean.FALSE.equals(localTarget(path.get(i)))) continue;
 				Boolean goes = executes(path, i, facts);
 				if (goes == null) goes = decided(path, i, facts, 0);
+				if (goes == null) {
+					// Or, the other way round, where that branch going shows that the jump does not.
+					List<PredicateFact> other = new ArrayList<>();
+					addFact(other, i, path.get(i), true);
+					if (Boolean.FALSE.equals(decided(path, at, other, 0))) continue;
+				}
 				if (!Boolean.FALSE.equals(goes)) return true;
 			}
 			return false;
@@ -3330,7 +3336,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		/** The same, from nothing before the run's instruction {@code from}. */
 		private Boolean decidedSince(List<Instruction> ran, int[] cycles, List<PredicateFact> outcomes, int from) {
 			List<PredicateFact> since = new ArrayList<>();
-			for (PredicateFact fact : outcomes) since.add(new PredicateFact(fact.index() - from, fact.predicate(), fact.taken()));
+			for (PredicateFact fact : outcomes) if (fact.index() >= from) since.add(new PredicateFact(fact.index() - from, fact.predicate(), fact.taken()));
 			return decided(new ArrayList<>(ran.subList(from, ran.size())), java.util.Arrays.copyOfRange(cycles, from, ran.size() + 1), since);
 		}
 
@@ -3575,6 +3581,8 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			// Where in ran the code this run issues begins.
 			int ranStart = start;
 			List<PredicateFact> outcomes = new ArrayList<>();
+			// Also what is known of the code before the stretch on this way: a call there that did not go hides nothing.
+			for (PredicateFact fact : preFacts) if (fact.index() < start) outcomes.add(fact);
 			try {
 				while (true) {
 					// One execute packet, issued in this cycle.

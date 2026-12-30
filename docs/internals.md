@@ -257,8 +257,14 @@ the stretch, the code in front of it in memory gives no facts at all. A landing 
 sure only where it is on every way; a plan that does not hold on one of them is made again with the
 runs of all, and refused where that does not hold either. A native nest counts as right on the same
 terms. Where a branch issued before such a jump may go with it, and so land first (`overtaken`), the
-jump lands in the code that branch went to: that is one more way in, with nothing known. A call in
-front of the jump is none of those, since nothing of the caller's is in flight in a callee.
+jump lands in the code that branch went to: that is one more way in, with nothing known. Where it is not
+known whether that branch goes, the jump is decided once more with the branch taken as going; where the
+jump then does not go, as when the branch's own packet clears the jump's predicate, the branch cannot land
+first and that way is not counted (a predicate is read in E1, SPRUFE8B 3.6, and the target issues six
+cycles after the branch, 4.2.6). A call in front of the jump is none of those, since nothing of the
+caller's is in flight in a callee. Each way's run starts from what is known of the code before the
+stretch on that way (`preFacts`), so a call there whose predicate is false hides nothing the nest's first
+packet writes.
 
 Only outcomes that can happen are run. Whether a predicate is known comes from the branches decided so
 far and from the values (`holds`, `zeroAt`, `valueOrigin`): copies, constants, predicated writes whose
