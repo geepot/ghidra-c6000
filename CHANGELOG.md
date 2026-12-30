@@ -34,6 +34,10 @@
   as a loop. A later branch now records the earlier one's latch, or its negation, where the register has not changed
   in between. New fixture `latched-pair`. See `docs/internals.md`.
 
+* `C6000 Branch Pairs` counts exactly whether a write of the predicate register is still in flight. A load with a `NOP 4`
+  behind it is done, the most common way a loaded value is tested; such pairs were left alone. A double-precision product
+  takes nine delay slots, not five. New fixture `latched-pair-late`.
+
 * Several loads in flight into one register each keep their value until they land (`SPRUFE8B` 3.4). `C6000 Packet
   Staging` held one waiting result per register, so in `LDW *A4[0],A3`, `LDW *A4[1],A3`, `LDW *A4[2],A3` a later
   load was shown over an earlier one that had not been read yet. Such a run is now held whole, each result until it

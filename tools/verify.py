@@ -278,6 +278,7 @@ CORE = [
     case("late-queue", "LateQueue", "C6000_LATE_QUEUE_OK", None, analysis=True),
     case("late-words", "LateWords", "C6000_LATE_WORDS_OK", None, analysis=True),
     case("latched-pair", "LatchedPair", "C6000_LATCHED_PAIR_OK", None, analysis=True),
+    case("latched-pair-late", "LatchedPairLate", "C6000_LATCHED_PAIR_LATE_OK", None, analysis=True),
     case("call-packet-args", "CallPacketArgs", "C6000_CALL_PACKET_ARGS_OK", None, analysis=True),
     case("result-use-may", "ResultUse", "C6000_RESULT_USE_OK", None, analysis=True),
     case("result-use-compact", "ResultUse", "C6000_RESULT_USE_OK", None, ["compact"], analysis=True),
@@ -579,6 +580,8 @@ def main():
                     command += ["-preScript", "C6000LateWordsTest.java", "prepare"]
                 elif fixture == "latched-pair":
                     command += ["-preScript", "C6000LatchedPairTest.java", "prepare"]
+                elif fixture == "latched-pair-late":
+                    command += ["-preScript", "C6000LatchedPairLateTest.java", "prepare"]
                 elif fixture == "call-packet-args":
                     command += ["-preScript", "C6000CallPacketArgsTest.java", "prepare"]
                 elif fixture == "result-use-may":

@@ -378,6 +378,13 @@ same at both: no write of it lands from the earlier branch's packet up to the la
 them, nothing flows in between, and the earlier latch is neither landed nor filled again. The value recorded is the same as
 before; the decompiler then has one test for both landings. Lifting fields too.
 
+Whether a write is still in flight before the pair is counted in cycles (`settled`). Every packet scanned back from the
+pair counts, the pair's own included, with the idle cycles of a `NOP`, `BNOP` or `ADDKPC` count or a protected load in
+it (`C6000ExecutionPackets.cycles`; SPRUFE8B 4.4.2, 3.10.2.2), and a write is done once its delay slots have passed (SPRUFE8B 3.4, Table 3-8: four for a load, nine for `MPYDP`), so a load
+with a `NOP 4` behind it is done. The scan goes back as far as the slowest write of the register in the function needs
+(`slowestWrite`). It stops at the function's entry, and at a branch landing it cannot account for: before one, no write
+that takes more than a cycle passes.
+
 ### Predicate drops
 
 `C6000PredicateDropAnalyzer` sets `c_drop` on a predicated instruction that may as well run where its predicate fails, and

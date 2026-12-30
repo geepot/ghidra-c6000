@@ -90,10 +90,11 @@ public final class C6000BranchPairAnalyzer extends AbstractAnalyzer {
 
 	static int pairs(Program program, Function function, TaskMonitor monitor) throws Exception {
 		int copies = 0;
+		Map<Register, Integer> slowest = new HashMap<>();
 		Map<Address, Map<Address, Map<Register, BigInteger>>> units = new TreeMap<>();
 		for (Instruction ins : program.getListing().getInstructions(function.getBody(), true)) {
 			monitor.checkCancelled();
-			int[] want = latchCopy(program, function, ins);
+			int[] want = latchCopy(program, function, ins, slowest);
 			if (want == null) want = new int[FIELDS.length];
 			else copies++;
 			Map<Register, BigInteger> change = new HashMap<>();
@@ -117,7 +118,7 @@ public final class C6000BranchPairAnalyzer extends AbstractAnalyzer {
 	 * different packets, nothing writes R from the earlier one's packet up to this one's, and no
 	 * multi-cycle write of R is in flight at the earlier one ({@link #settled}).
 	 */
-	static int[] latchCopy(Program program, Function function, Instruction last) throws MemoryAccessException {
+	static int[] latchCopy(Program program, Function function, Instruction last, Map<Register, Integer> slowest) throws MemoryAccessException {
 		if (!latchedOnPredicate(last)) return null;
 		var p = C6000Guards.encoded(program, C6000PacketStagingAnalyzer.hardware(last));
 		if (p == null || C6000Guards.hasFlowInto(program, last)) return null;
@@ -148,7 +149,7 @@ public final class C6000BranchPairAnalyzer extends AbstractAnalyzer {
 					if (program.getFunctionManager().getFunctionAt(first.getAddress()) == null) {
 						if (C6000Guards.hasFlowInto(program, first)) return null;
 						Instruction before = listing.getInstructionBefore(first.getAddress());
-						if (before != null && !settled(program, before, r)) return null;
+						if (before != null && !settled(program, before, r, slowest.computeIfAbsent(r, x -> slowestWrite(function, x)))) return null;
 					}
 					return new int[] { 1, t, q.whenNonzero() == p.whenNonzero() ? 0 : 1 };
 				}
@@ -189,41 +190,58 @@ public final class C6000BranchPairAnalyzer extends AbstractAnalyzer {
 			&& C6000PacketStagingAnalyzer.field(ins, "c_drop") == 0;
 	}
 
-	/** Cycles after it issues by which any write has landed (a load's result comes in its fifth). */
-	private static final int IN_FLIGHT = 5;
+	/** Cycles after it issues by which a load's result can be read (four delay slots, SPRUFE8B 3.4). */
+	private static final int LOAD = 5;
+
+	/** The same for the slowest write of {@code r} in {@code function}, at least {@link #LOAD}: MPYDP takes ten. */
+	private static int slowestWrite(Function function, Register r) {
+		int cycles = LOAD;
+		for (Instruction ins : function.getProgram().getListing().getInstructions(function.getBody(), true)) {
+			Instruction hw = C6000PacketStagingAnalyzer.hardware(ins);
+			int delay = C6000CallAnalyzer.resultDelay(hw);
+			if (delay >= cycles && writes(hw, r)) cycles = delay + 1;
+		}
+		return cycles;
+	}
 
 	/**
-	 * Is no write of {@code r} in flight behind {@code last}'s packet? No multi-cycle instruction issued fewer
-	 * than {@link #IN_FLIGHT} cycles before writes it. A branch may land in that run only from within it, and the
-	 * scan goes back past it: its delay window is then scanned too, so what that path issued last is checked
-	 * (a function's entry is reached by a call, after which nothing is in flight).
+	 * Is no write of {@code r} in flight behind {@code last}'s packet, that is, where the next one issues? Every packet
+	 * scanned back from there counts with its cycles, {@code last}'s own included: a load and a NOP 4 behind it are done.
+	 * A branch may land in that run only from within it, and the scan goes back past it. The cycles of its way are not
+	 * counted, so before such a landing no write that takes longer than a cycle is let pass (a function's entry is
+	 * reached by a call, after which nothing is in flight). {@code slowest} is {@link #slowestWrite}: no older write
+	 * can be in flight.
 	 */
-	private static boolean settled(Program program, Instruction last, Register r) throws MemoryAccessException {
+	private static boolean settled(Program program, Instruction last, Register r, int slowest) throws MemoryAccessException {
 		var listing = program.getListing();
 		Instruction cur = last;
-		boolean head = true;
-		int elapsed = 0, packet = 1;
+		int behind = 0, packet = 1, needed = 0;
 		java.util.List<Address> sources = new java.util.ArrayList<>();
 		for (int scanned = 0; cur != null && scanned < MAX_SCAN; scanned++) {
 			Instruction hw = C6000PacketStagingAnalyzer.hardware(cur);
-			if (writes(hw, r) && !C6000PipelineCompiler.singleCycle(hw)) return false;
+			if (writes(hw, r) && !C6000PipelineCompiler.singleCycle(hw)) {
+				int delay = C6000CallAnalyzer.resultDelay(hw);
+				if (delay == 0 || !sources.isEmpty()) return false;
+				needed = Math.max(needed, delay + 1);
+			}
 			Integer cycles = C6000ExecutionPackets.cycles(program, hw);
 			if (cycles == null) return false;
 			packet = Math.max(packet, cycles);
-			if (program.getFunctionManager().getFunctionAt(cur.getAddress()) != null) return within(sources, cur);
+			Instruction prev = listing.getInstructionBefore(cur.getAddress());
+			boolean starts = prev == null || !C6000ExecutionPackets.parallelWithNext(program, prev);
+			if (starts && behind + packet < needed) return false;
+			if (program.getFunctionManager().getFunctionAt(cur.getAddress()) != null) return starts && within(sources, cur);
 			if (program.getSymbolTable().isExternalEntryPoint(cur.getAddress())) return false;
 			for (var ref : program.getReferenceManager().getReferencesTo(cur.getAddress()))
 				if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isFallthrough()) sources.add(ref.getFromAddress());
-			Instruction prev = listing.getInstructionBefore(cur.getAddress());
 			if (prev == null) return within(sources, cur);
-			if (!C6000ExecutionPackets.parallelWithNext(program, prev)) {
-				// cur starts its packet: the packets before it issued that many more cycles before the pair.
-				if (!head) elapsed += packet;
+			if (starts) {
+				behind += packet;
 				// Far enough back on the fall-through path; a branch that lands in the run must lie in
 				// it, so go on until all of them do.
-				if (elapsed >= IN_FLIGHT && within(sources, cur)) return true;
-				head = false;
+				if (behind >= slowest && within(sources, cur)) return true;
 				packet = 1;
+				needed = 0;
 			}
 			cur = prev;
 		}
