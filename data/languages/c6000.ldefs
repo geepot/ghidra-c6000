@@ -23,6 +23,9 @@
             id="C6000:LE:32:default">
     <description>TMS320C674x / C64x+ / C64x (little endian, superset decode)</description>
     <compiler name="default" spec="c6000.cspec" id="default"/>
+    <!-- Same rules. Ghidra runs its GCC exception analyzer only for "default" and "gcc",
+         and that exhausts the heap on TI COFF .debug_frame sections. -->
+    <compiler name="TI COFF" spec="c6000.cspec" id="ticoff"/>
     <external_name tool="gnu" name="tic6x"/>
     <external_name tool="ELF" name="EM_TI_C6000"/>
   </language>
@@ -47,6 +50,9 @@
             id="C6000:BE:32:default">
     <description>TMS320C674x / C64x+ / C64x (big endian, superset decode)</description>
     <compiler name="default" spec="c6000.cspec" id="default"/>
+    <!-- Same rules. Ghidra runs its GCC exception analyzer only for "default" and "gcc",
+         and that exhausts the heap on TI COFF .debug_frame sections. -->
+    <compiler name="TI COFF" spec="c6000.cspec" id="ticoff"/>
     <external_name tool="gnu" name="tic6x"/>
     <external_name tool="ELF" name="EM_TI_C6000"/>
   </language>

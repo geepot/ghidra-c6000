@@ -297,9 +297,12 @@ CORE = [
     case("predicate-drop-self", "PredicateDrop", "C6000_PREDICATE_DROP_OK", None, ["self"], analysis=True),
     case("predicate-drop-mate", "PredicateDrop", "C6000_PREDICATE_DROP_OK", None, ["mate"], analysis=True),
     case("predicate-drop-sploop", "PredicateDrop", "C6000_PREDICATE_DROP_OK", None, ["sploop"], analysis=True),
+    case("coff-exec", "CoffExec", "C6000_COFF_EXEC_OK", None, analysis=True),
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact", "elf-code-pointer", "elf-code-pointer-callp"}
+# Imported with Ghidra's COFF loader and no language, so the loader opinion must pick it.
+COFF = {"coff-exec"}
 GZF = {"upgrade-v1", "upgrade-v3"}
 # Raw images loaded elsewhere than 0x1000.
 LOAD_BASE = {"device-map-c6747": "0x11800000", "code-pointer-header": "0x80001000",
@@ -469,11 +472,12 @@ def main():
                      *(directory / m for m in manifests), *(["be"] if endian == "be" else [])],
                     directory / "generate.log", local_env, args.timeout)
                 loader = (["ElfLoader"] if fixture in ELF else ["GzfLoader"] if fixture in GZF
+                          else ["CoffLoader"] if fixture in COFF
                           else ["BinaryLoader", "-loader-baseAddr", LOAD_BASE.get(fixture, "0x1000")])
                 command = [install / "support/analyzeHeadless", project, f"case-{index}",
                            "-import", image, "-loader", *loader,
-                           # A packed program carries its own language.
-                           *([] if fixture in GZF else ["-processor", f"C6000:{endian.upper()}:32:{variant}", "-cspec", "default"]),
+                           # A packed program carries its own language; the COFF header selects one.
+                           *([] if fixture in GZF | COFF else ["-processor", f"C6000:{endian.upper()}:32:{variant}", "-cspec", "default"]),
                            "-scriptPath", ROOT / "ghidra_scripts", "-deleteProject"]
                 if not analysis:
                     command += ["-noanalysis"]

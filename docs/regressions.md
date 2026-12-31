@@ -126,6 +126,11 @@ an `OTHER` overlay (issue #33). Import it with `ElfLoader` and auto-analysis, th
 error bookmarks and `q1`, `f2` and `f3` must be functions, in both byte orders
 (issue #31).
 
+`tests/fixtures/coff-exec.py IMAGE [be]` writes a linked TI COFF2 executable. Import it
+with `CoffLoader` and no language, auto-analyse it, then run `C6000CoffExecTest.java`: the
+loader opinion must select the byte order's `default` language, the entry point and symbols
+must land in `.text`, and the call analyzer must accept the file header's overlay block.
+
 `tests/fixtures/upgrade-v1.py IMAGE [be]` copies a packed program of the same ELF saved
 with the version 1 languages (`tests/fixtures/data/`). Import it with Ghidra's GZF loader
 and run `C6000ElfCompactTest.java upgraded`: the big-endian program must migrate to

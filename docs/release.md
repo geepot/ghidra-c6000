@@ -58,10 +58,9 @@ python3 tools/verify.py --ghidra /path/to/ghidra --with-ti --jobs 2
 python3 tools/verify_gui.py --ghidra /path/to/ghidra --archive "$(cat build/release-archive-path.txt)"
 ```
 
-The runner checks 285 core fixture/language imports (five through Ghidra's ELF loader and
-two packed programs) and thirteen TI-assembled fixture imports per endian: 596 per Ghidra
-version, or 1192
-across the matrix. The core
+The runner checks 290 core fixture/language imports (five through Ghidra's ELF loader, one
+through its COFF loader and two packed programs) and thirteen TI-assembled fixture imports per
+endian: 606 per Ghidra version, or 1212 across the matrix. The core
 count includes all four timing variants for the CPU, resource and delayed-call-timing fixtures. Native
 decompiler checks retain their 15/30-second limits. Run the headed checks in a
 desktop session, or prefix the GUI command with `xvfb-run -a` on Linux. CI runs the

@@ -515,6 +515,13 @@
 
 ### Added
 
+* TI COFF files (target id 0x0099) now select the matching little- or big-endian
+  `default` language on import (SPRAAO8).
+* `C6000 COFF Functions` starts a function at each external code symbol of a TI COFF
+  file. TI gives those symbols no function type, so Ghidra kept them as labels and
+  dropped entries, including the program entry, whose calls it could not follow. The
+  linker's names for the bounds of the section, `.text` and `etext`, make no function.
+
 * `C6000 Device Memory Map`: the registers of the C674x and C64x+ megamodule (TI SPRUFK5A,
   SPRU871: interrupt controller, power-down controller, IDMA, bandwidth management, cache
   control, MAR and memory protection, 502 registers at 0180 0000h..0184 C064h) get a volatile,

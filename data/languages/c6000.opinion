@@ -4,6 +4,10 @@
 
   ELF: e_machine 140 (EM_TI_C6000) selects this language.  The endianness
   comes from the ELF header, so the opinion does not have to guess.
+
+  TI COFF: target id 0x0099 (153) in the COFF1/COFF2 file header (SPRAAO8).
+  Ghidra passes the header flags as the secondary key; F_LITTLE (0x0100) and
+  F_BIG (0x0200) select the byte order.
 -->
 <opinions>
   <constraint loader="ghidra.app.util.opinion.ElfLoader"
@@ -11,6 +15,21 @@
     <constraint primary="140"
                 processor="C6000"
                 endian="little"
+                size="32"
+                variant="default"/>
+  </constraint>
+  <constraint loader="Common Object File Format (COFF)"
+              compilerSpecID="ticoff">
+    <constraint primary="153"
+                secondary="0b......01........"
+                processor="C6000"
+                endian="little"
+                size="32"
+                variant="default"/>
+    <constraint primary="153"
+                secondary="0b......10........"
+                processor="C6000"
+                endian="big"
                 size="32"
                 variant="default"/>
   </constraint>

@@ -99,8 +99,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		AddressSet scan = new AddressSet(set);
 		for (AddressRange range : set.getAddressRanges()) {
 			Address end = range.getMaxAddress();
+			// Unsigned: a 64-bit space, such as the OTHER space that holds file headers,
+			// ends at offset -1.
 			long room = end.getAddressSpace().getMaxAddress().subtract(end);
-			scan.add(end, end.add(Math.min(room, LOOK_BACK * 4L)));
+			long reach = LOOK_BACK * 4L;
+			scan.add(end, end.add(Long.compareUnsigned(room, reach) < 0 ? room : reach));
 		}
 		InstructionIterator instructions = listing.getInstructions(scan, true);
 		while (instructions.hasNext()) {
