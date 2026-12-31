@@ -109,7 +109,8 @@ falls into.
 
 Native lifting stages same-packet writes: where a member of an execute packet reads a
 register an earlier member writes, the write is held until the last such reader has run
-(`C6000 Packet Staging`), so the member reads the old value as on hardware. It stages one
+(`C6000 Packet Staging`), so the member reads the old value as on hardware. A result with delay slots is held
+the same way past a later member that writes its register sooner, and lands only if its instruction ran (issue #243). It stages one
 whole A or B register, or one register pair, per writer and commits at most two results
 after one member. A
 same-packet read it cannot stage, such as one of a control register, keeps its

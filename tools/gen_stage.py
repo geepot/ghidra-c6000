@@ -24,7 +24,8 @@ for table, field, own, shared in (("DeferNew", "c_defer", "C6000_NEW_", "C6000_H
         for odd in range(2):
             lines.append(f"{table}: is {field}_slot={slot} & {field}_odd={odd} {{ export {shared}{'O' * odd}{slot}; }}")
 # The other half of a register pair (SPRUFE8B 2.2: odd:even), for a staged 64-bit result.
-for table, where, prefix in (("DeferReg2", "", ""), ("DeferNew2", "c_defer_slot=0 & ", "C6000_NEW_")):
+for table, where, prefix in (("DeferReg2", "", ""), ("DeferNew2", "c_defer_slot=0 & ", "C6000_NEW_"),
+                             ("DeferRan2", "c_defer_slot=0 & ", "C6000_RAN_")):
     for index, name in enumerate(registers):
         lines.append(f"{table}: is {where}c_defer_reg={index} {{ export {prefix}{registers[index ^ 1]}; }}")
 for slot in range(1, 8):

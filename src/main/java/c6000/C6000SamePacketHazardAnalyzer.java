@@ -79,7 +79,7 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 					for (Hazard hazard : hazards(program, function, monitor)) {
 						hazards.add(hazard.reader().getAddress().toString());
 						bookmarks.setBookmark(hazard.reader().getAddress(), BookmarkType.WARNING, CATEGORY, hazard.reader() +
-							(hazard.late() == 0 ? " reads the old " + hazard.register() + ", which " + hazard.writer() + " at " +
+							(hazard.late() == 0 ? " reads or overwrites the old " + hazard.register() + ", which " + hazard.writer() + " at " +
 								hazard.writer().getAddress() + " writes in the same execute packet (SPRUFE8B 3.5), but native" +
 								" lifting gives it the new value" :
 								" issues before " + hazard.register() + " from " + hazard.writer() + " at " + hazard.writer().getAddress() +
@@ -100,7 +100,7 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 		return true;
 	}
 
-	/** A packet member that reads register, which an earlier member of its execute packet writes. */
+	/** A packet member that reads register, which an earlier member of its execute packet writes, or that writes it before that one's result lands. */
 	record Hazard(Instruction reader, Instruction writer, String register, int late, boolean straight, String why) {}
 
 	/** A read of {@code register} that must see the value from before {@code writer}, an earlier member of packet {@code packet}.
@@ -264,7 +264,7 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 			for (Instruction earlier : packet) {
 				if (exclusive(program, earlier, ins) || movedAway(earlier)) continue;
 				for (Varnode written : writes(earlier)) {
-					if (overlap(Set.of(written), reads) == null) continue;
+					if (overlap(Set.of(written), reads) == null && !overwritten(earlier, ins, written)) continue;
 					if (written.getOffset() >= CONTROL && sticky(program, earlier, written) && sticky(program, ins, written)) continue;
 					found.add(new OldRead(ins, earlier, written, id, 0, true, null, List.of()));
 				}
@@ -273,6 +273,16 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 			previous = ins;
 		}
 		return found;
+	}
+
+	/**
+	 * {@code ins} writes {@code result} of {@code earlier}, a member of its packet before it, but sooner: the earlier one's lands
+	 * last and stands where it ran (SPRUFE8B 3.4, 3.6; issue #243), so it is held past {@code ins} like one that {@code ins} reads.
+	 */
+	private static boolean overwritten(Instruction earlier, Instruction ins, Varnode result) {
+		int delay = transfer(earlier) ? 0 : C6000CallAnalyzer.exactResultDelay(C6000PacketStagingAnalyzer.hardware(earlier));
+		if (delay <= 0 || overlap(lateWrites(earlier), Set.of(result)) == null || overlap(writes(ins), Set.of(result)) == null) return false;
+		return overlap(lateWrites(ins), Set.of(result)) == null || C6000CallAnalyzer.resultDelay(C6000PacketStagingAnalyzer.hardware(ins)) < delay;
 	}
 
 	/**

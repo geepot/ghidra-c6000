@@ -734,7 +734,9 @@ DeferRuns: is c_defer_creg=6 & c_defer_z=1 { local t:1 = A0 == 0; export t; }
 StagePre: is c_defer=1 & c_defer_pair=0 & c_defer_ran=0 & DeferReg { C6000_STAGE_OLD = DeferReg; }
 StagePre: is c_defer=1 & c_defer_pair=0 & c_defer_ran=1 & DeferReg & DeferRan & DeferRuns
 { C6000_STAGE_OLD = DeferReg; DeferRan = DeferRuns; }
-StagePre: is c_defer=1 & c_defer_pair=1 & DeferReg & DeferReg2 { C6000_STAGE_OLD = DeferReg; C6000_STAGE_OLD2 = DeferReg2; }
+StagePre: is c_defer=1 & c_defer_pair=1 & c_defer_ran=1 & DeferReg & DeferReg2 & DeferRan & DeferRan2 & DeferRuns
+{ C6000_STAGE_OLD = DeferReg; C6000_STAGE_OLD2 = DeferReg2; DeferRan = DeferRuns; DeferRan2 = DeferRan; }
+StagePre: is c_defer=1 & c_defer_pair=1 & c_defer_ran=0 & DeferReg & DeferReg2 { C6000_STAGE_OLD = DeferReg; C6000_STAGE_OLD2 = DeferReg2; }
 StagePost: is c_defer=0 { }
 StagePost: is c_defer=1 & c_defer_pair=0 & DeferReg & DeferNew { DeferNew = DeferReg; DeferReg = C6000_STAGE_OLD; }
 StagePost: is c_defer=1 & c_defer_pair=1 & DeferReg & DeferNew & DeferReg2 & DeferNew2

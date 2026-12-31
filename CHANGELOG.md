@@ -4,6 +4,12 @@
 
 ### Changed
 
+* A load or multiply that shares its execute packet with a sooner write of its register, as in
+  `[A1] LDW *A8,A4 || MVK 7,A4`, lands last if it runs, as on the hardware (SPRUFE8B 3.4, 3.6). Listed first, its
+  result was lost with no warning. `C6000 Packet Staging` holds it past the other write; a predicated register pair
+  now also records whether it ran. Issue #243, reported with its test cases by keithdawson. New fixture
+  `parallel-inputs`.
+
 * `C6000 Prototypes` no longer takes a register to survive a call that may change it. What a callee writes left out the
   functions it jumps on to, and for functions that call each other it depended on which was asked about first. Now it is
   what every function reachable by calls and tail jumps writes; a jump to unknown code may write anything. The fixture

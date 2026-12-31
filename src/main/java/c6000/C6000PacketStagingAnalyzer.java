@@ -781,20 +781,20 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 	 * that does not run must not write the old value back over the other member's result.
 	 */
 	private static int[] runs(Program program, Stage stage) {
-		if (stage.registers().length != 1) return null;
 		String predicate = C6000CallAnalyzer.predicate(hardware(stage.writer()));
 		if (predicate == null) return null;
 		Integer creg = CREG.get(predicate.replace("!", ""));
 		if (creg == null) return null;
 		// Another result of the run may be committed in between.
 		if (stage.slot() != 0) return new int[] { creg, predicate.startsWith("!") ? 1 : 0 };
-		int index = stage.registers()[0];
-		Register held = program.getRegister((index >= 32 ? "B" : "A") + (index & 31));
 		Address end = stage.committer().getAddress();
-		for (Instruction at = stage.writer().getNext(); at != null && at.getAddress().compareTo(end) <= 0; at = at.getNext())
-			for (Object o : hardware(at).getResultObjects())
-				if (o instanceof Register r && (r.equals(held) || held.equals(r.getBaseRegister()) || r.contains(held)))
-					return new int[] { creg, predicate.startsWith("!") ? 1 : 0 };
+		for (int index : stage.registers()) {
+			Register held = program.getRegister((index >= 32 ? "B" : "A") + (index & 31));
+			for (Instruction at = stage.writer().getNext(); at != null && at.getAddress().compareTo(end) <= 0; at = at.getNext())
+				for (Object o : hardware(at).getResultObjects())
+					if (o instanceof Register r && (r.equals(held) || held.equals(r.getBaseRegister()) || r.contains(held)))
+						return new int[] { creg, predicate.startsWith("!") ? 1 : 0 };
+		}
 		return null;
 	}
 
