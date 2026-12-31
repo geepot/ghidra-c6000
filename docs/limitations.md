@@ -427,7 +427,7 @@ of operations that depended on an unknown rounding mode. With round to nearest k
 function entry (below) the decompiler folds most of that away, and those functions decompile on
 12.1.4 too.
 
-On one firmware image this is one function of 781.
+On one firmware image this is three functions of 783 (one in v1.4.0-rc3, three in v1.4.0-rc2).
 
 ## Rounding mode: round to nearest is assumed at every function entry
 
