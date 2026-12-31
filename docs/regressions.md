@@ -133,6 +133,10 @@ language version 2 through `C6000BeDefaultLanguageTranslator`, the little-endian
 through Ghidra's default translator (8-byte `contextreg`), and both must decode in
 `dis6x` order.
 
+`tests/fixtures/upgrade-v3.py IMAGE [be]` copies a packed program saved with the version 3.0 languages,
+with compact slots, a protected load, latched branches and a staged write. `C6000UpgradeV3Test.java`
+checks that every instruction and context field is as it was saved.
+
 Hand-built fixtures list compact slots in execution order, one halfword per address.
 `tests/fixtures/compact_order.py` rewrites their big-endian images so each compact
 word's first slot is its 16 LSBs, as the hardware stores it.
@@ -512,8 +516,8 @@ IDs and user references, including on initially undefined tail bytes, and requir
 idempotence.
 
 `C6000DelaySafetyTest.java` refuses nested control transfers, defined data and another
-function's entry, and an oversized execute packet, predicated PROT loads, IDLE and
-conflicting multicycle NOP generators (seven refusal cases).
+function's entry, and an oversized execute packet, IDLE and conflicting multicycle NOP
+generators (six refusal cases), and recovers a window with a predicated PROT load.
 `packet-call.py IMAGE CASES.tsv [be]` and `C6000PacketCallTest.java CASES.tsv` check six
 CALLP cases across both link registers, including mixed-width companions that read the
 old link. Run all three scripts in both endian modes. Reuse direct-flow,
@@ -995,6 +999,14 @@ must be latched, with the C of `a ? 2b + 16 : b + 103`; so must `callarml0`, the
 an earlier jump. `callarm0`, without the second jump, must have no warning. `callarml`
 writes the link's low half before the earlier jump, where the B3 scan does not reach, and
 must keep its warning. Without the fix `callarm` and `callarml0` are warned.
+`winrun` has a call in a jump's window and a `BNOP` there that lands in the jump's target code, where
+the next nest starts. It must be latched, with every call in its C; without growing the stretch over
+the next nest it is warned. `threeway` (three ways into
+one block, each with its own predicate), `callzero` and `valret` (a call's result tested where the
+call's argument was a constant) guard the other side: their C must keep both arms. So do `cmpone` (a
+comparison under a predicate that is zero says nothing about its result) and `bnopnot` (a `BNOP 4` that
+is not taken still fills the window, so the write behind it has not run where the first branch lands). The test reports
+every failing case, not the first.
 
 ## BNOP calls (issue #69)
 

@@ -182,7 +182,8 @@ def con(disp, pat, sem):
                 wrap, latch = 2, "LatchT = 1; LatchPc = RB710;"
                 held.append("LatchPc")
             elif sem.startswith("if ("):
-                wrap, latch = 1, "LatchT = zext(%s);" % sem[4:].split(") goto ")[0]
+                wrap, latch = 1, "LatchT = zext(%s); build LatchCopy;" % sem[4:].split(") goto ")[0]
+                held.append("LatchCopy")
             else:
                 wrap, latch = 1, "LatchT = 1;"
             LATCHED.append(":%s is c_inert_wrap=%d & %s { %s build StageCommit1; build StageCommit2; build Land1; build Land2; }"
@@ -1152,14 +1153,18 @@ w("# ---------------------------------------------------------------------------
 w("# Figure G-3. LSDx1c - SPRUFE8B appendix G.3.  Predicated MVK with a")
 w("# 1-bit constant; CC selects [A0], [!A0], [B0] or [!B0].")
 w("# The branch skips the write when the instruction predicate is false.")
+w("# With c_drop (C6000PredicateDropAnalyzer: nothing reads the old value where the predicate fails) it")
+w("# writes either way, as the 32-bit Cond does.")
 w("# ---------------------------------------------------------------------------")
 w("")
 for cc, skip_condition in ((0, "A0 == 0"), (1, "A0 != 0"),
                            (2, "B0 == 0"), (3, "B0 != 0")):
     con('^CPredCC^"MVK"^CUnitLSD^" "^Cucst1f^", "^RA97',
-        ["j12=0", "j11=1", "j10=0", "j6=1", "j5=1", "j2=1", "j1=1",
+        ["c_drop=0", "j12=0", "j11=1", "j10=0", "j6=1", "j5=1", "j2=1", "j1=1",
          "j15=%d" % ((cc >> 1) & 1), "j14=%d" % (cc & 1), "Cucst1f", "RA97"],
         "if (%s) goto <cskip>; RA97 = Cucst1f; <cskip>" % skip_condition)
+con('^CPredCC^"MVK"^CUnitLSD^" "^Cucst1f^", "^RA97',
+    ["c_drop=1", "j12=0", "j11=1", "j10=0", "j6=1", "j5=1", "j2=1", "j1=1", "Cucst1f", "RA97"], "RA97 = Cucst1f;")
 w("")
 
 w("# ---------------------------------------------------------------------------")

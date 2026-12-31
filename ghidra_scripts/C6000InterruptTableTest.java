@@ -21,7 +21,7 @@ public class C6000InterruptTableTest extends GhidraScript {
 		// What two vectors go to through a register is code as well.
 		for (long handler : new long[] { 0x1200L, 0x1300L })
 			if (getFunctionAt(toAddr(handler)) == null) bad.append(" no function at the handler " + Long.toHexString(handler) + ";");
-		// Known-bad: ISTP written from a constant is not followed.
+		// Known-bad: ISTP written from a constant whose table would lie over code and past the image.
 		// (1400 itself may be a function: the constant names it, and C6000 Code Pointers follows a
 		// constant to the start of a routine. It is no vector, and the slot after it is nothing.)
 		for (long none : new long[] { 0x1400L, 0x1420L }) {

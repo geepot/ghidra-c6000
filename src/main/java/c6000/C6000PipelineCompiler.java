@@ -573,6 +573,9 @@ public final class C6000PipelineCompiler {
         return new IllegalArgumentException("C6000 schedule "+entry+": "+message);
     }
 
+    /** Does this instruction write its result in its own cycle (no delay slots)? */
+    static boolean singleCycle(Instruction i){return SINGLE.contains(base(i));}
+
     private static String base(Instruction i){
         String n=i.getMnemonicString().trim();
         int j=n.indexOf(']');

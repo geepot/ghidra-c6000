@@ -116,29 +116,58 @@ same-packet read it cannot stage, such as one of a control register, keeps its
 `C6000 Same-Packet Hazards` warning.
 
 A result that lands cycles after its instruction issues is written at once by native
-lifting. For a load (four delay slots) and a 16-bit multiply (one), where a later instruction
+lifting. For a load (four delay slots) and a multiply (one or three), where a later instruction
 issues before the result lands and reads its register, or writes it and must be overwritten
 by it, the write is held the same way until the last such instruction has run (issue #152).
-That is done only in straight-line code: where control can come in or leave between the two,
-or a second late write to the register issues meanwhile, the reader keeps a
-`C6000 Same-Packet Hazards` warning that says so. A software-pipelined loop that uses a value
-loaded in an earlier iteration is such a case; only an exact schedule models it. Nothing is
-held or warned for floating-point instructions and other multiplies: they read their operands
-and write their result words in several pipeline stages, which the issue cycle alone does not
-decide.
+That is done where control cannot come in or leave between the two, or where every jump that comes in
+brings a result of its own for the register that lands in the same cycle; elsewhere the reader keeps a
+`C6000 Same-Packet Hazards` warning that says why. Several results in flight into one register or pair, and any
+result a floating-point instruction writes or reads, are held word by word to where they land (`C6000LateQueue`),
+where control neither comes in nor leaves. A predicated register pair, and more than seven results at once in the
+even or in the odd registers, are not held and keep the warning. So does most often a software-pipelined loop that uses a value
+loaded in an earlier iteration.
+
+A software-pipelined loop is lifted as a loop whose body runs once per iteration in the order it is
+listed. That is what the hardware computes unless an iteration uses a value the one before it has not
+written yet in that order, or writes after a later one has read. `SPLOOPW` is taken to end after the pass
+whose last write clears its condition register: code that clears it too late for the hardware's test, three
+cycles before the stage boundary (SPRUFE8B 7.10.2), runs one more iteration than the C shows. The iterations an
+`SPLOOPW` loop has started when it ends run on to that point on the hardware (7.10), so a pointer it steps can be
+further there. Where an instruction
+that runs on every pass reads a register before the write of a masked one has landed, in its packet or its delay slots, it
+has the `C6000 Same-Packet Hazards` warning. A nested or reloading loop
+(a predicated `SPLOOP`, `SPKERNELR`, `SPMASKR`), a body with a branch in it, a body with an instruction of no
+fixed cycle count, and a loop with a branch before it that lands after its second iteration has started keep one
+pass; the `C6000 Software Loop` bookmark names the reason.
+
+Where `C6000 Predicate Regions` moves an instruction out of a branch's delay slots, the C of that function has
+the decompiler's note `Removing unreachable block` at the branch: that block is the instruction's own p-code, which now
+stands in front of the region. Nothing is missing there.
 
 `C6000 Code Pointers` follows an address built by `MVK`/`MVKH` and a word of data that holds
 one, to the start of code no function owns and nothing falls into. A branch's own target is
 not such an address: a latched branch leaves it as a data reference, and the block it jumps to
-is no callback. A function named nowhere in the image is not found; `C6000 Unowned Code` notes
-decoded code that belongs to no function.
+is no callback. Words that name the cases of a switch lead to the routine that dispatches through
+them, where its undecoded code stands just before a case. Any other function named nowhere in the
+image is not found; `C6000 Unowned Code` notes decoded code that belongs to no function.
 one, to the start of code no function owns and nothing falls into. A function named nowhere
 in the image is not found; `C6000 Unowned Code` notes decoded code that belongs to no function.
 
 The interrupt service table is found where code copies `PCE1`, the address of its own fetch
 packet, into `ISTP` (start-up code in the reset vector does): the sixteen fetch packets from
-there become entry points, `vector_RESET` to `vector_INT15`. A table that `ISTP` is pointed at
-by a constant, or one copied elsewhere at run time, is not followed.
+there become entry points, `vector_RESET` to `vector_INT15`. So is a table that `ISTP` is
+pointed at by an address the code builds or loads from an initialized word, where every path
+into the write gives the same address and the table's 512 bytes are loaded, executable, and
+not yet anything else. A table copied to its address at run time, over memory that holds other
+code or nothing in the image, is not followed, nor is an address that reaches `ISTP` any
+other way (through a call, or a word the code writes first).
+
+`C6000 Prototypes` gives sizes and registers, not types: `undefined4` and `undefined8`. It runs once,
+behind the other analyzers, and leaves any signature that is not Ghidra's default alone, its own
+included; a function found later has none until the analyzer is run again. It takes no struct returned
+through A3 and no argument on the stack beyond what the decompiler finds, and a function without callers
+is judged by its own code alone. With a set signature the decompiler gives a later write to a
+parameter's register a variable of its own.
 
 `C6000 Unreferenced Functions` is a guess, and off by default. Enabled, it first decodes what
 follows a return (`BNOP B3,5`, or the last delay slot of `B B3`), where that passes for a

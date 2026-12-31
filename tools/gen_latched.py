@@ -23,12 +23,14 @@ for source in ("c6000_decode.sinc", "c6000_manual.sinc"):
         terms = [term.strip() for term in re.split(r'\s&\s(?![^()]*\))', pattern)
                  if term.strip() not in ("CFlowDelay", "c_inert_wrap=0")]
         register = "Src2" in display
-        latch = "LatchT = zext(Cond);" if "Cond" in terms else "LatchT = 1;"
+        latch = "LatchT = zext(Cond); build LatchCopy;" if "Cond" in terms else "LatchT = 1;"
         if register:
             latch += " LatchPc = Src2;"
         extra = ["c_inert_wrap=%d" % (2 if register else 1), "LatchT", "StageCommit1", "StageCommit2", "Land1", "Land2"]
         if register:
             extra.append("LatchPc")
+        if "Cond" in terms:
+            extra.append("LatchCopy")
         lines.append(":%s is %s & %s\n{ %s build StageCommit1; build StageCommit2; build Land1; build Land2; }"
                      % (display.strip(), " & ".join(terms), " & ".join(extra), latch))
         count += 1

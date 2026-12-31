@@ -277,7 +277,9 @@ public final class C6000DelaySlots {
             try { proveFallThrough(recording.program(), recording.view(ins)); }
             finally { selection.proofs.falls.put(ins.getAddress(), C6000ProofReads.pack(recording.reads())); }
         }
-        if (!result.isEmpty()) Msg.info(C6000DelaySlots.class, "C6000 Delay Slots> recovered " + result.size() + " proven window(s)");
+        int laid = result.size();
+        rejoin(program, result, monitor);
+        if (laid > 0) Msg.info(C6000DelaySlots.class, "C6000 Delay Slots> recovered " + laid + " proven window(s)");
         return result;
     }
 
@@ -308,6 +310,12 @@ public final class C6000DelaySlots {
         // fallthrough to the first slot predates the window.
         boolean delayedCall=branch.getFlowOverride()==FlowOverride.CALL &&
             branch.getMaxAddress().next().equals(branch.getFallThrough());
+        // The window's one fall-through is the callee's return, B3: a predicated call whose B3 isn't
+        // where the window ends (it returns into the other arm) would send the not-taken path there too.
+        if (branch.getFlowOverride()==FlowOverride.CALL && branch.getMnemonicString().startsWith("[")) {
+            Address link = new C6000CallAnalyzer.Walker(program).returnPoint(branch);
+            if (link != null && !link.equals(resume(program, window.end()))) return false;
+        }
         if (!nativeReady) {
             if (!canMaterialize(program, window, bytes, monitor)) return false;
             result.add(apply(program, window, bytes));
@@ -369,12 +377,19 @@ public final class C6000DelaySlots {
             decompiler.setOptions(new ghidra.app.decompiler.DecompileOptions());
             if (!decompiler.openProgram(C6000Recording.raw(program))) return false;
             var result = decompiler.decompileFunction(function, 60, monitor);
+            late(function, result);
             String error = result == null || result.decompileCompleted() ? null : result.getErrorMessage();
             return error != null && error.contains("Bad instruction count exceeded");
         }
         finally {
             decompiler.dispose();
         }
+    }
+
+    /** Says that the decompiler's time limit, not the function, decided that its windows stay: another run of the same program may differ. */
+    private static void late(Function function, ghidra.app.decompiler.DecompileResults result) {
+        if (result != null && result.isTimedOut())
+            Msg.warn(C6000DelaySlots.class, "C6000 Delay Slots> " + function.getEntryPoint() + " is not decompiled within 60 s: whether its delay windows exceed the decompiler's limit is not known");
     }
 
     public static int relieveOverlaps(Program program, AddressSetView set, TaskMonitor monitor)
@@ -407,6 +422,7 @@ public final class C6000DelaySlots {
                     monitor.checkCancelled();
                     var result = decompiler.decompileFunction(function, 60, monitor);
                     if (result == null || result.decompileCompleted()) break;
+                    late(function, result);
                     String error = result.getErrorMessage();
                     Instruction branch = overlapped(program, error);
                     // Other bad data (an unmapped target, say) can be the last straw:
@@ -535,7 +551,7 @@ public final class C6000DelaySlots {
     private static Repair release(Program p, Instruction original, int keep) throws Exception {
         var listing = p.getListing();
         Address at = original.getAddress();
-        Address end = original.getMaxAddress().add(original.getPrototype().getDelaySlotByteCount());
+        Address window = original.getMaxAddress().add(original.getPrototype().getDelaySlotByteCount()), end = clearedTo(p, window);
         int oldDepth = original.getDelaySlotDepth();
         FlowOverride override = original.getFlowOverride();
         List<SavedInstruction> saved = snapshot(p, at, end);
@@ -558,8 +574,8 @@ public final class C6000DelaySlots {
                 throw new IllegalStateException("Could not release native delay window at " + at + ": " + branch);
             branch.setFlowOverride(override);
             // The fall-through past the window belonged to the window; any other override stays.
-            restore(p, at, saved, false, resume(p, end));
-            return new Repair(at.toString(), end.toString(), keep, oldDepth, branch.getDelaySlotDepth(), 0);
+            restore(p, at, saved, false, resume(p, window));
+            return new Repair(at.toString(), window.toString(), keep, oldDepth, branch.getDelaySlotDepth(), 0);
         }
         catch (Exception failure) {
             throw undo.putBack(failure);
@@ -584,6 +600,25 @@ public final class C6000DelaySlots {
             changed = true;
         }
         if (!resume.equals(ins.getFallThrough())) return changed;
+        // The disassembler took as many slots as the generic count says, so it can have run one past
+        // the window and left the next execute packet's first instruction undecoded, a hole of one slot
+        // between decoded code: decode the hole alone.
+        Instruction after = p.getListing().getInstructionAfter(resume);
+        long hole = after == null ? 0 : after.getAddress().subtract(resume);
+        if ((hole == 2 || hole == 4) && p.getListing().getInstructionContaining(resume) == null &&
+                p.getListing().isUndefined(resume, after.getAddress().previous()) && fills(p, resume, (int) hole)) {
+            Disassembler.getDisassembler(p, TaskMonitor.DUMMY, null).disassemble(resume,
+                new AddressSet(resume, after.getAddress().previous()), false);
+            Instruction landed = p.getListing().getInstructionAt(resume);
+            Function holder = p.getFunctionManager().getFunctionContaining(ins.getAddress());
+            if (landed != null && holder != null && !holder.getBody().contains(resume)) {
+                var body = new AddressSet(holder.getBody());
+                body.add(landed.getMinAddress(), landed.getMaxAddress());
+                try { holder.setBody(body); }
+                catch (ghidra.program.database.function.OverlappingFunctionException e) { }
+            }
+            changed = true;
+        }
         // Ghidra's body walk (FollowFlow) counts slots with the same generic parse and can drop the
         // tail of the window once the fall-through skips it: keep the window, as lay() does.
         Function owner = p.getFunctionManager().getFunctionContaining(ins.getAddress());
@@ -594,6 +629,93 @@ public final class C6000DelaySlots {
             catch (ghidra.program.database.function.OverlappingFunctionException e) { }
         }
         return changed;
+    }
+
+    /**
+     * A delay slot whose branch is not decoded: Ghidra adds a branch's slots before the branch and stops between them
+     * where the block has an error at the branch (CodeManager.addInstructions), which depends on the order code is reached in.
+     * The branch is then undecoded, and so is all code only it leads to, with nothing to say so. Where control goes to
+     * that address, by a flow or by the fall-through of the instruction before it, and what decodes there has a window
+     * that takes in the slot, the slot is given up and the code is decoded from the branch on.
+     */
+    private static void rejoin(Program p, List<Repair> result, TaskMonitor monitor) throws CancelledException {
+        var listing = p.getListing();
+        List<Instruction> orphans = new ArrayList<>();
+        Instruction prior = null;
+        for (Instruction ins : listing.getInstructions(true)) {
+            if (ins.isInDelaySlot() && (prior == null || !prior.getMaxAddress().next().equals(ins.getAddress()))) orphans.add(ins);
+            prior = ins;
+        }
+        for (Instruction slot : orphans) {
+            monitor.checkCancelled();
+            Address first = slot.getAddress();
+            for (int length : new int[] { 4, 2 }) {
+                Address at;
+                try { at = first.subtractNoWrap(length); }
+                catch (AddressOverflowException e) { continue; }
+                if (!listing.isUndefined(at, first.previous())) continue;
+                InstructionPrototype proto = parsed(p, at);
+                if (proto == null || proto.getLength() != length || proto.getDelaySlotByteCount() < slot.getLength() || !reached(p, at)) continue;
+                Address end = first.add(proto.getDelaySlotByteCount() - 1);
+                // Only slots left alone go: an instruction of another's among them keeps the listing as it is.
+                Address last = slot.getMaxAddress();
+                for (Instruction next = listing.getInstructionAt(last.next()); next != null && next.isInDelaySlot() && last.compareTo(end) < 0;
+                        next = listing.getInstructionAt(last.next())) last = next.getMaxAddress();
+                List<SavedInstruction> saved = snapshot(p, first, last);
+                var undo = Undo.of(p, first, last, slot.getFlowOverride(), saved);
+                listing.clearCodeUnits(first, last, false);
+                AddressSet decoded = new AddressSet(Disassembler.getDisassembler(p, TaskMonitor.DUMMY, null).disassemble(at, null, true));
+                Instruction branch = listing.getInstructionAt(at);
+                if (branch == null) {
+                    undo.putBack(new IllegalStateException("no branch at " + at));
+                    Msg.warn(C6000DelaySlots.class, "C6000 Delay Slots> the branch at " + at + ", whose delay slot at " + first +
+                        " is decoded, could not be decoded: the code behind it is missing");
+                    break;
+                }
+                Function owner = holder(p, at);
+                if (owner != null) ghidra.app.cmd.function.CreateFunctionCmd.fixupFunctionBody(p, owner, monitor);
+                announce(p, decoded);
+                Msg.info(C6000DelaySlots.class, "C6000 Delay Slots> decoded the branch at " + at + ", left out before its delay slot, and " +
+                    decoded.getNumAddresses() + " bytes from it on");
+                result.add(new Repair(at.toString(), end.toString(), proto.getDelaySlotByteCount(), 0, branch.getDelaySlotDepth(), decoded.getNumAddresses()));
+                break;
+            }
+        }
+    }
+
+    /** The function of the code that goes to {@code at}: the instruction before it, or one that jumps there. */
+    private static Function holder(Program p, Address at) {
+        var functions = p.getFunctionManager();
+        Instruction before = p.getListing().getInstructionContaining(at.previous());
+        if (before != null && at.equals(unitOwner(p, before).getFallThrough())) return functions.getFunctionContaining(before.getAddress());
+        for (Reference ref : p.getReferenceManager().getReferencesTo(at))
+            if (ref.getReferenceType().isFlow() && !ref.getReferenceType().isCall()) return functions.getFunctionContaining(ref.getFromAddress());
+        return null;
+    }
+
+    /** Control goes to {@code at}: by a flow of the listing, or by the fall-through of what stands before it. */
+    private static boolean reached(Program p, Address at) {
+        for (Reference ref : p.getReferenceManager().getReferencesTo(at)) if (ref.getReferenceType().isFlow()) return true;
+        Instruction before = p.getListing().getInstructionContaining(at.previous());
+        return before != null && at.equals(unitOwner(p, before).getFallThrough());
+    }
+
+    /** What the bytes at {@code at} decode to with the context stored there, or null. */
+    private static InstructionPrototype parsed(Program p, Address at) {
+        try {
+            var language = p.getLanguage();
+            var context = new ProcessorContextImpl(language);
+            var stored = p.getProgramContext().getRegisterValue(language.getContextBaseRegister(), at);
+            if (stored != null) context.setRegisterValue(stored);
+            return language.parse(new DumbMemBufferImpl(p.getMemory(), at), context, false);
+        }
+        catch (Exception e) { return null; }
+    }
+
+    /** Whether the slot at {@code at}, decoded with its own context, is exactly {@code bytes} long and has no window of its own. */
+    private static boolean fills(Program p, Address at, int bytes) {
+        InstructionPrototype proto = parsed(p, at);
+        return proto != null && proto.getLength() == bytes && proto.getDelaySlotByteCount() == 0;
     }
 
     /** The next execute packet after a window ending at end: past a fetch-packet header (SPRUFE8B 3.10.2). */
@@ -814,6 +936,7 @@ public final class C6000DelaySlots {
         Address oldResume = original.getFlowType().isJump() && original.getPrototype().getDelaySlotByteCount() > 0 ?
             resume(p, old) : null;
         if (old.compareTo(end) > 0) end = old;
+        end = clearedTo(p, end);
         List<SavedInstruction> saved = snapshot(p, at, end);
         var undo = Undo.of(p, at, end, override, saved);
         // A B B3 proven a call keeps its CALL override (issue #39).
@@ -849,6 +972,22 @@ public final class C6000DelaySlots {
         }
     }
 
+    /**
+     * The instructions in {@code owner}'s native delay window, counted in the listing (0 when it has none).
+     * Not {@code getDelaySlotDepth()}: Ghidra re-parses the slots with the owner's context (Ghidra #10242),
+     * so a window that mixes 32-bit and compact instructions or holds a fetch-packet header is miscounted
+     * (an 88-byte window of 23 instructions counts 13). Header words count, as the listing steps them.
+     */
+    static int slots(Program p, Instruction owner) {
+        if (owner.getDelaySlotDepth() == 0) return 0;
+        Address last = owner.getMaxAddress().add(owner.getPrototype().getDelaySlotByteCount());
+        int n = 0;
+        for (Instruction cur = p.getListing().getInstructionAfter(owner.getAddress()); cur != null
+                && cur.getAddress().compareTo(last) <= 0 && cur.isInDelaySlot(); cur = p.getListing().getInstructionAfter(cur.getAddress()))
+            n++;
+        return n;
+    }
+
     /** The instruction that owns {@code ins} when it is a delay slot, else {@code ins}. */
     static Instruction unitOwner(Program p, Instruction ins) {
         Instruction owner = ins;
@@ -866,7 +1005,7 @@ public final class C6000DelaySlots {
         var listing = p.getListing();
         Instruction first = listing.getInstructionAt(at);
         if (first == null || first.isInDelaySlot()) throw new IllegalArgumentException("no instruction unit at " + at);
-        Address end = first.getMaxAddress().add(first.getPrototype().getDelaySlotByteCount());
+        Address end = clearedTo(p, first.getMaxAddress().add(first.getPrototype().getDelaySlotByteCount()));
         FlowOverride override = first.getFlowOverride();
         List<SavedInstruction> saved = snapshot(p, at, end);
         var undo = Undo.of(p, at, end, override, saved);
@@ -874,6 +1013,8 @@ public final class C6000DelaySlots {
         try {
             for (var unit : undo.units()) {
                 RegisterValue context = unit.context();
+                // An instruction with no stored context of its own decodes with the program's.
+                if (context == null) context = p.getProgramContext().getDisassemblyContext(unit.at());
                 for (var field : fields.getOrDefault(unit.at(), Map.of()).entrySet()) {
                     context = context.assign(field.getKey(), field.getValue());
                     p.getProgramContext().setValue(field.getKey(), unit.at(), unit.at(), field.getValue());
@@ -905,9 +1046,10 @@ public final class C6000DelaySlots {
      * set, and with no native delay window on any instruction named there. Overrides, references
      * and comments are kept; a failure puts everything back.
      */
-    static Relifted relift(Program p, Address start, Address end, Map<Address, Map<Register, BigInteger>> fields)
+    static Relifted relift(Program p, Address start, Address last, Map<Address, Map<Register, BigInteger>> fields)
             throws Exception {
         var listing = p.getListing();
+        Address end = clearedTo(p, last);
         Instruction first = listing.getInstructionAt(start);
         if (first == null || first.isInDelaySlot()) throw new IllegalArgumentException("no instruction unit at " + start);
         FlowOverride override = first.getFlowOverride();
@@ -935,6 +1077,22 @@ public final class C6000DelaySlots {
         catch (Exception failure) {
             throw undo.putBack(failure);
         }
+    }
+
+    /**
+     * The last address Listing.clearCodeUnits(.., end) clears: it takes the delay slots of the instruction at {@code end} too, past
+     * {@code end}. What clears up to there must also save, decode and put back up to there.
+     */
+    private static Address clearedTo(Program p, Address end) {
+        Instruction last = p.getListing().getInstructionContaining(end);
+        boolean slots = last != null && (last.isInDelaySlot() || last.getPrototype().hasDelaySlots());
+        while (last != null && slots) {
+            Address next = last.getMaxAddress().next();
+            Instruction slot = next == null ? null : p.getListing().getInstructionAt(next);
+            if (slot == null || !slot.isInDelaySlot()) break;
+            last = slot;
+        }
+        return last == null || last.getMaxAddress().compareTo(end) < 0 ? end : last.getMaxAddress();
     }
 
     private record SavedUnit(Address at, InstructionPrototype prototype, RegisterValue context, int length) { }
@@ -971,8 +1129,11 @@ public final class C6000DelaySlots {
                 for (var unit : units) {
                     var decode = new ProcessorContextImpl(p.getLanguage());
                     if (unit.context() != null) decode.setRegisterValue(unit.context());
-                    listing.createInstruction(unit.at(), unit.prototype(),
-                        new DumbMemBufferImpl(p.getMemory(), unit.at()), decode, unit.length());
+                    try {
+                        listing.createInstruction(unit.at(), unit.prototype(),
+                            new DumbMemBufferImpl(p.getMemory(), unit.at()), decode, unit.length());
+                    }
+                    catch (Exception one) { failure.addSuppressed(one); }
                 }
                 var branch = listing.getInstructionAt(at);
                 if (branch != null) branch.setFlowOverride(override);
@@ -981,6 +1142,12 @@ public final class C6000DelaySlots {
             catch (Exception again) {
                 failure.addSuppressed(again);
             }
+            // Nobody may learn of what is suppressed here: say what is not as it was.
+            StringBuilder missing = new StringBuilder();
+            for (var unit : units) if (p.getListing().getInstructionAt(unit.at()) == null) missing.append(' ').append(unit.at());
+            if (missing.length() > 0 || failure.getSuppressed().length > 0)
+                Msg.warn(C6000DelaySlots.class, "C6000 Delay Slots> the code from " + at + " to " + end + " could not be put back as it was" +
+                    (missing.length() > 0 ? ", not decoded now:" + missing : "") + (failure.getSuppressed().length > 0 ? " (" + failure.getSuppressed()[0] + ")" : ""));
             return failure;
         }
     }
@@ -1064,6 +1231,7 @@ public final class C6000DelaySlots {
             if(preemption!=null){remaining=5-preemption.cycle();cut=preemption.windowEnd();}
             var owner=program.getFunctionManager().getFunctionContaining(issue.getAddress());
             Instruction current=issue;int count=0;
+            int loopIi=0,loopCycles=0;boolean loopBody=false;
             try {
                 boolean issuePacket=true;
                 do {
@@ -1089,6 +1257,7 @@ public final class C6000DelaySlots {
                             nopGenerator=prior;
                         }
                         int priorCycles=packetCycles(prior);if(priorCycles<0)return null;
+                        if(C6000CallAnalyzer.baseName(prior).startsWith("SPLOOP")){loopIi=sploopIi(prior);if(loopIi<1)return null;}
                         cycles=Math.max(cycles,priorCycles);
                     }
                     while(!issuePacket||C6000ExecutionPackets.parallelWithNext(program,current)) {
@@ -1103,18 +1272,31 @@ public final class C6000DelaySlots {
                             nopGenerator=next;
                         }
                         int nextCycles=packetCycles(next);if(nextCycles<0)return null;
+                        if(C6000CallAnalyzer.baseName(next).startsWith("SPLOOP")){if(loopIi>0)return null;loopIi=sploopIi(next);if(loopIi<1)return null;}
                         cycles=Math.max(cycles,nextCycles);current=next;
                         if(!C6000ExecutionPackets.parallelWithNext(program,current))break;
                     }
-                    if(!issuePacket)remaining-=cycles;else remaining-=cycles-1;
+                    int spent=issuePacket?cycles-1:cycles;
+                    // Cycles of a loop's first pass in the window: as listed only up to the second iteration's
+                    // start (SPRUFE8B 7.14: the landing idles the loop buffer).
+                    if(loopIi>0&&loopBody){loopCycles+=Math.min(spent,remaining);if(loopCycles>loopIi)return null;}
+                    if(loopIi>0)loopBody=true;
+                    remaining-=spent;
                     issuePacket=false;
                 }while(remaining>0);
                 if(cut!=null&&!cut.equals(current.getMaxAddress()))return null;
                 return new Window(issue,current.getMaxAddress(),owner);
             }catch(MemoryAccessException e){return null;}
         }
+        /**
+         * Cycles of i's execute packet, or -1 where they aren't fixed. A SPLOOP or SPMASK packet issues in one
+         * cycle and the first pass's packets follow as listed (SPRUFE8B 7.7.3); SPKERNEL ends that pass (-1).
+         */
         int packetCycles(Instruction i)throws MemoryAccessException {
+            String name=C6000CallAnalyzer.baseName(i);
+            if(name.startsWith("SPLOOP")||name.startsWith("SPMASK"))return 1;
             Integer cycles=C6000ExecutionPackets.cycles(program,i);
             return cycles==null?-1:cycles;}
+        private static int sploopIi(Instruction i){var ii=i.getScalar(0);return ii==null?0:(int)ii.getUnsignedValue();}
     }
 }

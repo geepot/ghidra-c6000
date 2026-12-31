@@ -59,7 +59,9 @@ public class C6000NestedWindowTest extends GhidraScript {
 			return;
 		}
 		int warned = 0, clean = 0, lifted = 0;
-		for (var item : cases) {
+		// Every case is checked, and the failures are reported together: one must not hide another.
+		StringBuilder failed = new StringBuilder();
+		for (var item : cases) try {
 			Set<Long> found = new TreeSet<>();
 			StringBuilder comments = new StringBuilder();
 			var range = new AddressSet(toAddr(item.entry), toAddr(item.end));
@@ -175,6 +177,10 @@ public class C6000NestedWindowTest extends GhidraScript {
 			if (expected.isEmpty()) clean++;
 			else warned++;
 		}
+		catch (AssertionError e) {
+			failed.append("\n").append(e.getMessage());
+		}
+		if (failed.length() > 0) throw new AssertionError("nested-window:" + failed);
 		println("C6000_NESTED_WINDOW_OK warned=" + warned + " clean=" + clean + " lifted=" + lifted);
 	}
 
