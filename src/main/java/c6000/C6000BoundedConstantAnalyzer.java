@@ -32,6 +32,7 @@ import ghidra.app.plugin.core.analysis.AutoAnalysisManager;
 import ghidra.app.plugin.core.analysis.ConstantPropagationAnalyzer;
 import ghidra.app.plugin.core.analysis.ConstantPropagationContextEvaluator;
 import ghidra.app.util.importer.MessageLog;
+import ghidra.framework.options.Options;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.address.AddressSetView;
@@ -39,6 +40,7 @@ import ghidra.program.model.data.DataType;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.Program;
+import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.pcode.PcodeOp;
 import ghidra.program.model.pcode.Varnode;
 import ghidra.program.model.symbol.RefType;
@@ -74,6 +76,11 @@ import ghidra.util.task.TaskMonitor;
  * kept it; such retries run as batches too, until none is left.</li>
  * </ul>
  * Batches run one after the other; each batch's walks run on as many threads as Max Threads allows.
+ * <p>
+ * Min absolute reference defaults to the distance from the ends of the address space to the nearest memory
+ * block (at least Ghidra's 4). The walk follows each unknown predicate on its own, so one of its paths can run
+ * an MVK and skip the MVKH that completes it (SPRUFE8B MVK, MVKH): the low half alone is below 0x10000 or at
+ * 0xffff8000 and up. Where no block lies that close to an end, such a target is never memory and is refused.
  */
 public class C6000BoundedConstantAnalyzer extends ConstantPropagationAnalyzer {
 	private static final long MAX_WINDOW_BYTES = 512;
@@ -96,9 +103,41 @@ public class C6000BoundedConstantAnalyzer extends ConstantPropagationAnalyzer {
 		super("C6000");
 	}
 
+	/** Min absolute reference was set in the options: it stands. Otherwise each run takes it from the memory then. */
+	private boolean minAbsoluteByHand;
+
+	@Override
+	public void registerOptions(Options options, Program program) {
+		// The default shown; options are registered before the loader makes the blocks, so added() takes it again.
+		minStoreLoadRefAddress = minAbsoluteReference(program);
+		super.registerOptions(options, program);
+	}
+
+	@Override
+	public void optionsChanged(Options options, Program program) {
+		super.optionsChanged(options, program);
+		minAbsoluteByHand = !options.isDefaultValue(MIN_KNOWN_REFADDRESS_OPTION_NAME);
+	}
+
+	/** The distance from the default space's ends to its nearest memory block, at least Ghidra's default 4. */
+	static long minAbsoluteReference(Program program) {
+		var space = program.getAddressFactory().getDefaultAddressSpace();
+		long low = -1, high = -1;
+		for (MemoryBlock block : program.getMemory().getBlocks()) {
+			if (!block.getStart().getAddressSpace().equals(space)) continue;
+			long start = block.getStart().getAddressableWordOffset(), end = block.getEnd().getAddressableWordOffset();
+			if (low < 0 || Long.compareUnsigned(start, low) < 0) low = start;
+			if (high < 0 || Long.compareUnsigned(end, high) > 0) high = end;
+		}
+		if (low < 0) return MIN_KNOWN_REFADDRESS_OPTION_DEFAULT_VALUE;
+		long top = space.getMaxAddress().getAddressableWordOffset() - high;
+		return Math.max(MIN_KNOWN_REFADDRESS_OPTION_DEFAULT_VALUE, Math.min(low, top));
+	}
+
 	@Override
 	public boolean added(Program program, AddressSetView set, TaskMonitor monitor, MessageLog log)
 			throws CancelledException {
+		if (!minAbsoluteByHand) minStoreLoadRefAddress = minAbsoluteReference(program);
 		AddressSet unanalyzed = new AddressSet(set);
 		removeUninitializedBlocks(program, unanalyzed);
 		try {
