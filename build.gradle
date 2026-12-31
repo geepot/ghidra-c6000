@@ -94,7 +94,7 @@ tasks.named("buildExtension") {
 // 1. An explicit override (project property, then environment variable).
 // 2. Otherwise Ghidra's own location: the versioned profile name (for example
 //    "ghidra_12.2_PUBLIC") under the settings root, which follows the XDG Base
-//    Directory spec: $XDG_CONFIG_HOME, else %APPDATA% on Windows, else ~/.config.
+//    Directory spec: $XDG_CONFIG_HOME, else %APPDATA% on Windows, ~/Library on macOS, else ~/.config.
 def userExtensionsDir = {
 	def overrideProp = project.findProperty("GHIDRA_USER_EXTENSIONS_DIR")
 	if (overrideProp) {
@@ -112,8 +112,9 @@ def userExtensionsDir = {
 
 	def configHome = System.getenv("XDG_CONFIG_HOME")
 	if (!configHome) {
-		def isWindows = System.getProperty("os.name").toLowerCase().contains("win")
-		configHome = isWindows ? System.getenv("APPDATA") : "${System.getProperty('user.home')}/.config"
+		def os = System.getProperty("os.name").toLowerCase()
+		configHome = os.startsWith("windows") ? System.getenv("APPDATA") :
+			System.getProperty("user.home") + (os.startsWith("mac") ? "/Library" : "/.config")
 	}
 	return file("${configHome}/ghidra/${profile}/Extensions")
 }

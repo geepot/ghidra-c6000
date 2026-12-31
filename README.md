@@ -143,7 +143,7 @@ version. It also rejects local research, scratch and cache files. The verified z
 
 To try a build in Ghidra without touching its installation, use Gradle's development
 tasks. They install into Ghidra's per-user extensions directory (for example
-`~/.config/ghidra/ghidra_<version>_PUBLIC/Extensions`, or under `%APPDATA%` on Windows)
+`~/.config/ghidra/ghidra_<version>_PUBLIC/Extensions`, `~/Library/ghidra/...` on macOS, or under `%APPDATA%` on Windows)
 instead of unpacking into the installation as `build.sh --install` does. Run them with
 the wrapper Ghidra ships, `$GHIDRA_INSTALL_DIR/support/gradle/gradlew`:
 

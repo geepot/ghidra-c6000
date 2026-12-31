@@ -4,6 +4,9 @@
 
 ### Changed
 
+* Gradle's `buildExtension` compiles the SLEIGH languages itself, and new tasks `installExtension`,
+  `uninstallExtension` and `runInGhidra` use Ghidra's per-user extensions directory. By antoniovazquezblanco.
+
 * A load or multiply that shares its execute packet with a sooner write of its register, as in
   `[A1] LDW *A8,A4 || MVK 7,A4`, lands last if it runs, as on the hardware (SPRUFE8B 3.4, 3.6). Listed first, its
   result was lost with no warning. `C6000 Packet Staging` holds it past the other write; a predicated register pair
