@@ -442,7 +442,7 @@ final class C6000PathWalk {
 	/** The decision of a branch {@code b} with these facts; BOTH where its predicate's value is not known. */
 	static int decision(Program program, Instruction b, int facts) throws MemoryAccessException {
 		int r = runs(program, C6000PacketStagingAnalyzer.hardware(b), facts, 0);
-		return r == SURE ? TAKEN : r == NEVER ? NOT_TAKEN : BOTH;
+		return r == NEVER ? NOT_TAKEN : r == SURE && C6000SamePacketHazardAnalyzer.counter(b) == null ? TAKEN : BOTH;
 	}
 
 	private final Program program;
@@ -523,7 +523,8 @@ final class C6000PathWalk {
 			FlowType flow = C6000PacketStagingAnalyzer.flow(y);
 			boolean latched = C6000PacketStagingAnalyzer.field(y, "c_inert_wrap") != 0;
 			boolean land = C6000PacketStagingAnalyzer.field(y, "c_land1") != 0 || C6000PacketStagingAnalyzer.field(y, "c_land2") != 0;
-			int decision = runs == SURE ? TAKEN : runs == NEVER ? NOT_TAKEN : BOTH;
+			// BDEC and BPOS test their counter too (SPRUFE8B 4.2.6): one that runs may still not go.
+			int decision = runs == NEVER ? NOT_TAKEN : runs == SURE && C6000SamePacketHazardAnalyzer.counter(y) == null ? TAKEN : BOTH;
 			if (runs != NEVER) read |= live & inputs(hw);
 			if (latched) {
 				// A latched branch: records whether it is taken; its landing transfers.
@@ -531,6 +532,10 @@ final class C6000PathWalk {
 			}
 			else if (y.getDelaySlotDepth() > 0) {
 				if (s.branch() != null) return false;                    // a branch in a window
+				// A BDEC counts down as it issues: a predicate register it counts in is not known past it.
+				Register counter = runs == NEVER ? null : C6000SamePacketHazardAnalyzer.counted(y);
+				if (counter != null) for (int q = 0; q < PREDICATES.size(); q++)
+					if ((gpr(counter) & gpr(PREDICATES.get(q))) != 0) facts = withFact(facts, q, UNKNOWN);
 				// A native branch: its delay slots run, then it transfers.
 				Instruction next = listing.getInstructionAfter(y.getAddress());
 				if (next == null) return false;

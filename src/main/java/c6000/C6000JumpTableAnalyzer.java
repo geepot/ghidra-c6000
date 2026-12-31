@@ -557,7 +557,11 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 			}
 			// A native delay carrier's results include its followers', which come later in this
 			// walk as instructions of their own (as Walker.issueWrites counts them).
-			if (!insn.getPrototype().hasDelaySlots()) for (Object written : C6000PacketStagingAnalyzer.hardware(insn).getResultObjects()) {
+			// Only a BDEC writes a register of its own, its counter.
+			Register counter = C6000SamePacketHazardAnalyzer.counted(insn);
+			Object[] results = !insn.getPrototype().hasDelaySlots() ? C6000PacketStagingAnalyzer.hardware(insn).getResultObjects() :
+				counter == null ? new Object[0] : new Object[] { counter };
+			for (Object written : results) {
 				if (written instanceof Register r) {
 					tableBase.remove(r);
 					loaded.remove(r);

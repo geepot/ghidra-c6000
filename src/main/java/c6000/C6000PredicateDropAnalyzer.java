@@ -311,8 +311,11 @@ public class C6000PredicateDropAnalyzer extends AbstractAnalyzer {
 				C6000Guards.Predicate p = C6000Guards.predicate(program, hw);
 				if (p != null) bytes(p.register(), in);
 				// A branch's input objects hold its delay slots' too, which issue in later packets: its own
-				// are its operand and predicate.
-				if (hw.getPrototype().hasDelaySlots()) bytes(hw.getRegister(0), in);
+				// are its operand and predicate, and the counter of a BDEC or BPOS.
+				if (hw.getPrototype().hasDelaySlots()) {
+					bytes(hw.getRegister(0), in);
+					bytes(C6000SamePacketHazardAnalyzer.counter(hw), in);
+				}
 				else for (Object o : hw.getInputObjects()) if (o instanceof Register r) bytes(r, in);
 				if (overlaps(w, in)) return true;
 			}
@@ -345,7 +348,10 @@ public class C6000PredicateDropAnalyzer extends AbstractAnalyzer {
 				}
 				int left = C6000DelaySlots.slots(program, owner) - index - 1;
 				if (left < 0) return false;
-				int decision = C6000PathWalk.decision(program, owner, facts);
+				// A BDEC decided before it counted: what its counter holds now does not say how.
+				Register counter = C6000SamePacketHazardAnalyzer.counted(owner);
+				int decision = C6000PathWalk.decision(program, owner,
+					counter != null && (C6000PathWalk.gpr(counter) & qMask) != 0 ? 0 : facts);
 				Instruction next = listing.getInstructionAfter(x.getAddress());
 				if (left > 0 && next == null) return false;
 				start = new C6000PathWalk.State(left > 0 ? next.getAddress() : null, mates ? 0 : live, 0, facts, 0, 0, owner.getAddress(), left,

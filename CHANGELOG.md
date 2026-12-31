@@ -7,6 +7,12 @@
 * Gradle's `buildExtension` compiles the SLEIGH languages itself, and new tasks `installExtension`,
   `uninstallExtension` and `runInGhidra` use Ghidra's per-user extensions directory. By antoniovazquezblanco.
 
+* `BDEC` and `BPOS` run their delay slots before they branch, as `B` does (SPRUFE8B 4.2.6). They branched at once, so
+  the C of a loop closed by one lost the last five cycles of its body. A packet member that reads the counter gets its
+  value from before the count. A load in the slots is no longer held for the branch's target where the branch may fall
+  through, and the walks behind `C6000 Predicate Drops` no longer take an unpredicated one to always go. One with
+  another transfer in its window still branches at once. New fixture `counter-branch-window`.
+
 * A load or multiply that shares its execute packet with a sooner write of its register, as in
   `[A1] LDW *A8,A4 || MVK 7,A4`, lands last if it runs, as on the hardware (SPRUFE8B 3.4, 3.6). Listed first, its
   result was lost with no warning. `C6000 Packet Staging` holds it past the other write; a predicated register pair

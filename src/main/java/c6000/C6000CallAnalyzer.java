@@ -4919,7 +4919,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			// Native delay carriers include their followers' results; those have
 			// their own physical instruction and issue time in this walk.
 			// By the prototype: the slot depth is 0 for some windows that hold compact slots or a header.
-			if (insn.getPrototype().hasDelaySlots()) return writes;
+			if (insn.getPrototype().hasDelaySlots()) {
+				Register counter = C6000SamePacketHazardAnalyzer.counted(insn);
+				if (counter != null) writes.add(counter);
+				return writes;
+			}
 			Register load = loadDestination(insn);
 			for (Object result : C6000PacketStagingAnalyzer.hardware(insn).getResultObjects()) if (result instanceof Register r && (load == null || !overlaps(r, load))) writes.add(r);
 			if (load != null) { Register base = updatingBase(insn);if (base != null && !writes.contains(base)) writes.add(base); }
@@ -5058,7 +5062,12 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		Register track(Instruction insn, Map<Register, long[]> regs) {
 			// A compact branch folds its parallel followers into its own p-code
 			// as delay slots; they are tracked separately, so skip its writes.
-			if (insn.getPrototype().hasDelaySlots() || transfer(insn)) return null;
+			if (insn.getPrototype().hasDelaySlots() || transfer(insn)) {
+				// BDEC's own write: its counter is not known past it (SPRUFE8B 4.2.6).
+				Register counter = C6000SamePacketHazardAnalyzer.counted(insn);
+				if (counter != null) regs.keySet().removeIf(known -> overlaps(known, counter));
+				return null;
+			}
 			List<Register> written = new ArrayList<>();
 			for (Object result : C6000PacketStagingAnalyzer.hardware(insn).getResultObjects()) if (result instanceof Register r) written.add(r);
 			Long value = written.size() == 1 ? constantWrite(insn, written.get(0), regs) : null;

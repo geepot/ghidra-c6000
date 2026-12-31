@@ -1053,7 +1053,8 @@ public class C6000PrototypeAnalyzer extends AbstractAnalyzer {
 					boolean w = false;
 					for (Object o : insn.getResultObjects())
 						if (o instanceof Register x) for (String part : x.getName().split("[_:]")) if (names.contains(part) && operand(insn, part)) w = true;
-					if (!(staged && w && !sourceNames(insn, names)))
+					// BDEC tests the counter it writes, its last operand.
+					if (!(staged && w && C6000SamePacketHazardAnalyzer.counted(insn) == null && !sourceNames(insn, names)))
 						for (Object o : insn.getInputObjects())
 							if (o instanceof Register x)
 								for (String part : x.getName().split("[_:]")) if (names.contains(part) && operand(insn, part)) return 1;
