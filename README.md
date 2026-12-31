@@ -48,7 +48,8 @@ only after the packet analyzer has primed the decode context, which auto-analysi
 before disassembly.
 
 When upgrading an existing program, keep a packed backup first and re-run auto-analysis
-afterwards. In v1.3.0 the little-endian languages become version 2.0: their context
+afterwards. v1.3.1 keeps the v1.3.0 language versions; its call and delay-window fixes
+apply on re-analysis. In v1.3.0 the little-endian languages become version 2.0: their context
 register grows to 64 bits, as in big-endian, and Ghidra migrates saved little-endian
 programs on open, carrying every context field over by name. Review the exact schedules
 of an upgraded program again, because a review hashes the context register's value.

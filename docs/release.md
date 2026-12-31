@@ -1,13 +1,10 @@
 # Release guidance
 
-Release `v1.3.0` widens the little-endian context register to 64 bits (language version
-2.0), recovers more calls and delay windows (calls with a parallel companion, wide
-windows, tail calls marked `CALL_RETURN`), stops hand-written TI assembly labels from
-starting functions, keeps the proven fall-through of conditional jumps whose windows mix
-32-bit and compact instructions, extends exact schedules (entry branches, `SAT`,
-complementary-predicate writers, self-guarded loop counters), and keeps earlier
-auto-analysis work when analysis is cancelled. See the
-[changelog](../CHANGELOG.md#130---2026-11-18),
+Release `v1.3.1` is a patch on `v1.3.0`: `BNOP` calls keep their window and return point
+(issue #69), a predicated register jump or return runs its delay slots on both paths (issue
+#70), auto-analysis no longer loops on some preempted jumps, and exact schedules decode
+`[B0] BNOP B3,N`. The language versions are unchanged. See the
+[changelog](../CHANGELOG.md#131---2026-12-30),
 [release limitations](limitations.md#release-111-decompilation-and-round-trips) and
 [verification](verification.md).
 
@@ -26,7 +23,7 @@ interrupt and exceptional-loop limitations are detailed in [limitations](limitat
 
 | Item | Value |
 |---|---|
-| Repository release | `v1.3.0` |
+| Repository release | `v1.3.1` |
 | Ghidra compatibility matrix | 12.1.4 / JDK 21; 12.2 / JDK 25 |
 | Language version | 2.0 for all eight definitions (big-endian since issue #31; little-endian since v1.3.0, 64-bit context register) |
 | Archive naming | `ghidra_<Ghidra version>_PUBLIC_<build date>_C6000.zip` |
@@ -59,8 +56,8 @@ python3 tools/verify_gui.py --ghidra /path/to/ghidra --archive "$(cat build/rele
 ```
 
 The runner checks 99 core fixture/language imports (three through Ghidra's ELF loader and
-one packed program) and eight TI-assembled fixture imports per endian: 214 per Ghidra
-version, or 428
+one packed program) and nine TI-assembled fixture imports per endian: 216 per Ghidra
+version, or 432
 across the matrix. The core
 count includes all four timing variants for the CPU, resource and delayed-call-timing fixtures. Native
 decompiler checks retain their 15/30-second limits. Run the headed checks in a
@@ -76,7 +73,7 @@ Also run the focused checks for features outside the runner's registry:
 | Ordinary execute-packet completion | `parallel-peers.py` | `C6000ParallelPeerAnalyzerTest.java` |
 
 Run each on a fresh import in both endian modes. The complete release check
-therefore adds four focused imports per matrix row: 436 total imports across the
+therefore adds four focused imports per matrix row: 440 total imports across the
 two-version matrix, plus eight Python release-tool tests and the separate headed
 checks. Contracts and invocation
 arguments are documented in [caller-tail traces](caller-tail-traces.md),

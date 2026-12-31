@@ -107,6 +107,11 @@ falls into.
 | Closed-call schedules | Pending effects through explicitly proved caller/callee boundaries; normal decompiler injection for complete reviewed callers. | Sequential leaf calls and pinned ownership/entry assumptions; explicit activation only. |
 | Read-only caller continuations | Pending effects through explicit immutable caller windows. | Bounded plans and entry proofs; not automatically installed as callee-only schedules. |
 
+In default lifting these give wrong C without a warning (fixed on `development` for v1.4.0): a packet
+member that reads a register another member of its packet writes (issue #71), an instruction that
+reads a load's destination before the load lands (issue #152), and a call whose return address is not
+the end of its delay window (issue #155). Compare with the listing where it matters.
+
 Native delay recovery remains conservative for nested transfers and BDEC/BPOS. Ghidra's stock instruction-step
 emulator can fail on mixed-width delay windows; direct listing p-code execution and
 native decompilation have separate checks. A native window that a jump from outside
