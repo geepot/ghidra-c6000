@@ -2,10 +2,11 @@
 //
 //   GHIDRA_INSTALL_DIR=/path/to/ghidra gradle buildExtension
 //
-// IMPORTANT: buildExtension does NOT compile SLEIGH.  Run
-// `$GHIDRA_INSTALL_DIR/support/sleigh data/languages/c6000_le.slaspec` (and
-// the big-endian variant) first, or use tools/build.sh, which enforces it and
-// verifies that the produced zip actually contains the .sla files.
+// Ghidra's own buildExtension does NOT compile SLEIGH, and a zip built without
+// the .sla files installs cleanly and then fails at import with "Unsupported
+// language".  So buildExtension depends on compileSleigh below, which compiles
+// every data/languages/*.slaspec.  tools/build.sh adds JDK selection and
+// verifies the finished zip with tools/check_archive.py.
 def ghidraInstallDir
 
 if (System.env.GHIDRA_INSTALL_DIR) {
@@ -20,10 +21,48 @@ else {
 
 apply from: new File(ghidraInstallDir).getCanonicalPath() + "/support/buildExtension.gradle"
 
+// Compile each language definition with Ghidra's SLEIGH compiler, which writes
+// the .sla file next to its .slaspec.  A task per definition lets Gradle skip the
+// ones whose sources and Ghidra version have not changed.
+def sleighLauncher = new File(ghidraInstallDir, "support/" +
+	(System.getProperty("os.name").toLowerCase().contains("win") ? "sleigh.bat" : "sleigh"))
+def languageSources = fileTree("data/languages") { include "*.slaspec", "*.sinc" }
+
+def sleighTasks = fileTree("data/languages") { include "*.slaspec" }.files.sort().collect { spec ->
+	def baseName = spec.name.replaceAll(/\.slaspec$/, "")
+	def compiled = new File(spec.parentFile, baseName + ".sla")
+	tasks.register("compileSleigh_" + baseName, Exec) {
+		group = "Ghidra"
+		description = "Compiles ${spec.name} with Ghidra's SLEIGH compiler."
+		inputs.files(languageSources)
+			.withPropertyName("languageSources")
+			.withPathSensitivity(PathSensitivity.RELATIVE)
+		inputs.file(new File(ghidraInstallDir, "Ghidra/application.properties"))
+			.withPropertyName("ghidraVersion")
+			.withPathSensitivity(PathSensitivity.NONE)
+		outputs.file(compiled)
+		workingDir = projectDir
+		executable = sleighLauncher
+		args spec.absolutePath
+		doLast {
+			if (!compiled.isFile()) {
+				throw new GradleException("SLEIGH produced no ${compiled.name}; the extension would be unloadable")
+			}
+		}
+	}
+}
+
+tasks.register("compileSleigh") {
+	group = "Ghidra"
+	description = "Compiles every SLEIGH language definition into the .sla files the extension needs."
+	dependsOn sleighTasks
+}
+
 // Keep local-only material out of the published archive.  .research/ holds the
 // SPRUFE8B-derived encoding table that tools/gen_decode.py reads; scratch/
 // holds build and test scratch space.  Neither belongs in a release zip.
 tasks.named("buildExtension") {
+	dependsOn "compileSleigh"
 	exclude ".research/**"
 	exclude "scratch/**"
 	exclude ".claude/**"
