@@ -11,6 +11,9 @@
   (SPRU198K 6.3.2.2). They share the superset decoder; they are not a full
   C67x ISA legality filter. Existing default/analysis IDs retain C64x/C674x
   cross-path stalls. ELF auto-selection remains default.
+
+  The dm642 variants are default plus the TMS320DM642 peripheral memory map and register
+  names (c6000_dm642.pspec, from SPRS200N). They share the default compiled SLEIGH files.
 -->
 <language_definitions>
   <language processor="C6000"
@@ -110,5 +113,32 @@
             id="C6000:BE:32:c67x-analysis">
     <description>TMS320C67x / C67x+ (big endian, analysis floating-point p-code, C67x cross-path timing; superset decode)</description>
     <compiler name="default" spec="c6000.cspec" id="default"/>
+  </language>
+  <language processor="C6000"
+            endian="little"
+            size="32"
+            variant="dm642"
+            version="3.1"
+            slafile="c6000_le.sla"
+            processorspec="c6000_dm642.pspec"
+            id="C6000:LE:32:dm642">
+    <description>TMS320DM642 / C64x (little endian, superset decode, DM642 peripheral memory map)</description>
+    <compiler name="default" spec="c6000.cspec" id="default"/>
+    <external_name tool="gnu" name="tic6x"/>
+    <external_name tool="ELF" name="EM_TI_C6000"/>
+  </language>
+
+  <language processor="C6000"
+            endian="big"
+            size="32"
+            variant="dm642"
+            version="3.1"
+            slafile="c6000_be.sla"
+            processorspec="c6000_dm642.pspec"
+            id="C6000:BE:32:dm642">
+    <description>TMS320DM642 / C64x (big endian, superset decode, DM642 peripheral memory map)</description>
+    <compiler name="default" spec="c6000.cspec" id="default"/>
+    <external_name tool="gnu" name="tic6x"/>
+    <external_name tool="ELF" name="EM_TI_C6000"/>
   </language>
 </language_definitions>

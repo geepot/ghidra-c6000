@@ -299,6 +299,7 @@ CORE = [
     case("predicate-drop-mate", "PredicateDrop", "C6000_PREDICATE_DROP_OK", None, ["mate"], analysis=True),
     case("predicate-drop-sploop", "PredicateDrop", "C6000_PREDICATE_DROP_OK", None, ["sploop"], analysis=True),
     case("coff-exec", "CoffExec", "C6000_COFF_EXEC_OK", None, analysis=True),
+    case("dm642-map", "Dm642Map", "C6000_DM642_MAP_OK", None, analysis=True),
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact", "elf-code-pointer", "elf-code-pointer-callp"}
@@ -460,7 +461,8 @@ def main():
                  if item[0] in {"pipeline-c67x", "pipeline-resources", "delayed-call-timing",
                                 "analysis-float", "analysis-nonaligned", "circular-mask-switch"}
                  else ("default", "analysis") if item[0] == "mnemonic-prototypes" or item[0].startswith("sploop-")
-                 else ("analysis", "c67x-analysis") if item[0] == "fp-status-parity" else ("default",))]
+                 else ("analysis", "c67x-analysis") if item[0] == "fp-status-parity"
+                 else ("dm642",) if item[0] == "dm642-map" else ("default",))]
         for index, ((fixture, manifests, scripts, analysis), variant) in enumerate(runs):
             directory = work / endian / f"{index:02d}-{fixture}-{variant}"
             directory.mkdir()
