@@ -3,6 +3,7 @@ package c6000;
 
 import java.math.BigInteger;
 import java.util.*;
+import java.util.function.Predicate;
 import ghidra.app.util.PseudoDisassembler;
 import ghidra.app.util.importer.MessageLog;
 import ghidra.program.disassemble.Disassembler;
@@ -143,6 +144,84 @@ public final class C6000DelaySlots {
         !"false".equalsIgnoreCase(System.getProperty("c6000.delayWindows.incremental"));
 
     /**
+     * The instructions a pass looks at, from one walk over the listing: the displacement jumps (neutralise), the
+     * branches and calls (lay), the instructions with delay slots (proveFallThrough) and the delay-slot
+     * instructions decoded without the branch before them (rejoin). Each list holds only what depends on the
+     * program alone, in address order; a step that uses it asks {@link #current} first, which walks again if the
+     * program changed since, so every step sees what its own walk would have found.
+     */
+    private static final class Scan {
+        private final long stamp;
+        private final List<Instruction> jumps = new ArrayList<>(), branches = new ArrayList<>(),
+            windowed = new ArrayList<>(), orphans = new ArrayList<>();
+
+        private Scan(Program program) {
+            stamp = program.getModificationNumber();
+            Instruction prior = null;
+            for (Instruction ins : program.getListing().getInstructions(true)) {
+                if (jump(ins)) jumps.add(ins);
+                if (branch(ins)) branches.add(ins);
+                if (windowed(ins)) windowed.add(ins);
+                if (orphan(prior, ins)) orphans.add(ins);
+                prior = ins;
+            }
+        }
+
+        static Scan of(Program program) {
+            return new Scan(program);
+        }
+
+        private static boolean jump(Instruction ins) {
+            return C6000CallAnalyzer.Walker.displacementJump(ins);
+        }
+
+        private static boolean branch(Instruction ins) {
+            String name = C6000CallAnalyzer.baseName(ins);
+            return !C6000CallAnalyzer.mnemonic(ins).startsWith("_") && (name.equals("B.S1") || name.equals("B.S2") ||
+                name.equals("BNOP.S1") || name.equals("BNOP.S2") || name.equals("CALLP.S1") || name.equals("CALLP.S2"));
+        }
+
+        private static boolean windowed(Instruction ins) {
+            return ins.getPrototype().getDelaySlotByteCount() > 0;
+        }
+
+        private static boolean orphan(Instruction prior, Instruction ins) {
+            return ins.isInDelaySlot() && (prior == null || !prior.getMaxAddress().next().equals(ins.getAddress()));
+        }
+
+        /** The list if the program has not changed since the walk, else that list alone walked again. */
+        private List<Instruction> list(Program program, List<Instruction> walked, Predicate<Instruction> kind) {
+            if (program.getModificationNumber() == stamp) return walked;
+            List<Instruction> fresh = new ArrayList<>();
+            for (Instruction ins : program.getListing().getInstructions(true)) if (kind.test(ins)) fresh.add(ins);
+            return fresh;
+        }
+
+        List<Instruction> jumps(Program program) {
+            return list(program, jumps, Scan::jump);
+        }
+
+        List<Instruction> branches(Program program) {
+            return list(program, branches, Scan::branch);
+        }
+
+        List<Instruction> windowed(Program program) {
+            return list(program, windowed, Scan::windowed);
+        }
+
+        List<Instruction> orphans(Program program) {
+            if (program.getModificationNumber() == stamp) return orphans;
+            List<Instruction> fresh = new ArrayList<>();
+            Instruction prior = null;
+            for (Instruction ins : program.getListing().getInstructions(true)) {
+                if (orphan(prior, ins)) fresh.add(ins);
+                prior = ins;
+            }
+            return fresh;
+        }
+    }
+
+    /**
      * What a pass re-proves: everything, or the branches, jumps and windows whose last proof read
      * something a change since the last pass touched (C6000Recording, C6000ProofReads), and those never
      * proved. Every proof records what it reads, full passes too, so the next pass knows.
@@ -216,17 +295,13 @@ public final class C6000DelaySlots {
             throws Exception {
         Map<Address, C6000CallAnalyzer.Preemption> cuts = new HashMap<>();
         List<Repair> result = new ArrayList<>();
-        int preempted = neutralise(program, cuts, result, monitor, selection);
+        Scan scan = Scan.of(program);
+        int preempted = neutralise(program, cuts, result, monitor, selection, scan);
         if (preempted > 0) log.appendMsg("C6000 Delay Slots", "continued " + preempted + " preempted jump(s)");
         List<Address> candidates = new ArrayList<>(), stale = new ArrayList<>(), uncut = new ArrayList<>();
-        var it = program.getListing().getInstructions(true);
-        while (it.hasNext()) {
-            var ins = it.next();
+        for (var ins : scan.branches(program)) {
             String full = C6000CallAnalyzer.mnemonic(ins), name = C6000CallAnalyzer.baseName(ins);
-            if (full.startsWith("_")) continue;
             if (!selection.lay(ins)) continue;
-            if (!(name.equals("B.S1") || name.equals("B.S2") || name.equals("BNOP.S1") ||
-                    name.equals("BNOP.S2") || name.equals("CALLP.S1") || name.equals("CALLP.S2"))) continue;
             // A latched branch has no window: the instruction it lands behind transfers.
             if (C6000PacketStagingAnalyzer.inert(ins)) continue;
             var override = ins.getFlowOverride();
@@ -269,8 +344,8 @@ public final class C6000DelaySlots {
         }
         // Windows lay() did not lay or confirm: the packet primer's parallel-peer windows, say.
         List<Instruction> windowed = new ArrayList<>();
-        for (Instruction ins : program.getListing().getInstructions(true))
-            if (ins.getPrototype().getDelaySlotByteCount() > 0 && selection.fall(ins)) windowed.add(ins);
+        for (Instruction ins : scan.windowed(program))
+            if (selection.fall(ins)) windowed.add(ins);
         for (Instruction ins : windowed) {
             if (!selection.recording()) { proveFallThrough(program, ins); continue; }
             var recording = new C6000Recording(program);
@@ -278,7 +353,7 @@ public final class C6000DelaySlots {
             finally { selection.proofs.falls.put(ins.getAddress(), C6000ProofReads.pack(recording.reads())); }
         }
         int laid = result.size();
-        rejoin(program, result, monitor);
+        rejoin(program, result, monitor, scan);
         if (laid > 0) Msg.info(C6000DelaySlots.class, "C6000 Delay Slots> recovered " + laid + " proven window(s)");
         return result;
     }
@@ -638,15 +713,9 @@ public final class C6000DelaySlots {
      * that address, by a flow or by the fall-through of the instruction before it, and what decodes there has a window
      * that takes in the slot, the slot is given up and the code is decoded from the branch on.
      */
-    private static void rejoin(Program p, List<Repair> result, TaskMonitor monitor) throws CancelledException {
+    private static void rejoin(Program p, List<Repair> result, TaskMonitor monitor, Scan scan) throws CancelledException {
         var listing = p.getListing();
-        List<Instruction> orphans = new ArrayList<>();
-        Instruction prior = null;
-        for (Instruction ins : listing.getInstructions(true)) {
-            if (ins.isInDelaySlot() && (prior == null || !prior.getMaxAddress().next().equals(ins.getAddress()))) orphans.add(ins);
-            prior = ins;
-        }
-        for (Instruction slot : orphans) {
+        for (Instruction slot : scan.orphans(p)) {
             monitor.checkCancelled();
             Address first = slot.getAddress();
             for (int length : new int[] { 4, 2 }) {
@@ -742,12 +811,10 @@ public final class C6000DelaySlots {
      * @return the number of jumps continued or restored
      */
     private static int neutralise(Program program, Map<Address, C6000CallAnalyzer.Preemption> cuts,
-            List<Repair> result, TaskMonitor monitor, Selection selection) throws Exception {
+            List<Repair> result, TaskMonitor monitor, Selection selection, Scan scan) throws Exception {
         List<Address> jumps = new ArrayList<>();
-        for (var it = program.getListing().getInstructions(true); it.hasNext();) {
-            var ins = it.next();
-            if (C6000CallAnalyzer.Walker.displacementJump(ins) && selection.jump(ins)) jumps.add(ins.getAddress());
-        }
+        for (var ins : scan.jumps(program))
+            if (selection.jump(ins)) jumps.add(ins.getAddress());
         // Without recording, one walker and reader serve the whole pass (their caches with them).
         var sharedWalker = selection.recording() ? null : new C6000CallAnalyzer.Walker(program);
         var sharedReader = selection.recording() ? null : new Reader(program, Map.of());

@@ -31,6 +31,7 @@ import ghidra.app.util.importer.MessageLog;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressSetView;
 import ghidra.program.model.lang.Register;
+import ghidra.program.model.lang.RegisterValue;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.Program;
@@ -128,7 +129,7 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 		Register[] fields = HARDWARE_FIELDS.computeIfAbsent(program.getLanguage(), C6000PacketStagingAnalyzer::hardwareFields);
 		if (fields.length == 0) return ins;
 		// One context read per instruction: reading each field on its own goes to the database again.
-		var value = ins.getRegisterValue(program.getLanguage().getContextBaseRegister());
+		var value = context(ins);
 		if (value == null) return ins;
 		boolean any = false;
 		for (Register field : fields) {
@@ -190,7 +191,9 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 		Program owner = ins.getProgram();
 		long stamp = owner.getModificationNumber();
 		if (flowOf.get() != owner || flowStamp != stamp || flowCache.size() > 200_000) {
-			flowCache.clear();
+			// A new map: IdentityHashMap.clear() wipes its whole table, which keeps the size it grew to,
+			// and the stamp changes after every write.
+			if (!flowCache.isEmpty()) flowCache = new java.util.IdentityHashMap<>();
 			flowOf = new java.lang.ref.WeakReference<>(owner);
 			flowStamp = stamp;
 		}
@@ -218,6 +221,7 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 
 	static synchronized void release() {
 		HARDWARE.release();
+		CONTEXT.release();
 		flowCache = new java.util.IdentityHashMap<>();
 		flowOf = new java.lang.ref.WeakReference<>(null);
 	}
@@ -258,23 +262,56 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 	}
 
 	static int field(Instruction ins, String name) {
-		Register field = ins.getProgram().getRegister(name);
-		BigInteger value = field == null ? null : ins.getValue(field, false);
+		BigInteger value = value(ins, ins.getProgram().getRegister(name), false);
 		return value == null ? 0 : value.intValue();
 	}
 
 	/** True when {@code ins} is a latched branch: it records its predicate and target and transfers elsewhere. */
 	public static boolean inert(Instruction ins) {
-		Register field = ins.getProgram().getRegister("c_inert");
-		BigInteger value = field == null ? null : ins.getValue(field, false);
+		BigInteger value = value(ins, ins.getProgram().getRegister("c_inert"), false);
 		return value != null && value.signum() != 0;
 	}
+
+	/**
+	 * {@code ins.getValue(field, signed)} for a context field, from one read of the instruction's whole context.
+	 * The analyses read up to a dozen fields of the same instructions again and again between changes, each read a
+	 * database lookup. Stored bits override the default ones in both reads, field by field, so the answer is the same.
+	 * Another register is read as asked.
+	 */
+	static BigInteger value(Instruction ins, Register field, boolean signed) {
+		if (field == null) return null;
+		if (!field.isProcessorContext()) return ins.getValue(field, signed);
+		RegisterValue all = context(ins);
+		BigInteger value = null;
+		if (all != null) {
+			RegisterValue part = all.getRegisterValue(field);
+			value = signed ? part.getSignedValue() : part.getUnsignedValue();
+		}
+		if (CONTEXT_CHECK) {
+			BigInteger direct = C6000Recording.raw(ins).getValue(field, signed);
+			if (!java.util.Objects.equals(direct, value) && contextMismatches++ < 50)
+				Msg.warn(C6000PacketStagingAnalyzer.class, "C6000 ContextCheck> " + field.getName() + " at " +
+					C6000Recording.raw(ins).getAddress() + ": " + direct + " read, " + value + " from the whole context");
+			return direct;
+		}
+		return value;
+	}
+
+	/** The instruction's whole context, read once until the program changes (with its read, for a proof's recording). */
+	static RegisterValue context(Instruction ins) {
+		return CONTEXT.get(ins.getProgram(), ins, ins,
+			() -> ins.getRegisterValue(ins.getProgram().getLanguage().getContextBaseRegister()));
+	}
+
+	private static final C6000ReadCache<Instruction, RegisterValue> CONTEXT = new C6000ReadCache<>(true, 200_000);
+	/** -Dc6000.contextCheck=true: read each field directly too, log where the two differ, and use the direct one. */
+	private static final boolean CONTEXT_CHECK = Boolean.getBoolean("c6000.contextCheck");
+	private static int contextMismatches;
 
 	/** True when a latched branch lands behind {@code ins}. */
 	static boolean landing(Instruction ins) {
 		for (String name : new String[] { "c_land1", "c_land2" }) {
-			Register field = ins.getProgram().getRegister(name);
-			BigInteger value = field == null ? null : ins.getValue(field, false);
+			BigInteger value = value(ins, ins.getProgram().getRegister(name), false);
 			if (value != null && value.signum() != 0) return true;
 		}
 		return false;
@@ -288,11 +325,11 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 	static boolean staged(Program program, Instruction writer, Varnode register) {
 		Register defer = program.getRegister("c_defer");
 		if (defer == null) return false;
-		BigInteger on = writer.getValue(defer, false);
+		BigInteger on = value(writer, defer, false);
 		int[] index = index(program, register);
 		// An unset field reads as null: register 0 (A0) is then what it selects.
-		BigInteger held = writer.getValue(program.getRegister("c_defer_reg"), false);
-		BigInteger pair = writer.getValue(program.getRegister("c_defer_pair"), false);
+		BigInteger held = value(writer, program.getRegister("c_defer_reg"), false);
+		BigInteger pair = value(writer, program.getRegister("c_defer_pair"), false);
 		if (on == null || on.intValue() != 1 || index == null) return false;
 		int reg = held == null ? 0 : held.intValue();
 		boolean both = pair != null && pair.intValue() == 1;
@@ -772,7 +809,7 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 				// A bit that means this on an LDW only (it is c_branch_terminal on a branch).
 				if (name.equals(LDW_ALIGN) && !C6000CallAnalyzer.baseName(hardware(ins)).startsWith("LDW.")) continue;
 				Register field = program.getRegister(name);
-				BigInteger now = ins.getValue(field, false);
+				BigInteger now = value(ins, field, false);
 				int want = wanted.getOrDefault(ins.getAddress(), Map.of()).getOrDefault(name, 0);
 				// The wrapper also carries a latched branch's landing behind a plain instruction.
 				if (name.equals("c_staged") && landing(ins) && !inert(ins)) want = 1;

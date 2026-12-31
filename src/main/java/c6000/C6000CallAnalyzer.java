@@ -2540,13 +2540,13 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 
 		int field(Instruction insn, String name) {
 			Register register = program.getRegister(name);
-			var value = register == null ? null : insn.getValue(register, false);
+			var value = C6000PacketStagingAnalyzer.value(insn, register, false);
 			return value == null ? 0 : value.intValue();
 		}
 
 		private int signed(Instruction insn, String name) {
 			Register register = program.getRegister(name);
-			var value = register == null ? null : insn.getValue(register, true);
+			var value = C6000PacketStagingAnalyzer.value(insn, register, true);
 			return value == null ? 0 : value.intValue();
 		}
 
@@ -4784,6 +4784,81 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		int[] issueCycles(List<Instruction> path) {
 			// A sequence built in issue order (land) carries its own cycles; address order says nothing there.
 			if (path == timedPath) return timedCycles;
+			return timed(path).cycles;
+		}
+
+		/**
+		 * A path's timing and what stable() asks of each of its instructions. The predicate proofs time the same
+		 * paths again for every fact and every query (stable, holdsDirect, zeroAt). Kept per path object with the
+		 * instructions it held, until the program changes: a list that holds others since is timed again.
+		 */
+		private final class Timed {
+			final Instruction[] held;
+			final int[] cycles;
+			private int[] delays;
+			private Register[] loads;
+
+			Timed(List<Instruction> path) {
+				held = path.toArray(new Instruction[0]);
+				cycles = issueCyclesNow(path);
+			}
+
+			boolean holds(List<Instruction> path) {
+				if (path.size() != held.length) return false;
+				for (int i = 0; i < held.length; i++) if (path.get(i) != held[i]) return false;
+				return true;
+			}
+
+			int delay(int i) {
+				if (delays == null) {
+					delays = new int[held.length];
+					for (int j = 0; j < held.length; j++) delays[j] = resultDelay(held[j]);
+				}
+				return delays[i];
+			}
+
+			Register load(int i) {
+				if (loads == null) {
+					loads = new Register[held.length];
+					for (int j = 0; j < held.length; j++) loads[j] = loadDestination(held[j]);
+				}
+				return loads[i];
+			}
+
+			private final Map<Register, int[]> landing = new HashMap<>(), writing = new HashMap<>();
+
+			/** The instructions whose result lands in {@code register}: a load's E5 destination, else what it writes. */
+			int[] landing(Register register) {
+				return landing.computeIfAbsent(register, r -> indices(j -> load(j) != null ? overlaps(load(j), r) :
+					issueWrites(held[j]).stream().anyMatch(w -> overlaps(w, r))));
+			}
+
+			/** The instructions that write {@code register} in issue (issueWrites). */
+			int[] writing(Register register) {
+				return writing.computeIfAbsent(register, r -> indices(j -> issueWrites(held[j]).stream().anyMatch(w -> overlaps(w, r))));
+			}
+
+			private int[] indices(java.util.function.IntPredicate take) {
+				return java.util.stream.IntStream.range(0, held.length).filter(take).toArray();
+			}
+		}
+
+		private java.util.IdentityHashMap<List<Instruction>, Timed> timedMemo = new java.util.IdentityHashMap<>();
+		private long timedStamp = -1;
+
+		/** The path's Timed (never for the path being timed, timedPath). */
+		private Timed timed(List<Instruction> path) {
+			long stamp = program.getModificationNumber();
+			if (timedStamp != stamp || timedMemo.size() > 4_096) {
+				if (!timedMemo.isEmpty()) timedMemo = new java.util.IdentityHashMap<>();
+				timedStamp = stamp;
+			}
+			Timed known = timedMemo.get(path);
+			if (known == null || !known.holds(path)) timedMemo.put(path, known = new Timed(path));
+			return known;
+		}
+
+		private int[] issueCyclesNow(List<Instruction> path) {
 			int[] cycles = new int[path.size()];int cycle = 0, span = 1;
 			for (int i = 0; i < path.size(); i++) {
 				if (i > 0) {
@@ -5297,10 +5372,14 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			if (predicate == null) return false;
 			Register register = program.getRegister(predicate.replace("!", ""));
 			boolean nonzero = predicate.startsWith("!") != taken;
+			Timed timed = path == timedPath ? null : timed(path);
+			if (timed != null) return stable(timed, path, query, anchor, predicate, taken, register, nonzero);
 			int[] cycles = issueCycles(path);
 			int first = cycles[Math.min(query, anchor)], last = cycles[Math.max(query, anchor)];
 			for (int i = 0; i < path.size(); i++) {
-				Instruction insn = path.get(i);int delay = resultDelay(insn);Register load = loadDestination(insn);
+				Instruction insn = path.get(i);
+				int delay = timed == null ? resultDelay(insn) : timed.delay(i);
+				Register load = timed == null ? loadDestination(insn) : timed.load(i);
 				if (delay == 0 || cycles[i] + delay < first || cycles[i] + delay >= last ||
 					(load != null ? !overlaps(load, register) : issueWrites(insn).stream().noneMatch(r -> overlaps(r, register)))) continue;
 				String guard = predicate(insn);
@@ -5328,6 +5407,39 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 				Long value = constantWrite(instruction, register);
 				if (value != null && ((value != 0) == nonzero) == (query >= anchor)) continue;
 				for (Register r : issueWrites(instruction)) if (overlaps(r, register)) return false;
+			}
+			return true;
+		}
+
+		/**
+		 * stable() on a kept path: the same two loops, over the instructions that write {@code register} only. Every
+		 * other instruction is skipped in both, so the outcome is the same.
+		 */
+		private boolean stable(Timed timed, List<Instruction> path, int query, int anchor, String predicate, boolean taken,
+				Register register, boolean nonzero) {
+			int[] cycles = timed.cycles;
+			int first = cycles[Math.min(query, anchor)], last = cycles[Math.max(query, anchor)];
+			for (int i : timed.landing(register)) {
+				int delay = timed.delay(i);
+				if (delay == 0 || cycles[i] + delay < first || cycles[i] + delay >= last) continue;
+				String guard = predicate(path.get(i));
+				boolean skipped = query >= anchor && guard != null &&
+					guard.replace("!", "").equals(register.getName()) && (guard.startsWith("!") ? !nonzero : nonzero) == false &&
+					(cycles[i] >= first || stable(path, i, anchor, predicate, taken));
+				if (!skipped) return false;
+			}
+			int low = Math.min(query, anchor), high = Math.max(query, anchor);
+			for (int i : timed.writing(register)) {
+				if (i < low) continue;
+				if (i >= high) break;
+				Instruction instruction = path.get(i);
+				if (cycles[i] == last) continue;
+				String p = predicate(instruction);
+				if (query >= anchor && p != null && p.replace("!", "").equals(register.getName()) &&
+					(p.startsWith("!") ? !nonzero : nonzero) == false) continue;
+				Long value = constantWrite(instruction, register);
+				if (value != null && ((value != 0) == nonzero) == (query >= anchor)) continue;
+				return false;
 			}
 			return true;
 		}
@@ -5654,26 +5766,23 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 	 * C64x+ multiply latency; an overestimate only loses a call proof.
 	 */
 	static int resultDelay(Instruction insn) {
-		String name = baseName(insn);
-		if (loadDestinationName(name)) return 4;
-		int dot = name.indexOf('.');
-		String op = dot < 0 ? name : name.substring(0, dot);
-		if (LONG_DELAY.containsKey(op)) return LONG_DELAY.get(op);
-		if (THREE_DELAY.contains(op)) return 3;
-		if (ONE_DELAY.contains(op)) return 1;
-		return dot >= 0 && name.startsWith("M", dot + 1) ? 3 : 0;
+		return names(insn).resultDelay();
 	}
 
 	/** {@link #resultDelay} where the instruction's own table gives it; -1 where it is only the estimate for a multiplier unit. */
 	static int exactResultDelay(Instruction insn) {
-		String name = baseName(insn);
+		return names(insn).exactResultDelay();
+	}
+
+	/** The delay of an instruction named {@code name} (its base name); {@code exact}: -1 for a multiplier unit's estimate. */
+	private static int resultDelay(String name, boolean exact) {
 		if (loadDestinationName(name)) return 4;
 		int dot = name.indexOf('.');
 		String op = dot < 0 ? name : name.substring(0, dot);
 		if (LONG_DELAY.containsKey(op)) return LONG_DELAY.get(op);
 		if (THREE_DELAY.contains(op)) return 3;
 		if (ONE_DELAY.contains(op)) return 1;
-		return dot >= 0 && name.startsWith("M", dot + 1) ? -1 : 0;
+		return dot >= 0 && name.startsWith("M", dot + 1) ? (exact ? -1 : 3) : 0;
 	}
 
 	private static boolean loadDestinationName(String name) {
@@ -5696,7 +5805,31 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 		catch (MemoryAccessException unavailable) { return true; }
 	}
 
-	private static final Map<InstructionPrototype, String> MNEMONICS = java.util.Collections.synchronizedMap(new WeakHashMap<>());
+	/** What the name of a prototype's instructions says: kept per prototype (see {@link #mnemonic}). */
+	private record Names(String mnemonic, String base, int resultDelay, int exactResultDelay) {
+		static Names of(String mnemonic) {
+			String base = C6000CallAnalyzer.base(mnemonic);
+			return new Names(mnemonic, base, C6000CallAnalyzer.resultDelay(base, false), C6000CallAnalyzer.resultDelay(base, true));
+		}
+	}
+
+	/**
+	 * Prototypes belong to the language and are few (one per constructor combination), so they are held
+	 * strongly: a synchronized weak map hashed and compared them on every one of the many calls.
+	 */
+	private static final java.util.concurrent.ConcurrentHashMap<InstructionPrototype, Names> MNEMONICS =
+		new java.util.concurrent.ConcurrentHashMap<>();
+
+	/** The names of {@code insn}: kept for its prototype, or made afresh where its mnemonic holds operand text. */
+	private static Names names(Instruction insn) {
+		InstructionPrototype prototype = insn.getPrototype();
+		Names known = MNEMONICS.get(prototype);
+		if (known != null) return known;
+		String text = insn.getMnemonicString();
+		Names names = Names.of(text);
+		if (text.indexOf(' ') < 0 && text.indexOf(',') < 0) MNEMONICS.put(prototype, names);
+		return names;
+	}
 
 	/**
 	 * {@code insn.getMnemonicString()}, which prints it from the parse tree on every call. A mnemonic
@@ -5707,16 +5840,16 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 	 * instruction asked would answer for all of them.
 	 */
 	static String mnemonic(Instruction insn) {
-		String known = MNEMONICS.get(insn.getPrototype());
-		if (known != null) return known;
-		String text = insn.getMnemonicString();
-		if (text.indexOf(' ') < 0 && text.indexOf(',') < 0) MNEMONICS.put(insn.getPrototype(), text);
-		return text;
+		return names(insn).mnemonic();
 	}
 
 	/** Mnemonic without a predicate prefix or the compact underscore marker. */
 	static String baseName(Instruction insn) {
-		String name = mnemonic(insn);
+		return names(insn).base();
+	}
+
+	private static String base(String mnemonic) {
+		String name = mnemonic;
 		int predicate = name.indexOf(']');
 		if (predicate >= 0) name = name.substring(predicate + 1);
 		return name.startsWith("_") ? name.substring(1) : name;
