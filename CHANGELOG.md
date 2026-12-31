@@ -1491,6 +1491,11 @@
   call's target block is no longer pulled into the caller's graph as unreachable (it fails with
   the settle pass switched off).
 
+* A little-endian C6000 ELF is now recognised on import. The loader opinion named the loader by its
+  Java class, which Ghidra never matches, so `Import` found no load spec unless a language
+  was chosen by hand. It now uses the loader's name, "Executable and Linking Format (ELF)",
+  and the release runner imports its little-endian ELF fixtures without choosing a language.
+
 ## 1.3.1 - 2026-12-30
 
 ### Fixed
