@@ -106,6 +106,14 @@ lines += [
     "",
 ]
 for suffix, default_shift in (("B", 0), ("H", 1), ("W", 2), ("D", 3), ("N", 0)):
+    if suffix == "W":
+        lines += [
+            "# The address bits an LDW drops: none, or the low two where C6000 Packet Staging set the bit",
+            "# that is c_branch_terminal on a branch.",
+            "LdwLow: is c_branch_terminal=0 { export 0:4; }",
+            "LdwLow: is c_branch_terminal=1 { export 3:4; }",
+            "",
+        ]
     table = f"MemReg{suffix}"
     scales = ((0, 0), (1, 3)) if suffix == "N" else ((None, default_shift),)
     for sc, shift in scales:
