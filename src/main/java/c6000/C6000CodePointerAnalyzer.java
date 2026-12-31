@@ -137,8 +137,11 @@ public final class C6000CodePointerAnalyzer extends AbstractAnalyzer {
 				for (int next = index; next + 1 < body.size() && parallelWithNext(program, body.get(next)); next++)
 					later.addAll(java.util.Arrays.asList(C6000PacketStagingAnalyzer.hardware(body.get(next + 1)).getResultObjects()));
 				// A branch writes no half: the results Ghidra lists for one are its delay slots', whose rows are read
-				// as they come (a CALLP's link, B3, is never joined).
-				if (!insn.getPrototype().hasDelaySlots()) for (Object result : insn.getResultObjects())
+				// as they come (a CALLP's link, B3, is never joined). BDEC writes its counter.
+				Register counter = C6000SamePacketHazardAnalyzer.counted(insn);
+				Object[] results = !insn.getPrototype().hasDelaySlots() ? insn.getResultObjects() :
+					counter == null ? new Object[0] : new Object[] { counter };
+				for (Object result : results)
 					if (result instanceof Register r && !later.contains(r)) low.keySet().removeIf(k -> k.equals(r) || k.contains(r) || r.contains(k));
 				if (plain && (name.equals("MVK") || name.equals("MVKL"))) low.put(dst, value.getUnsignedValue());
 				// A callee may change every register the ABI does not make it preserve (SPRAB89 3.2), but only

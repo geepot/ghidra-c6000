@@ -370,6 +370,11 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 		return flow.isJump() || flow.isCall() || flow.isTerminal() || ins.getPrototype().hasDelaySlots();
 	}
 
+	/** A BDEC with a delay window, which its packet's other members run in. */
+	private static boolean counts(Instruction ins) {
+		return C6000CallAnalyzer.baseName(ins).startsWith("BDEC.") && ins.getPrototype().hasDelaySlots();
+	}
+
 	/** One staged write: the member that writes, its register, the member after which the result is committed, and where it waits (c_defer_slot).
 	 *  {@code carriers}: writers on other ways to the committer, held for the same commit (C6000ResultsInFlight.carried).
 	 *  {@code high}: where a pair's odd register is committed. */
@@ -405,8 +410,9 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 			for (var mine : reads.values()) {
 				Instruction writer = mine.get(0).writer();
 				int[] registers = index(program, mine.get(0).register());
-				// One whole A or B register, or one pair, per writer; a transfer's own writes are not its peers' to read.
-				if (registers == null || transfer(writer) ||
+				// One whole A or B register, or one pair, per writer; a transfer's own writes are not its peers' to read,
+				// but for the counter of a BDEC.
+				if (registers == null || transfer(writer) && !counts(writer) ||
 					mine.stream().anyMatch(r -> !r.register().equals(mine.get(0).register()))) continue;
 				Instruction last = mine.get(mine.size() - 1).reader();
 				// In a software loop one of the two may run on the first pass only: the commit would then go without its write.
@@ -756,7 +762,8 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 				if (stage.registers().length == 2) held.put("c_defer_pair", 1);
 			}
 			var writer = wanted.computeIfAbsent(stage.writer().getAddress(), k -> new HashMap<>());
-			writer.put("c_staged", 1);
+			// BDEC stages its counter itself, before its delay slots; anything else in the wrapper.
+			if (!transfer(stage.writer())) writer.put("c_staged", 1);
 			writer.put("c_defer", 1);
 			writer.put("c_defer_reg", stage.registers()[0]);
 			if (stage.registers().length == 2) writer.put("c_defer_pair", 1);

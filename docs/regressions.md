@@ -1046,3 +1046,14 @@ before its `B`. In `far` (N = 36), call 2's `B` is 43 words after call 1's, past
 words `C6000 Delayed Calls` rescans after its own decodes, so its window is laid as a
 jump's before the call is recognised; `near` (N = 18, 25 words) is the control. Without
 the fix `far` fails. Both endians.
+
+## BDEC and BPOS delay slots
+
+`tests/fixtures/counter-branch-window.py IMAGE CASES.tsv [be]` writes `BDEC` and `BPOS` with full delay
+slots: taken, not taken, under a true and a false predicate, with a parallel reader of the counter, and
+four loops. Import it raw at 0x1000, auto-analyse it, then run `C6000CounterBranchWindowTest.java
+CASES.tsv` beside `C6000ParallelInputsTest.java`. The slots must run on both paths. `sum-loop` must
+decompile as a `do`/`while` that adds, and `late-load`, whose last slot loads the result, must return
+that load and not the one before it (SPRUFE8B 3.4, 4.2.6). `kept-guard` and `kept-guard-slot` write
+the result under `[A1]` beside a loop that sets it first: the C must still test A1, because the way out
+reads the result. Both endians.

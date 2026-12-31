@@ -73,7 +73,8 @@ final class C6000ResultsInFlight {
 	 * not run: there nothing would commit it.
 	 */
 	private static Instruction carrier(Program program, C6000CallAnalyzer.Walker walker, Instruction jump, Address to, Varnode register, int land) {
-		if (jump == null || C6000PacketStagingAnalyzer.inert(jump) || C6000PacketStagingAnalyzer.landing(jump)) return null;
+		// BDEC and BPOS may fall through whatever their predicate says (SPRUFE8B 4.2.6): there nothing would commit it.
+		if (jump == null || C6000SamePacketHazardAnalyzer.counter(jump) != null || C6000PacketStagingAnalyzer.inert(jump) || C6000PacketStagingAnalyzer.landing(jump)) return null;
 		var flow = C6000PacketStagingAnalyzer.flow(jump);
 		Address[] targets = C6000PacketStagingAnalyzer.hardware(jump).getDefaultFlows();
 		if (!flow.isJump() || flow.isComputed() || flow.isCall() || flow.isTerminal() || targets.length != 1 || !targets[0].equals(to)) return null;
@@ -139,7 +140,8 @@ final class C6000ResultsInFlight {
 
 	/** A branch issued and not landed; {@code goes}: it is the one asked about, taken by assumption. */
 	private record Flight(Instruction branch, int lands, boolean goes) {
-		boolean sure() { return goes || C6000CallAnalyzer.predicate(C6000PacketStagingAnalyzer.hardware(branch)) == null; }
+		boolean sure() { return goes || C6000SamePacketHazardAnalyzer.counter(branch) == null &&
+			C6000CallAnalyzer.predicate(C6000PacketStagingAnalyzer.hardware(branch)) == null; }
 	}
 
 	/** Run from {@code at} in {@code cycle}, with {@code idle} NOP cycles left, until the branch asked about lands: writer never issues. */
