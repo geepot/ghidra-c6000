@@ -59,6 +59,8 @@ import ghidra.util.task.TaskMonitor;
  * builds it with MVK(L) and MVKH or reads or writes it by a reference of constant propagation,
  * which runs before: compiled code often loads a block's base from a variable. Every peripheral block the code addresses rules
  * out the devices that do not have it there, and only what all remaining devices share is made.
+ * Auto chooses among the C674x devices only; the DM6446, a C64x+ device with other peripherals at
+ * the same addresses, is by the option alone.
  * Nothing replaces memory that is there: blocks fill the gaps the program leaves.
  */
 public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
@@ -77,7 +79,7 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 		AUTO("Auto", 0), NONE("None", 0), MEGAMODULE("C674x/C64x+ megamodule", 0),
 		C6742("C6742", C6000DeviceMaps.C6742), C6746("C6746", C6000DeviceMaps.C6746),
 		C6748("C6748", C6000DeviceMaps.C6748), C6747("C6747", C6000DeviceMaps.C6747),
-		C6745("C6745", C6000DeviceMaps.C6745);
+		C6745("C6745", C6000DeviceMaps.C6745), DM6446("DM6446", C6000DeviceMaps.DM6446);
 
 		private final String label;
 		final int device;
@@ -156,14 +158,14 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 	public void registerOptions(Options options, Program program) {
 		options.registerOption(OPTION, DeviceMap.AUTO, null,
 			"Auto: the megamodule map when the code builds the addresses of its registers, and a device's map " +
-				"on evidence of its family. None: never. Otherwise the map of the chosen megamodule or device.");
+				"on evidence of the C674x family. None: never. Otherwise the map of the chosen megamodule or device.");
 		options.registerOption(WINDOW + 0, Window.AUTO, null,
 			"EMIFA SDRAM window CS0, with a device map. Auto: memory where the program's image lies in it or the code " +
 				"writes SDCR, otherwise none: its addresses are also the float constants from 2.0 up.");
 		for (int cs = 2; cs <= 5; cs++)
 			options.registerOption(WINDOW + cs, Window.AUTO, null,
 				"EMIFA async window CS" + cs + ", with a device map. Auto: memory where the program's image lies in it, " +
-					"a volatile block where the code reads or writes in it or addresses its CE" + cs + "CFG, otherwise none.");
+					"a volatile block where the code reads or writes in it or addresses its configuration register, otherwise none.");
 	}
 
 	@Override
@@ -286,16 +288,17 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 		return List.of(ref.getFromAddress().getOffset(), ref.getToAddress().getOffset(), (long) ref.getOperandIndex());
 	}
 
-	/** Whether a block of any device's map holds {@code address}. */
-	private static boolean mapped(long address) {
+	/** Whether a block of the chosen device's map, or in Auto of any C674x device's, holds {@code address}. */
+	private boolean mapped(long address) {
+		int of = mode.device != 0 ? mode.device : C6000DeviceMaps.ALL;
 		for (C6000DeviceMaps.Block b : C6000DeviceMaps.BLOCKS)
-			if (address >= b.start() && address <= b.end()) return true;
+			if ((b.devices() & of) != 0 && address >= b.start() && address <= b.end()) return true;
 		return false;
 	}
 
 	/**
 	 * Removes the references the extra propagation pass added to addresses outside memory and
-	 * outside every device's map: small integers a register held, taken for addresses.
+	 * outside the maps in question ({@link #mapped}): small integers a register held, taken for addresses.
 	 */
 	private void prune(Program program, TaskMonitor monitor) throws CancelledException {
 		Memory memory = program.getMemory();
@@ -343,22 +346,22 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 		return all;
 	}
 
-	/** The peripheral blocks, of any device, that the code addresses. */
+	/** The peripheral blocks, of any C674x device, that the code addresses. */
 	private Set<String> touched() {
 		Set<String> names = new HashSet<>();
 		for (long v : addressed())
 			for (C6000DeviceMaps.Block b : C6000DeviceMaps.BLOCKS)
-				if (b.kind() == C6000DeviceMaps.Kind.REG && v >= b.start() && v <= b.end()) names.add(b.name());
+				if ((b.devices() & C6000DeviceMaps.ALL) != 0 && b.kind() == C6000DeviceMaps.Kind.REG && v >= b.start() && v <= b.end()) names.add(b.name());
 		return names;
 	}
 
-	/** The devices that have a peripheral block at every peripheral address the code addresses. */
+	/** The C674x devices that have a peripheral block at every peripheral address the code addresses. */
 	private int candidates() {
 		int mask = C6000DeviceMaps.ALL;
 		for (long v : addressed()) {
 			int have = 0;
 			for (C6000DeviceMaps.Block b : C6000DeviceMaps.BLOCKS)
-				if (b.kind() == C6000DeviceMaps.Kind.REG && v >= b.start() && v <= b.end()) have |= b.devices();
+				if (b.kind() == C6000DeviceMaps.Kind.REG && v >= b.start() && v <= b.end()) have |= b.devices() & C6000DeviceMaps.ALL;
 			if (have != 0) mask &= have;
 		}
 		return mask;
@@ -367,7 +370,7 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 	/** The part of the block named {@code name} that every device in {@code devices} has; null if one lacks it. */
 	private static long[] shared(String name, int devices) {
 		long start = Long.MIN_VALUE, end = Long.MAX_VALUE;
-		for (int d = 1; d <= C6000DeviceMaps.ALL; d <<= 1) {
+		for (int d = 1; d <= C6000DeviceMaps.EVERY; d <<= 1) {
 			if ((devices & d) == 0) continue;
 			C6000DeviceMaps.Block row = null;
 			for (C6000DeviceMaps.Block b : C6000DeviceMaps.BLOCKS)
@@ -418,7 +421,7 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 	 * {@link #devices} has at the same offset from the block's start ({@link C6000PeripheralRegisters}).
 	 */
 	private int name(Program program, String name, long[] range, List<String> notes) {
-		for (int d = 1; d <= C6000DeviceMaps.ALL; d <<= 1)
+		for (int d = 1; d <= C6000DeviceMaps.EVERY; d <<= 1)
 			for (C6000DeviceMaps.Block b : C6000DeviceMaps.BLOCKS)
 				if ((devices & d) != 0 && (b.devices() & d) != 0 && b.name().equals(name) && b.start() != range[0]) return 0;
 		Memory memory = program.getMemory();
@@ -526,54 +529,57 @@ public class C6000DeviceMapAnalyzer extends AbstractAnalyzer {
 		if (gaps.isEmpty()) notes.add(name + ": the program already holds all of it");
 	}
 
-	/** The EMIFA windows, by option or by evidence. */
+	/** The EMIFA windows, by option or by evidence; the DM6446 has each async one at two addresses, each judged alone. */
 	private boolean applyWindows(Program program, MessageLog log) {
-		Memory memory = program.getMemory();
-		AddressSpace space = program.getAddressFactory().getDefaultAddressSpace();
 		boolean changed = false;
 		Set<Long> addressed = addressed();
 		for (int k = 0; k < CS.length; k++) {
 			int cs = CS[k];
-			String name = cs == 0 ? "EMIFA_SDRAM" : "EMIFA_CS" + cs;
-			long[] r = shared(name, devices);
-			if (r == null || made.contains(name)) continue;
-			Window w = windows[k];
-			if (w == Window.NONE) continue;
-			Address s = space.getAddress(r[0]), e = space.getAddress(r[1]);
-			String why = null;
-			boolean isVolatile = false;
-			if (w == Window.MEMORY) why = "option: memory";
-			else if (w == Window.DEVICE) {
-				why = "option: device";
-				isVolatile = true;
-			}
-			else if (image(memory, s, e)) why = "the program's image lies in it";
-			// SDRAM: an address in it is no evidence, since its range is that of the floats from 2.0 up.
-			else if (cs == 0) {
-				if (written.contains(C6000DeviceMaps.SDCR) || built.contains(C6000DeviceMaps.SDCR)) why = "the code addresses SDCR";
-			}
-			else if (addressed.contains(C6000DeviceMaps.ceCfg(cs))) {
-				why = "the code addresses CE" + cs + "CFG";
-				isVolatile = true;
-			}
-			else {
-				// A read or a write, not a built constant: one there is as often a multiplier
-				// (6666 6667h divides by ten) as an address.
-				for (long v : accessed())
-					if (v >= r[0] && v <= r[1]) {
-						why = "the code reads or writes in it";
-						isVolatile = true;
-						break;
-					}
-			}
-			if (why == null) continue;
-			List<String> notes = new ArrayList<>();
-			fill(program, name, r[0], r[1], isVolatile, true, notes);
-			made.add(name);
-			changed = true;
-			log.appendMsg(getName(), name + (isVolatile ? " volatile" : " memory") + " (" + why + ")" + (notes.isEmpty() ? "" : "; " + String.join("; ", notes)));
+			for (String name : cs == 0 ? new String[] { "EMIFA_SDRAM" } : new String[] { "EMIFA_CS" + cs, "EMIFA_CS" + cs + "_SHADOW" })
+				changed |= applyWindow(program, name, cs, windows[k], addressed, log);
 		}
 		return changed;
+	}
+
+	private boolean applyWindow(Program program, String name, int cs, Window w, Set<Long> addressed, MessageLog log) {
+		Memory memory = program.getMemory();
+		AddressSpace space = program.getAddressFactory().getDefaultAddressSpace();
+		long[] r = shared(name, devices);
+		if (r == null || made.contains(name)) return false;
+		if (w == Window.NONE) return false;
+		Address s = space.getAddress(r[0]), e = space.getAddress(r[1]);
+		String why = null;
+		boolean isVolatile = false;
+		if (w == Window.MEMORY) why = "option: memory";
+		else if (w == Window.DEVICE) {
+			why = "option: device";
+			isVolatile = true;
+		}
+		else if (image(memory, s, e)) why = "the program's image lies in it";
+		// SDRAM: an address in it is no evidence, since its range is that of the floats from 2.0 up.
+		else if (cs == 0) {
+			if (written.contains(C6000DeviceMaps.SDCR) || built.contains(C6000DeviceMaps.SDCR)) why = "the code addresses SDCR";
+		}
+		else if (addressed.contains(C6000DeviceMaps.asyncConfig(shared("EMIFA_CTRL", devices)[0], cs))) {
+			why = "the code addresses its configuration register";
+			isVolatile = true;
+		}
+		else {
+			// A read or a write, not a built constant: one there is as often a multiplier
+			// (6666 6667h divides by ten) as an address.
+			for (long v : accessed())
+				if (v >= r[0] && v <= r[1]) {
+					why = "the code reads or writes in it";
+					isVolatile = true;
+					break;
+				}
+		}
+		if (why == null) return false;
+		List<String> notes = new ArrayList<>();
+		fill(program, name, r[0], r[1], isVolatile, true, notes);
+		made.add(name);
+		log.appendMsg(getName(), name + (isVolatile ? " volatile" : " memory") + " (" + why + ")" + (notes.isEmpty() ? "" : "; " + String.join("; ", notes)));
+		return true;
 	}
 
 	/** Whether loaded bytes (an initialised block) lie in [s, e]; a block of the user's own without bytes is no image. */

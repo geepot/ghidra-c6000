@@ -529,6 +529,12 @@
 
 ### Added
 
+* `C6000 Device Memory Map` offers the DM6446, the C64x+ side of TI's DaVinci DM644x (SPRS283H): its on-chip
+  memories, peripheral blocks and EMIFA windows, with 1841 register names from the DM644x peripheral guides,
+  among them the video and imaging coprocessor's. By the option only: Auto still chooses among the C674x devices,
+  whose MMC/SD0 and SPI0 lie where the DM6446 has its system module, PLL controllers and PSC. New fixtures
+  `device-map-dm6446` and `device-map-dm6446-auto`.
+
 * TI COFF files (target id 0x0099) now select the matching little- or big-endian
   `default` language on import (SPRAAO8).
 * `C6000 COFF Functions` starts a function at each external code symbol of a TI COFF

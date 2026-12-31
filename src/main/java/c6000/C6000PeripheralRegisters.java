@@ -7,7 +7,8 @@ import java.util.TreeMap;
 /**
  * The register names of the C674x devices' peripheral blocks ({@link C6000DeviceMaps}), by offset
  * from the block's start, from the register tables of the technical reference manuals: SPRUH79C
- * for the C6742, C6746 and C6748, SPRUH91D for the C6745 and C6747. Each name carries its
+ * for the C6742, C6746 and C6748, SPRUH91D for the C6745 and C6747, and for the DM6446 the DM644x
+ * peripheral guides ({@link #dm6446}). Each name carries its
  * block's name, as SYSCFG0_KICK0R or TIMER1_TCR, since the peripherals share register names.
  * Registers that share an address (a read-only and a write-only register, or one per mode) are
  * given as one entry, their names apart by '/', the first the manual's first.
@@ -15,7 +16,7 @@ import java.util.TreeMap;
  * Blocks that hold data rather than registers (the McASP and McBSP data ports, the EMAC control
  * module RAM) get no names. The PaRAM of EDMA3 channel controllers is named by set and entry.
  * <p>
- * The two manuals give the same layouts but for the rows noted where they are built; a register
+ * The two C674x manuals give the same layouts but for the rows noted where they are built; a register
  * that one device lacks, or that the manuals name differently, is named only on the devices that
  * have it by that name ({@link #shared}).
  */
@@ -26,7 +27,8 @@ final class C6000PeripheralRegisters {
 	/** The registers of the block {@code block} on {@code device} (one device bit), by offset; empty if none are known. */
 	static Map<Long, String> of(String block, int device) {
 		Map<Long, String> r = new TreeMap<>();
-		switch (block) {
+		if (device == C6000DeviceMaps.DM6446) dm6446(r, block);
+		else switch (block) {
 			case "SYSCFG0" -> syscfg0(r, device);
 			case "SYSCFG1" -> {
 				if (!c6745Family(device)) syscfg1(r);
@@ -37,7 +39,7 @@ final class C6000PeripheralRegisters {
 			case "PLLC1" -> {
 				if (!c6745Family(device)) pllc(r, false, device);
 			}
-			case "GPIO" -> gpio(r);
+			case "GPIO" -> gpio(r, "01", "23", "45", "67", "8");
 			case "TIMER0", "TIMER1", "TIMER2", "TIMER3" -> timer(r);
 			case "EDMA3_CC0", "EDMA3_CC1" -> edma3cc(r);
 			case "EDMA3_TC0", "EDMA3_TC1", "EDMA3_TC2" -> edma3tc(r);
@@ -80,7 +82,7 @@ final class C6000PeripheralRegisters {
 	/** The registers of {@code block} that every device in {@code devices} has, by the same name at the same offset. */
 	static Map<Long, String> shared(String block, int devices) {
 		Map<Long, String> common = null;
-		for (int d = 1; d <= C6000DeviceMaps.ALL; d <<= 1) {
+		for (int d = 1; d <= C6000DeviceMaps.EVERY; d <<= 1) {
 			if ((devices & d) == 0) continue;
 			Map<Long, String> each = of(block, d);
 			if (common == null) common = new TreeMap<>(each);
@@ -168,10 +170,9 @@ final class C6000PeripheralRegisters {
 	 * GPIO: SPRUH79C Table 19-2, SPRUH91D Table 20-2. Ten registers per pair of 16-bit banks, the
 	 * pairs 01, 23, 45 and 67, and bank 8 alone.
 	 */
-	private static void gpio(Map<Long, String> r) {
+	private static void gpio(Map<Long, String> r, String... banks) {
 		r.put(0x00L, "REVID");
 		r.put(0x08L, "BINTEN");
-		String[] banks = { "01", "23", "45", "67", "8" };
 		String[] regs = { "DIR", "OUT_DATA", "SET_DATA", "CLR_DATA", "IN_DATA", "SET_RIS_TRIG", "CLR_RIS_TRIG",
 			"SET_FAL_TRIG", "CLR_FAL_TRIG", "INTSTAT" };
 		for (int k = 0; k < banks.length; k++)
@@ -601,6 +602,178 @@ final class C6000PeripheralRegisters {
 		words(r, 0x1cL, "SDCFG2", "BPRIO");
 		words(r, 0x40L, "PC1", "PC2", "PCC", "PCMRS", "PCT");
 		words(r, 0xc0L, "IRR", "IMR", "IMSR", "IMCR");
+	}
+
+	/**
+	 * The DM6446's blocks. Most tables are those of the DM644x peripheral guides. Where a guide's text
+	 * gives only the names (the PSC, the DDR2 controller, the system module, EDMA3's offsets), the
+	 * offsets are those of TI's DM644x flash utilities (device.h) and, for EDMA3, of the same module in
+	 * SPRUH79C. The USB, ATA/CF, HPI, VPSS, EMAC, MDIO and VLYNQ registers are not named.
+	 */
+	private static void dm6446(Map<Long, String> r, String block) {
+		switch (block) {
+			// SPRUE23 Tables 4-10 and 4-68: 64 channels, so each channel register has a high word.
+			case "EDMA3_CC0" -> dm6446edma3cc(r);
+			case "EDMA3_TC0", "EDMA3_TC1" -> {
+				edma3tc(r);
+				r.put(0x000L, "PID");
+			}
+			// SPRUE33A Table 6.
+			case "UART0", "UART1", "UART2" -> {
+				words(r, 0x00L, "RBR/THR", "IER", "IIR/FCR", "LCR", "MCR", "LSR");
+				words(r, 0x20L, "DLL", "DLH", "PID1", "PID2", "PWREMU_MGMT");
+			}
+			// SPRUE27F Table 4.
+			case "I2C" -> words(r, 0x00L, "ICOAR", "ICIMR", "ICSTR", "ICCLKL", "ICCLKH", "ICCNT", "ICDRR", "ICSAR", "ICDXR",
+				"ICMDR", "ICIVR", "ICEMDR", "ICPSC", "ICPID1", "ICPID2");
+			// SPRUE26 Table 11.
+			case "TIMER0", "TIMER1", "TIMER2" -> {
+				words(r, 0x00L, "PID12", "EMUMGT");
+				words(r, 0x10L, "TIM12", "TIM34", "PRD12", "PRD34", "TCR", "TGCR", "WDTCR");
+			}
+			// SPRUE31A Table 1.
+			case "PWM0", "PWM1", "PWM2" -> words(r, 0x00L, "PID", "PCR", "CFG", "START", "RPT", "PER", "PH1D");
+			// The names of SPRUE14C chapter 10. INTGEN raises the interrupts between the ARM and the DSP.
+			case "SYSTEM" -> {
+				words(r, 0x00L, "PINMUX0", "PINMUX1", "DSPBOOTADDR", "SUSPSRC", "INTGEN", "BOOTCFG");
+				r.put(0x28L, "DEVICE_ID");
+				words(r, 0x34L, "USBPHY_CTL", "CHP_SHRTSW", "MSTPRI0", "MSTPRI1", "VPSS_CLKCTL", "VDD3P3V_PWDN", "DDRVTPER");
+			}
+			// SPRUE14C Tables 6-3 and 6-4. PLLDIV4 is listed as not used.
+			case "PLLC1", "PLLC2" -> {
+				boolean first = block.equals("PLLC1");
+				r.put(0x000L, "PID");
+				if (first) r.put(0x0e4L, "RSTYPE");
+				r.put(0x100L, "PLLCTL");
+				r.put(0x110L, "PLLM");
+				words(r, 0x118L, "PLLDIV1", "PLLDIV2");
+				if (first) r.put(0x120L, "PLLDIV3");
+				words(r, 0x128L, "POSTDIV", "BPDIV");
+				words(r, 0x138L, "PLLCMD", "PLLSTAT", "ALNCTL", "DCHANGE", "CKEN", "CKSTAT", "SYSTAT");
+				if (first) r.put(0x164L, "PLLDIV5");
+			}
+			// SPRUE14C Table 7-5.
+			case "PSC" -> {
+				r.put(0x000L, "PID");
+				r.put(0x018L, "INTEVAL");
+				family(r, 0x040L, "MERRPR", 0, 2);
+				family(r, 0x050L, "MERRCR", 0, 2);
+				r.put(0x060L, "PERRPR");
+				r.put(0x068L, "PERRCR");
+				r.put(0x070L, "EPCPR");
+				r.put(0x078L, "EPCCR");
+				r.put(0x120L, "PTCMD");
+				r.put(0x128L, "PTSTAT");
+				family(r, 0x200L, "PDSTAT", 0, 2);
+				family(r, 0x300L, "PDCTL", 0, 2);
+				family(r, 0x800L, "MDSTAT", 0, 41);
+				family(r, 0xa00L, "MDCTL", 0, 41);
+			}
+			// SPRUE32A Table 3.
+			case "SPI" -> {
+				words(r, 0x00L, "SPIGCR0", "SPIGCR1", "SPIINT", "SPILVL", "SPIFLG", "SPIPC0");
+				r.put(0x1cL, "SPIPC2");
+				words(r, 0x3cL, "SPIDAT1", "SPIBUF", "SPIEMU", "SPIDELAY", "SPIDEF");
+				family(r, 0x50L, "SPIFMT", 0, 4);
+				family(r, 0x60L, "INTVECT", 0, 2);
+			}
+			// SPRUE25A Table 4: five banks.
+			case "GPIO" -> {
+				gpio(r, "01", "23", "4");
+				r.put(0x00L, "PID");
+			}
+			// SPRUE20C Table 31.
+			case "EMIFA_CTRL" -> {
+				r.put(0x04L, "AWCCR");
+				words(r, 0x10L, "A1CR", "A2CR", "A3CR", "A4CR");
+				words(r, 0x40L, "EIRR", "EIMR", "EIMSR", "EIMCR");
+				words(r, 0x60L, "NANDFCR", "NANDFSR");
+				words(r, 0x70L, "NANDF1ECC", "NANDF2ECC", "NANDF3ECC", "NANDF4ECC");
+			}
+			// SPRUE29B Table 17.
+			case "ASP" -> {
+				words(r, 0x00L, "DRR", "DXR", "SPCR", "RCR", "XCR", "SRGR");
+				r.put(0x24L, "PCR");
+			}
+			// SPRUE30D Table 5.
+			case "MMCSD" -> mmcsd(r);
+			// SPRUE22E Table 20.
+			case "DDR2_CTRL" -> {
+				words(r, 0x04L, "SDRSTAT", "SDBCR", "SDRCR", "SDTIMR", "SDTIMR2");
+				r.put(0x20L, "PBBPR");
+				words(r, 0xc0L, "IRR", "IMR", "IMSR", "IMCR");
+				r.put(0xe4L, "DDRPHYCR");
+				r.put(0xf0L, "VTPIOCR");
+			}
+			case "VICP_CFG" -> vicp(r);
+			// The coprocessor's working memories: TI Framework Components, ires/vicp/_vicp.h.
+			case "VICP" -> {
+				r.put(0x00000L, "IMGBUF");
+				r.put(0x04000L, "IMGBUF_A");
+				r.put(0x06000L, "IMGBUF_B");
+				r.put(0x08000L, "IMXCOEFFBUF");
+				r.put(0x10000L, "SEQ_PMEM");
+				r.put(0x11000L, "VLCDDATA");
+				r.put(0x12000L, "VLCDBUF");
+				r.put(0x13000L, "QIQBUF");
+				r.put(0x14000L, "IMXCMDBUF");
+			}
+			default -> {
+			}
+		}
+	}
+
+	/** The DM6446's EDMA3 channel controller: SPRUE23 Table 4-10, the PaRAM by its section 4.2. */
+	private static void dm6446edma3cc(Map<Long, String> r) {
+		edma3cc(r);
+		r.put(0x000L, "PID");
+		family(r, 0x240L, "DMAQNUM", 0, 8);
+		r.put(0x280L, "QUETCMAP");
+		r.put(0x304L, "EMRH");
+		r.put(0x30cL, "EMCRH");
+		for (int k = 0; k < 4; k++) r.put(0x344L + 8L * k, "DRAEH" + k);
+		highChannels(r, 0x1000L, "");
+		for (int k = 0; k < 4; k++) highChannels(r, 0x2000L + 0x200L * k, "SHADOW" + k + "_");
+	}
+
+	/** The high words, channels 32-63, of the DMA channel registers {@link #channels} names. */
+	private static void highChannels(Map<Long, String> r, long at, String prefix) {
+		for (long low = 0; low <= 0x70; low += 8) {
+			String name = r.get(at + low);
+			if (name != null) r.put(at + low + 4, name + "H");
+		}
+	}
+
+	/**
+	 * The control registers of the DM6446's video and imaging coprocessor (VICP). No TI manual
+	 * describes them. The names and offsets are those of Code Composer Studio's register files
+	 * cslr_imcop_001.xml, cslr_imx_001.xml, cslr_seq_001.xml and cslr_vlcd_001.xml, which give no
+	 * base addresses; the bases are where TI's own DM644x VICP library (SPRC847) and encoders use
+	 * the registers. The VLCD's registers are 16 bits wide.
+	 */
+	private static void vicp(Map<Long, String> r) {
+		r.put(0x1f400L, "SEQDATA");
+		r.put(0x1f800L, "CLKC");
+		r.put(0x1f900L, "BUFSW");
+		words(r, 0x1fa00L, "INTC_GEN", "INTC_CFG", "INTC_STAT", "INTC_MSK", "INTC_ARMCFG", "INTC_DSPCFG", "INTC_SDMACFG",
+			"INTC_LDMACFG", "INTC_IMXCFG", "INTC_VLCDCFG");
+		words(r, 0x1fa30L, "INTC_DBGC", "INTC_HWBPA", "INTC_BPST", "INTC_TMR", "INTC_AERR");
+		words(r, 0x1fb00L, "LDMA_ADR", "LDMA_CTRL");
+		words(r, 0x1fc00L, "DMA", "RADDR", "WADDR", "RDATA", "WDATA");
+		words(r, 0x1fd00L, "IMX_EMU", "IMX_START", "IMX_INTR_EN", "IMX_BUSY", "IMX_CMDPTR", "IMX_ABORT");
+		// OFLEV_MAX0TAB and OFLEV_MAX1TAB are spelt as in the file.
+		String[] vlcd = { "START", "MODE", "QIN_ADDR", "QOUT_ADDR", "IQIN_ADDR", "IQOUT_ADDR", "VLCDIN_ADDR", "VLCDOUT_ADDR", "DC_PRED0",
+			"DC_PRED1", "DC_PRED2", "DC_PRED3", "DC_PRED4", "DC_PRED5", "IDC_PRED0", "IDC_PRED1", "IDC_PRED2", "IDC_PRED3",
+			"IDC_PRED4", "IDC_PRED5", "MPEG_INVQ", "MPEG_Q", "MPEG_DELTA_Q", "MPEG_DELTA_IQ", "MPEG_THRED", "MPEG_CBP",
+			"LUMA_VECTOR", "HUFFTAB_DCY", "HUFFTAB_DCUV", "HUFFTAB_AC0", "HUFFTAB_AC1", "OFLEV_MAX0TAB", "OFLEV_MAX1TAB",
+			"CTLTAB_DCY", "CTLTAB_DCUV", "CTLTAB_AC0", "CTLTAB_AC1", "OFFSET_DCY", "OFFSET_DCUV", "OFFSET_AC0",
+			"OFFSET_AC1", "SYMTAB_DCY", "SYMTAB_DCUV", "SYMTAB_AC0", "SYMTAB_AC1", "CTL", "VLD_NRBIT_DC", "VLD_NRBIT_AC",
+			"BITS_BPTR", "BITS_WORD", "BYTE_ALIGN", "HEAD_ADDR", "HEAD_NUM", "QIQ_CONFIG0", "QIQ_CONFIG1", "QIQ_CONFIG2",
+			"QIQ_CONFIG3", "QIQ_CONFIG4", "QIQ_CONFIG5", "VLD_ERRCTL", "VLD_ERRSTAT", "RING_START", "RING_END", "CLKCTRL",
+			"VLD_PREFIX_DC", "VLD_PREFIX_AC", "WMV9_CFG", "FIRST_FRAME", "H264_MODE", "NRBITS_THRED" };
+		for (int k = 0; k < vlcd.length; k++) r.put(0x1fe00L + 2L * k, "VLCD_" + vlcd[k]);
+		words(r, 0x1ff00L, "SEQ_PID", "SEQ_CTRL", "SEQ_BOOT", "SEQ_AREG", "SEQ_BREG", "SEQ_CREG", "SEQ_PREG", "SEQ_P2REG",
+			"SEQ_PCREG", "SEQ_STATUS");
 	}
 
 	/** {@code stem}{@code first} .. a word apart from {@code at}. */

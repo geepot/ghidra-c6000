@@ -90,6 +90,8 @@ CORE = [
     case("device-map-pointer", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["pointer"], analysis=True),
     case("device-map-variable", "DeviceMapVariable", "C6000_DEVICE_MAP_VARIABLE_OK", None, analysis=True),
     case("device-map-option", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["option"], analysis=True),
+    case("device-map-dm6446", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["dm6446"], analysis=True),
+    case("device-map-dm6446-auto", "DeviceMap", "C6000_DEVICE_MAP_OK", None, ["dm6446-auto"], analysis=True),
     case("unreferenced", "Unreferenced", "C6000_UNREFERENCED_OFF_OK", None, ["off"], analysis=True),
     case("unreferenced-on", "Unreferenced", "C6000_UNREFERENCED_ON_OK", None, ["on"], analysis=True),
     case("wide-call-window", "WideCallWindow", "C6000_WIDE_CALL_WINDOW_OK", None, analysis=True),
@@ -500,6 +502,8 @@ def main():
                     command += ["-preScript", "C6000SetEntry.java", "11800000"]
                 elif fixture == "device-map-option":
                     command += ["-preScript", "C6000DeviceMapTest.java", "prepare"]
+                elif fixture in ("device-map-dm6446", "device-map-dm6446-auto"):
+                    command += ["-preScript", "C6000DeviceMapTest.java", fixture.replace("device-map-", "prepare-")]
                 elif fixture == "auto-init-coff-decoded":
                     command += ["-preScript", "C6000AutoInitCoffTest.java", "prepare"]
                 elif fixture == "entry-call":
