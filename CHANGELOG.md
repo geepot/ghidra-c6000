@@ -1441,25 +1441,6 @@
   the function bodies say: the arm targeting another function is the call, and the one
   targeting the caller's own code is the jump. Choosing the nearer target as the local
   block turned a call to a helper placed right after the caller into a jump.
-* Auto-analysis no longer loops for ever on a jump preempted by a return when the
-  return's cut window runs past a fetch-packet header. Once that window was laid, the
-  header decoded as a delay-slot instruction (`_CPKT`) and counted as a cycle of the
-  jump's window, so the cut no longer matched: each recovery pass restored the jump and
-  released the window, and the next continued and laid them again (SPRUFE8B 3.10).
-* Exact schedules decode a predicated full32 register return, `[B0] BNOP B3,N`. The
-  schedule decodes returns as terminal branches, and only the unpredicated `BNOP` and
-  the predicated `B` had a terminal form, so the predicated `BNOP` failed with "Unable
-  to resolve constructor". Its terminal form takes the branch on the predicate and
-  falls through otherwise, like the predicated `B.S2`.
-* A `BNOP` whose delay window sets B3 to its return address is a call, as the same
-  shape written with `B` already was (SPRUFE8B 3.12 BNOP, 4.2.6). It was lifted as a tail
-  call or a jump, leaving its window and return point undecoded. A `BNOP n` window is the
-  5 - n delay cycles after its NOPs (issue #69).
-* A predicated register `B` that is not a call now gets its delay window, so work in its
-  slots runs on both paths, as on hardware (SPRUFE8B 4.2.6, B). A jump such as
-  `[A1] B B4` and a return such as `[A1] B B3` were lifted with their slots on the
-  not-taken path only. A predicated return whose cut window no cut supports any more is
-  still released when its full window cannot be proven (issue #70).
 * Returns that land together behind one instruction, one of them set on every run that passes
   it though none on every run, make that instruction return: it has no fall-through into the
   code behind, also where it lies past the latched stretch, and also where one of the returns
@@ -1509,6 +1490,30 @@
   row at the end of `unreached-call-landing`'s function with no fall-through, so the latched
   call's target block is no longer pulled into the caller's graph as unreachable (it fails with
   the settle pass switched off).
+
+## 1.3.1 - 2026-12-30
+
+### Fixed
+
+* Exact schedules decode a predicated full32 register return, `[B0] BNOP B3,N`. The
+  schedule decodes returns as terminal branches, and only the unpredicated `BNOP` and
+  the predicated `B` had a terminal form, so the predicated `BNOP` failed with "Unable
+  to resolve constructor". Its terminal form takes the branch on the predicate and
+  falls through otherwise, like the predicated `B.S2`.
+* Auto-analysis no longer loops for ever on a jump preempted by a return when the
+  return's cut window runs past a fetch-packet header. Once that window was laid, the
+  header decoded as a delay-slot instruction (`_CPKT`) and counted as a cycle of the
+  jump's window, so the cut no longer matched: each recovery pass restored the jump and
+  released the window, and the next continued and laid them again (SPRUFE8B 3.10).
+* A `BNOP` whose delay window sets B3 to its return address is a call, as the same
+  shape written with `B` already was (SPRUFE8B 3.12 BNOP, 4.2.6). It was lifted as a tail
+  call or a jump, leaving its window and return point undecoded. A `BNOP n` window is the
+  5 - n delay cycles after its NOPs (issue #69).
+* A predicated register `B` that is not a call now gets its delay window, so work in its
+  slots runs on both paths, as on hardware (SPRUFE8B 4.2.6, B). A jump such as
+  `[A1] B B4` and a return such as `[A1] B B3` were lifted with their slots on the
+  not-taken path only. A predicated return whose cut window no cut supports any more is
+  still released when its full window cannot be proven (issue #70).
 
 ## 1.3.0 - 2026-11-18
 
