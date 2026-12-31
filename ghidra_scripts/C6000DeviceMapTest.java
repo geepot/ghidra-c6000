@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // @category C6000
 // The megamodule and device maps of the tests/fixtures/device-map*.py images. As preScript with
-// "prepare": sets the device-map-option fixture's options and its entry. As postScript after auto-analysis:
-// "on", "off", "family", "c6747", "weak", "unlock", "refs", "callback", "pointer" or "option", the fixture's expectations.
+// "prepare": sets the device-map-option fixture's options and its entry; with "prepare-dm6446" or
+// "prepare-dm6446-auto": the device-map-dm6446 fixtures' entries, and for the first the option. As postScript after auto-analysis:
+// "on", "off", "family", "c6747", "weak", "unlock", "refs", "callback", "pointer", "option", "dm6446" or "dm6446-auto", the fixture's expectations.
 
+import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.script.GhidraScript;
 import ghidra.framework.options.Options;
 import ghidra.program.model.address.AddressSet;
@@ -15,6 +17,10 @@ import ghidra.program.model.symbol.SymbolType;
 
 public class C6000DeviceMapTest extends GhidraScript {
 	private final StringBuilder bad = new StringBuilder();
+
+	/** What each function of the device-map-dm6446 image returns, by the names of the DM6446's map; null: no register. */
+	private static final String[] DM6446 = { "INTMUX1", "PDCCMD", "SYSTEM_INTGEN", "EDMA3_CC0_PARAM5_DST", "EDMA3_CC0_SHADOW1_IPRH",
+		"PLLC1_PLLM", "PSC_MDSTAT39", "ASP_PCR", "GPIO_DIR01", "VICP_CFG_SEQ_CTRL", "VICP_CFG_VLCD_MODE", "EMIFA_CTRL_A2CR", null };
 
 	@Override
 	protected void run() throws Exception {
@@ -31,6 +37,12 @@ public class C6000DeviceMapTest extends GhidraScript {
 			option(options, "C6000 Device Memory Map.Device memory map", "C6742");
 			option(options, "C6000 Device Memory Map.EMIFA CS4", "MEMORY");
 			currentProgram.getSymbolTable().addExternalEntryPoint(toAddr(0x1000L));
+			return;
+		}
+		if (mode.startsWith("prepare-dm6446")) {
+			if (mode.equals("prepare-dm6446"))
+				option(currentProgram.getOptions(Program.ANALYSIS_PROPERTIES), "C6000 Device Memory Map.Device memory map", "DM6446");
+			for (int k = 0; k < DM6446.length; k++) currentProgram.getSymbolTable().addExternalEntryPoint(toAddr(0x1000L + 0x20 * k));
 			return;
 		}
 		boolean megamodule = !mode.equals("off");
@@ -203,10 +215,88 @@ public class C6000DeviceMapTest extends GhidraScript {
 				unnamed("MCBSP0_DRR", "USB0_REVID", "UART1_RBR");
 				labels(3299);
 			}
+			case "dm6446" -> {
+				// SPRS283H Tables 2-3 and 2-4.
+				mem("L2RAM", 0x00800000L, 0x10000, true);
+				mapped("L2RAM_GLOBAL", 0x11800000L, 0x10000, 0x00800000L);
+				mem("L1PRAM", 0x00e08000L, 0x8000, true);
+				mem("L1DRAM", 0x00f04000L, 0xc000, true);
+				mapped("L1DRAM_CACHE_GLOBAL", 0x11f10000L, 0x8000, 0x00f10000L);
+				reg("DDR2_CTRL", 0x20000000L, 0x8000);
+				reg("EDMA3_CC0", 0x01c00000L, 0x10000);
+				reg("SYSTEM", 0x01c40000L, 0x800);
+				reg("PLLC1", 0x01c40800L, 0x400);
+				reg("PSC", 0x01c41000L, 0x1000);
+				reg("VICP_CFG", 0x01cc0000L, 0x20000);
+				reg("VICP", 0x11100000L, 0x100000);
+				reg("MMCSD", 0x01e10000L, 0x10000);
+				// The C674x's blocks, DDR2, and the VICP at its local address, are not made.
+				none("DDR2", "SYSCFG0", "PSC0", "PLLC0", "MMCSD0", "SPI0", "L2ROM", "EMIFA_SDRAM");
+				if (getMemoryBlock(toAddr(0x00100000L)) != null) bad.append(" a block at the VICP's local address;");
+				// CS2 is read at its shadow address, CS3's configuration register speaks for both of its addresses.
+				reg("EMIFA_CS2_SHADOW", 0x42000000L, 0x2000000);
+				reg("EMIFA_CS3", 0x04000000L, 0x2000000);
+				reg("EMIFA_CS3_SHADOW", 0x44000000L, 0x2000000);
+				none("EMIFA_CS2", "EMIFA_CS4", "EMIFA_CS4_SHADOW", "EMIFA_CS5", "EMIFA_CS5_SHADOW");
+				label("EDMA3_CC0_PID", 0x01c00000L);
+				label("EDMA3_CC0_QUETCMAP", 0x01c00280L);
+				label("EDMA3_CC0_DRAEH3", 0x01c0035cL);
+				label("EDMA3_CC0_ICRH", 0x01c01074L);
+				label("EDMA3_CC0_SHADOW3_QSECR", 0x01c02694L);
+				label("EDMA3_CC0_PARAM127_CCNT", 0x01c04ffcL);
+				label("EDMA3_TC1_DFMPPRXY3", 0x01c107d4L);
+				label("UART1_THR", 0x01c20400L);
+				label("UART2_PWREMU_MGMT", 0x01c20830L);
+				label("I2C_ICPID2", 0x01c21038L);
+				label("TIMER0_TIM12", 0x01c21410L);
+				label("PWM2_PH1D", 0x01c22818L);
+				label("SYSTEM_VDD3P3V_PWDN", 0x01c40048L);
+				label("PLLC2_SYSTAT", 0x01c40d50L);
+				label("PSC_MDCTL40", 0x01c41aa0L);
+				label("SPI_INTVECT1", 0x01c66864L);
+				label("GPIO_INTSTAT4", 0x01c67084L);
+				label("MMCSD_MMCFIFOCTL", 0x01e10074L);
+				label("DDR2_CTRL_VTPIOCR", 0x200000f0L);
+				label("VICP_CFG_BUFSW", 0x01cdf900L);
+				label("VICP_CFG_INTC_AERR", 0x01cdfa40L);
+				label("VICP_CFG_WDATA", 0x01cdfc10L);
+				label("VICP_CFG_IMX_INTR_EN", 0x01cdfd08L);
+				label("VICP_CFG_VLCD_CTL", 0x01cdfe5aL);
+				label("VICP_CFG_VLCD_NRBITS_THRED", 0x01cdfe8aL);
+				label("VICP_CFG_SEQ_BOOT", 0x01cdff08L);
+				label("VICP_IMXCMDBUF", 0x11114000L);
+				base("PSC", 0x01c41000L);
+				unnamed("PLLC2_PLLDIV3", "PSC_MDCTL41", "GPIO_DIR45", "SYSCFG0_REVID");
+				labels(1841);
+				decompiled();
+			}
+			case "dm6446-auto" -> {
+				none("SYSTEM", "PLLC1", "PSC", "EDMA3_CC0", "GPIO", "VICP_CFG", "ASP", "EMIFA_CTRL", "EMIFA_CS3", "EMIFA_CS2_SHADOW",
+					"MMCSD0", "SPI0", "L2RAM", "DDR2");
+				labels(0);
+			}
 			default -> {}
 		}
 		if (bad.length() > 0) throw new AssertionError("device-map " + mode + ":" + bad);
 		println("C6000_DEVICE_MAP_OK");
+	}
+
+	/** Each function of the device-map-dm6446 image returns the register by its name in the C. */
+	private void decompiled() throws Exception {
+		DecompInterface decompiler = new DecompInterface();
+		try {
+			decompiler.openProgram(currentProgram);
+			for (int k = 0; k < DM6446.length; k++) {
+				var function = getFunctionAt(toAddr(0x1000L + 0x20 * k));
+				var results = function == null ? null : decompiler.decompileFunction(function, 30, monitor);
+				String c = results == null ? "no function" : results.decompileCompleted() ? results.getDecompiledFunction().getC() : results.getErrorMessage();
+				if (DM6446[k] != null && !c.contains("return " + DM6446[k] + ";") && !c.contains("= " + DM6446[k] + ";"))
+					bad.append(" " + DM6446[k] + " not read by name: " + c + ";");
+			}
+		}
+		finally {
+			decompiler.dispose();
+		}
 	}
 
 	/** Sets an enum analysis option by its constant's name, with the enum class of its default. */

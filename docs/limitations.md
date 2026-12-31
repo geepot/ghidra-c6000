@@ -242,6 +242,20 @@ register's address is still taken for a pointer. An address window counts as hol
 the image only where loaded bytes lie in it. The OMAP-L138's DSP side has the C6748's map
 (SPRS586J); its ARM's blocks are not part of it.
 
+The DM6446's map (SPRS283H, the C64x+ side) is by the option alone, in either byte order. Auto does
+not choose it: its system module, PLL controllers and PSC lie where the C674x has MMC/SD0 and SPI0,
+and its DM643x and DM644x siblings share those addresses, so an address in them does not tell the
+device. Named are the megamodule's registers and those of EDMA3, the UARTs, I2C, the timers, PWM, the
+system module, the PLL controllers, the PSC, SPI, GPIO, EMIFA, the ASP, MMC/SD, the DDR2 controller and
+the video and imaging coprocessor (VICP); USB, ATA/CF, HPI, VPSS, EMAC, MDIO and VLYNQ have blocks but no
+names. No TI manual describes the VICP's registers: their names are Code Composer Studio's, and their
+addresses are where TI's own DM644x code uses them. The VICP's memories get a block at 1110 0000h only:
+their local address, 0010 0000h..001F FFFFh, is also the range of many plain numbers. DDR2, at
+8000 0000h, gets no block for the same reason: packed 16-bit pairs and saturation constants such as
+8000 8008h fall in it. Add one for a program that uses DDR2 outside its own sections. Each EMIFA
+async window has two addresses, 0200 0000h and up and its shadow 4200 0000h and up, made as two blocks,
+each on its own evidence; the VLYNQ windows are not made.
+
 Native lifting latches branches issued in each other's delay windows where that is what
 the hardware runs on every path (`C6000 Nested Branch Lifting`): each such branch records
 its predicate and target as it issues, and the instruction it lands behind transfers. Two
