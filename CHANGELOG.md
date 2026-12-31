@@ -690,6 +690,11 @@
 
 ### Fixed
 
+* `C6000 Packet Staging` masks an `LDW` whose base register is a copy of one that holds a constant
+  that is no word address (`MVK -1,A5; MV A5,A3; LDW *A3,A4`), also in a branch's delay slots. Only
+  registers the constant was written to were looked at, and the decompiler gave up on such a function
+  once its load was not lost to a later write of its packet. Fixture `ldw-align-call`.
+
 * The constant walk no longer makes data references to the low half of an MVK/MVKH address. It follows each unknown
   predicate on its own, so one of its paths can run a predicated MVK and skip the MVKH that completes it; the load then
   got a reference to the low half as well as to the address. Min absolute reference now defaults to the distance from

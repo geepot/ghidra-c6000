@@ -701,7 +701,8 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 	/**
 	 * Every LDW of the function through a register it gives a constant that is no word address
 	 * anywhere (see {@link #unaligned}): what {@link #unaligned} marks where its walk cannot follow
-	 * the constants. A constant is what MVK, or MVK/MVKL and MVKH on one register, write.
+	 * the constants. A constant is what MVK, or MVK/MVKL and MVKH on one register, write, and
+	 * every copy of that register.
 	 */
 	private static Set<Address> everyLoad(Program program, Function function) {
 		Set<Address> marked = new java.util.TreeSet<>();
@@ -709,11 +710,17 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 		Map<Register, Long> low = new HashMap<>();
 		Set<Register> odd = new java.util.HashSet<>();
 		List<Instruction> loads = new ArrayList<>();
+		List<Register[]> copies = new ArrayList<>();
 		for (Instruction listed : program.getListing().getInstructions(function.getBody(), true)) {
 			Instruction insn = hardware(listed);
 			String name = C6000CallAnalyzer.baseName(insn);
 			name = name.contains(".") ? name.substring(0, name.indexOf('.')) : name;
 			if (C6000CallAnalyzer.baseName(insn).startsWith("LDW.")) loads.add(listed);
+			for (PcodeOp op : insn.getPcode()) {
+				if (op.getOpcode() != PcodeOp.COPY || !op.getInput(0).isRegister() || !op.getOutput().isRegister()) continue;
+				Register from = program.getRegister(op.getInput(0)), to = program.getRegister(op.getOutput());
+				if (from != null && to != null) copies.add(new Register[] { from, to });
+			}
 			Register dst = insn.getNumOperands() == 2 ? insn.getRegister(1) : null;
 			ghidra.program.model.scalar.Scalar value = insn.getNumOperands() == 2 ? insn.getScalar(0) : null;
 			if (dst == null || value == null) continue;
@@ -727,6 +734,11 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 			if (constant != null && ((constant & 3) != 0 || (constant & 0xffffffffL) >= 0xfffffffcL)) odd.add(dst);
 		}
 		if (odd.isEmpty()) return marked;
+		// A copy of such a register holds the constant too (MV A5,A3).
+		for (boolean grew = true; grew;) {
+			grew = false;
+			for (Register[] copy : copies) if (odd.contains(copy[0])) grew |= odd.add(copy[1]);
+		}
 		for (Instruction load : loads)
 			for (Object part : hardware(load).getOpObjects(0))
 				if (part instanceof Register r && odd.contains(r)) marked.add(load.getAddress());
