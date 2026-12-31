@@ -8,6 +8,10 @@
   named  1060  as add, but the test gives it a signature of its own, with one argument: it stays (control)
   jumps  1080  goes on through a register, so what it passes on is not known: it gets no signature (control)
   u      10a0  calls the five
+  hop    1100  jumps on to clob, so B4 does not survive a call to it
+  clob   1120  writes B4
+  ping   1140  calls pong, then clob
+  pong   1160  calls ping, so B4 does not survive a call to it either, whichever of the two is asked about first
 
 C6000PrototypesTest.java prepare declares them.
 
@@ -59,6 +63,19 @@ WORDS are the linked image's 32-bit words from 0x1000. Source:
             NOP     4
             BNOP    .S2     B3,5
             .align  32
+    hop:    B       .S2     clob
+            NOP     5
+            .align  32
+    clob:   MVK     .L2     4,B4
+            BNOP    .S2     B3,5
+            .align  32
+    ping:   CALLP   .S2     pong,B3
+            CALLP   .S2     clob,B3
+            BNOP    .S2     B3,5
+            .align  32
+    pong:   CALLP   .S2     ping,B3
+            BNOP    .S2     B3,5
+            .align  32
 """
 
 from pathlib import Path
@@ -74,6 +91,10 @@ WORDS = [
     0x01BC54F6, 0x020001A9, 0x0210A35A, 0x1FFFEC12, 0x023862F4, 0x020002A8, 0x1FFFF012, 0x02000328,
     0x1FFFF012, 0x023882F4, 0x02B8A2F4, 0x020003A9, 0x0204A35A, 0x1FFFF412, 0x0238C2F4, 0x02000428,
     0x1FFFF412, 0x01BC52E6, 0x00006000, 0x008CA362, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+    0x00000412, 0x00008000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+    0x0210A35A, 0x008CA362, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+    0x10000412, 0x1FFFFC12, 0x008CA362, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+    0x1FFFFC12, 0x008CA362, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
 ]
 
 

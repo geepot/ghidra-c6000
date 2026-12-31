@@ -4,6 +4,11 @@
 
 ### Changed
 
+* `C6000 Prototypes` no longer takes a register to survive a call that may change it. What a callee writes left out the
+  functions it jumps on to, and for functions that call each other it depended on which was asked about first. Now it is
+  what every function reachable by calls and tail jumps writes; a jump to unknown code may write anything. The fixture
+  `prototypes` has both cases.
+
 * `C6000 Nested Branch Lifting` checks at the end of analysis that nothing still warned about would be latched now. The
   lifter plans a function's branches only while its code is being analyzed, and passes a branch that native lifting runs
   right. A refusal can rest on code that changes later, and such a branch can stop being right once another nest of the

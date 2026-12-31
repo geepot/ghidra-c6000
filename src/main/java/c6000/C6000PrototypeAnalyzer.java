@@ -207,39 +207,69 @@ public class C6000PrototypeAnalyzer extends AbstractAnalyzer {
 			for (var r : site.getReferencesFrom())
 				if (r.getReferenceType().isCall()) g = program.getFunctionManager().getFunctionAt(r.getToAddress());
 			if (g == null) return true;
-			Set<String> w = writes(g, new HashSet<>());
+			Set<String> w = writes(g);
 			return w == null || w.contains(reg);
 		}
 
 		/** Whether the function or one it calls may write A5. */
 		boolean writesA5(Function f) {
-			Set<String> w = writes(f, new HashSet<>());
+			Set<String> w = writes(f);
 			return w == null || w.contains("A5");
 		}
 
-		private Set<String> writes(Function g, Set<Function> active) {
-			if (g.isThunk()) g = g.getThunkedFunction(true);
-			if (g == null || g.isExternal()) return null;
+		private Set<String> writes(Function g) {
+			g = real(g);
+			if (g == null) return null;
 			if (written.containsKey(g.getEntryPoint())) return written.get(g.getEntryPoint());
-			if (!active.add(g)) return Set.of(); // a cycle: what the others write is added by them
+			// Everything it can reach by calls and tail jumps, each once: functions that call each other have one answer.
 			Set<String> w = new HashSet<>();
-			for (Instruction insn : program.getListing().getInstructions(g.getBody(), true)) {
-				for (Object o : insn.getResultObjects())
-					if (o instanceof Register x) for (String part : x.getName().split("[_:]")) w.add(part);
-				var flow = insn.getFlowType();
-				if (flow.isCall() && flow.isComputed()) { w = null; break; }
-				for (var r : insn.getReferencesFrom()) {
-					if (!r.getReferenceType().isCall()) continue;
-					Function h = program.getFunctionManager().getFunctionAt(r.getToAddress());
-					Set<String> hw = h == null ? null : writes(h, active);
-					if (hw == null) { w = null; break; }
-					w.addAll(hw);
-				}
-				if (w == null) break;
+			Set<Function> seen = new HashSet<>(Set.of(g));
+			Deque<Function> work = new ArrayDeque<>(seen);
+			while (w != null && !work.isEmpty()) {
+				Own own = own(work.pop());
+				if (own == null) { w = null; break; }
+				w.addAll(own.registers());
+				for (Function h : own.next()) if (seen.add(h)) work.push(h);
 			}
-			active.remove(g);
 			written.put(g.getEntryPoint(), w);
 			return w;
+		}
+
+		/** The registers a function's own instructions write, and the functions it calls or jumps on to. */
+		private record Own(Set<String> registers, Set<Function> next) {}
+		private final Map<Address, Own> owns = new HashMap<>();
+
+		private static Function real(Function g) {
+			if (g != null && g.isThunk()) g = g.getThunkedFunction(true);
+			return g == null || g.isExternal() ? null : g;
+		}
+
+		/** Null where it goes on to code that is not known. */
+		private Own own(Function g) {
+			if (!owns.containsKey(g.getEntryPoint())) owns.put(g.getEntryPoint(), ownNow(g));
+			return owns.get(g.getEntryPoint());
+		}
+
+		private Own ownNow(Function g) {
+			Own own = new Own(new HashSet<>(), new HashSet<>());
+			for (Instruction insn : program.getListing().getInstructions(g.getBody(), true)) {
+				for (Object o : insn.getResultObjects())
+					if (o instanceof Register x) for (String part : x.getName().split("[_:]")) own.registers().add(part);
+				var flow = insn.getFlowType();
+				if (flow.isCall() && flow.isComputed()) return null;
+				boolean jumps = false;
+				for (var r : insn.getReferencesFrom()) {
+					var type = r.getReferenceType();
+					jumps |= type.isJump();
+					if (!type.isCall() && !(type.isJump() && !g.getBody().contains(r.getToAddress()))) continue;
+					Function h = real(program.getFunctionManager().getFunctionAt(r.getToAddress()));
+					if (h == null) return null;
+					own.next().add(h);
+				}
+				// A jump through a register whose targets are not known (a return is no jump).
+				if (flow.isJump() && flow.isComputed() && !jumps) return null;
+			}
+			return own;
 		}
 
 		static int slotOf(String register) {

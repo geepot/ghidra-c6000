@@ -15,6 +15,8 @@ import ghidra.program.model.symbol.SourceType;
 
 public class C6000PrototypesTest extends GhidraScript {
 	private static final String[] NAMES = { "add", "sink", "wide", "named", "jumps", "u" };
+	/** From 0x1100 on, with what the clobber sets are checked on (clobbers). */
+	private static final String[] MORE = { "hop", "clob", "ping", "pong" };
 	private final StringBuilder bad = new StringBuilder();
 
 	@Override
@@ -25,6 +27,12 @@ public class C6000PrototypesTest extends GhidraScript {
 				currentProgram.getSymbolTable().addExternalEntryPoint(at);
 				disassemble(at);
 				createFunction(at, NAMES[i]);
+			}
+			for (int i = 0; i < MORE.length; i++) {
+				var at = toAddr(0x1100L + 0x20L * i);
+				currentProgram.getSymbolTable().addExternalEntryPoint(at);
+				disassemble(at);
+				createFunction(at, MORE[i]);
 			}
 			function(3).updateFunction(null, new ReturnParameterImpl(IntegerDataType.dataType, currentProgram),
 				FunctionUpdateType.DYNAMIC_STORAGE_FORMAL_PARAMS, true, SourceType.USER_DEFINED,
@@ -39,8 +47,23 @@ public class C6000PrototypesTest extends GhidraScript {
 			bad.append(" named's own signature is gone: ").append(function(3).getSignature().getPrototypeString()).append(';');
 		if (function(4).getSignatureSource() != SourceType.DEFAULT)
 			bad.append(" jumps has a signature: ").append(function(4).getSignature().getPrototypeString()).append(';');
+		clobbers();
 		if (bad.length() > 0) throw new AssertionError("prototypes:" + bad);
 		println("C6000_PROTOTYPES_OK");
+	}
+
+	/** Each of MORE may write B4: itself, by the function it jumps on to, or by one it reaches in a call cycle. */
+	private void clobbers() throws Exception {
+		Class<?> type = Class.forName("c6000.C6000PrototypeAnalyzer$Run");
+		var make = type.getDeclaredConstructor(ghidra.program.model.listing.Program.class, ghidra.util.task.TaskMonitor.class);
+		var writes = type.getDeclaredMethod("writes", Function.class);
+		make.setAccessible(true);
+		writes.setAccessible(true);
+		Object run = make.newInstance(currentProgram, monitor);
+		for (int i = 0; i < MORE.length; i++) {
+			var w = (java.util.Set<?>) writes.invoke(run, getFunctionAt(toAddr(0x1100L + 0x20L * i)));
+			if (w == null || !w.contains("B4") || w.contains("B5")) bad.append(' ').append(MORE[i]).append(" may write ").append(w).append(": B4 is missing, or B5 is there;");
+		}
 	}
 
 	/** Function {@code i} takes {@code params}, one register each, and returns in {@code ret}, high half first; "" for nothing. */
